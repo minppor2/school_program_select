@@ -286,9 +286,9 @@ test('학생코드: 추측 제한·재발급 시 이전 코드와 세션 폐기�
   assert.deepEqual((await fresh.get('/api/student/me')).data.application.prefs, [R.pid('축구')]); // 신청 기록 보존
   await fresh.post('/api/student/logout');
   assert.equal((await fresh.get('/api/student/me')).status, 401);
-  // 5번 틀리면 그 학생만 잠긴다(같은 IP 의 다른 학생은 계속 로그인 가능)
+  // 10번 틀리면 그 학생만 잠긴다(같은 IP 의 다른 학생은 계속 로그인 가능)
   const c2 = R.codes[1];
-  for (let i = 0; i < 5; i++) assert.equal((await anon.post('/api/student/login', { slug: R.slug, grade: c2.grade, class: c2.class, number: c2.number, code: 'AAAA-AAAA' })).status, 401);
+  for (let i = 0; i < 10; i++) assert.equal((await anon.post('/api/student/login', { slug: R.slug, grade: c2.grade, class: c2.class, number: c2.number, code: 'AAAA-AAAA' })).status, 401);
   assert.equal((await anon.post('/api/student/login', { slug: R.slug, grade: c2.grade, class: c2.class, number: c2.number, code: c2.code })).status, 429);
   await R.login(2);
   ctx.clock.t = new Date(ctx.clock.t.getTime() + 5 * 60000 + 1);

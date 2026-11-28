@@ -133,6 +133,7 @@
     const first = (info.slots && info.slots[0]) || (view && view.slots[0]) || { status: 'open' };
     const num = (label, max) => el('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', maxlength: String(max), 'aria-label': label, placeholder: label, enterkeyhint: 'next' });
     const f = { grade: num('학년', 2), cls: num('반', 2), number: num('번호', 3) };
+    f.code = el('input', { type: 'text', class: 'code-input', id: 'code', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', maxlength: '9', placeholder: 'XXXX-XXXX', enterkeyhint: 'go' });
     f.name = el('input', { type: 'text', id: 'name', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', placeholder: '이름', enterkeyhint: info.auth === 'PIN' ? 'next' : 'go' });
     f.pin = el('input', { type: 'text', class: 'code-input', id: 'pin', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', maxlength: '4', placeholder: '0000', enterkeyhint: 'go' });
     const btn = el('button', { class: 'primary big', type: 'submit' }, '시작');
@@ -148,7 +149,7 @@
           outcomes = []; flash = null; ranks = [null, null, null]; editing = false; repick.clear();
           return renderForm();
         } // 미리보기: 적은 학생으로 들어간다
-        await api('POST', '/api/student/login', { slug: info.loginSlug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), name: f.name.value, pin: f.pin.value });
+        await api('POST', '/api/student/login', { slug: info.loginSlug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), name: f.name.value, code: f.code.value, pin: f.pin.value });
         view = await api('GET', `/api/student/group/${encodeURIComponent(key)}`);
         renderForm();
       } catch (e) {
@@ -157,7 +158,7 @@
       }
     } },
       el('div', { class: 'three' }, f.grade, f.cls, f.number),
-      el('label', { for: 'name' }, '이름'), f.name,
+      info.auth === 'CODE' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, info.auth === 'OPEN' ? '이름(별명)' : '이름'), f.name],
       info.auth === 'PIN' ? [el('label', { for: 'pin' }, '입장 번호'), f.pin] : null,
       msg, btn);
     const headline = { published: '배정 결과 확인', ended: '열람 기간 종료', closed: '신청 마감' }[first.status] || (info.solo ? '신청하기' : '자유학기 신청');
@@ -167,6 +168,7 @@
       first.status === 'closed' ? el('div', { class: 'banner info' }, '신청이 마감되었습니다 · 들어가서 낸 신청을 볼 수 있습니다') : null,
       first.status === 'published' ? el('div', { class: 'banner ok' }, '결과가 나왔습니다 · 들어가서 확인하세요') : null,
       first.status === 'open' ? el('div', { class: 'banner info' }, '먼저 신청한 순서로 자리가 정해집니다') : null,
+      info.auth === 'OPEN' && first.status === 'open' ? el('div', { class: 'banner warn' }, '체험용 · 학년·반·번호와 이름을 직접 정해 들어옵니다. 실명 대신 별명을 써 주세요') : null,
       el('section', { class: 'card' }, form),
       el('p', { class: 'muted small privacy' }, '학년·반·번호·이름은 이 신청과 배정에만 씁니다', info.schoolSlug ? [' · ', el('a', { href: '/privacy/' + info.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
       info.notice ? el('p', { class: 'notice-text' }, info.notice) : null,

@@ -147,6 +147,84 @@ async function main() {
     const d2 = (await teacher('GET', `/api/teacher/rounds/${R2.id}`)).data;
     check(d2.students.filter((s) => s.app).length === N, `통합: 서버에 유효 신청 ${N}건`);
 
+    // ── 선착순: 인기 프로그램에 여러 명이 동시에 몰린다 ──
+    const prepareFcfs = async (title, mode, targets) => {
+      const id = (await teacher('POST', '/api/teacher/rounds', { title, year: 2026 })).data.id;
+      const per = Math.ceil(N / 8);
+      const csv = '학년,반,번호,이름\n' + Array.from({ length: N }, (_, i) => `1,${1 + Math.floor(i / per)},${1 + (i % per)},가상학생${i + 1}`).join('\n');
+      await teacher('PUT', `/api/teacher/rounds/${id}/roster`, { csv });
+      await teacher('PUT', `/api/teacher/rounds/${id}/programs`, { programs: targets.map((t, i) => ({ name: `프로그램${i + 1}`, description: '가상', place: '', target: t, maxCapacity: null })) });
+      const m = await teacher('PUT', `/api/teacher/rounds/${id}/mode`, { mode });
+      if (m.status !== 200) throw new Error('mode failed: ' + JSON.stringify(m.data));
+      const open = await teacher('POST', `/api/teacher/rounds/${id}/open`, {});
+      if (open.status !== 200) throw new Error('open failed: ' + JSON.stringify(open.data));
+      const d = (await teacher('GET', `/api/teacher/rounds/${id}`)).data;
+      return { id, slug: d.joinUrl.split('/r/')[1], key: d.round.groupKey, programs: d.programs.map((p) => p.id), students: d.students };
+    };
+    const nameLogin = (c, st, slug) => c('POST', '/api/student/login', { slug, grade: st.grade, class: st.class, number: st.number, name: st.name });
+    const seatCounts = (d) => { const m = new Map(); for (const st of d.students) if (st.app && st.app.prefs.length) m.set(st.app.prefs[0], (m.get(st.app.prefs[0]) || 0) + 1); return m; };
+    const rest = (n, k) => Array.from({ length: k }, (_, i) => Math.floor(n / k) + (i < n % k ? 1 : 0));
+
+    console.log(`
+[3] 선착순(하나 누르기) — ${N}명이 같은 순간에 정원 10명 프로그램을 누른다`);
+    const F = await prepareFcfs('부하시험-선착순', 'FCFS', [10, ...rest(N, 7)]);
+    const fc = F.students.map(() => client());
+    const flog = await phase('선착순: 동시 로그인(학번+이름)', fc.map((c, i) => () => nameLogin(c, F.students[i], F.slug)));
+    await phase('선착순: 동시 화면 조회', fc.map((c) => () => c('GET', `/api/student/group/${F.key}`)));
+    const rush = await phase('선착순: 같은 프로그램 동시 신청', fc.map((c, i) => () => c('POST', `/api/student/group/${F.key}/apply`, { picks: [{ slug: F.slug, programId: F.programs[0] }], requestId: rid('r', i) })));
+    const won = rush.filter((r) => r.status === 200 && r.data.outcomes[0].ok);
+    const lost = rush.filter((r) => r.status === 200 && !r.data.outcomes[0].ok);
+    check(flog.every((r) => r.status === 200), `선착순 로그인 ${N}건 모두 성공`);
+    check(rush.every((r) => r.status === 200), '동시 신청에 서버 오류·거절 응답 0건');
+    check(won.length === 10, `정원 10명에 정확히 10명만 들어감(들어간 수 ${won.length})`);
+    check(lost.every((r) => String(r.data.outcomes[0].code).startsWith('SEAT_')), `나머지 ${lost.length}명은 모두 "자리 없음"으로 안내`);
+    const again = await phase('선착순: 못 들어간 학생들이 동시에 다른 곳 신청', rush.map((r, i) => (r.data.outcomes[0].ok ? null : () => fc[i]('POST', `/api/student/group/${F.key}/apply`, { picks: [{ slug: F.slug, programId: F.programs[1 + (i % 7)] }], requestId: rid('a', i) }))).filter(Boolean));
+    const retryOk = await phase('선착순: 같은 요청 재전송', rush.slice(0, 50).map((r, i) => () => fc[i]('POST', `/api/student/group/${F.key}/apply`, { picks: [{ slug: F.slug, programId: F.programs[0] }], requestId: rid('r', i) })));
+    check(retryOk.every((r) => r.status === 200), '재전송에도 오류 0건');
+    let fd = (await teacher('GET', `/api/teacher/rounds/${F.id}`)).data;
+    let cnt = seatCounts(fd);
+    check(fd.programs.every((p) => (cnt.get(p.id) || 0) <= p.target), '어느 프로그램도 정원 초과 없음');
+    check((cnt.get(F.programs[0]) || 0) === 10, '인기 프로그램은 딱 10명');
+    const placed = fd.students.filter((st) => st.app && st.app.prefs.length).length;
+    check(placed === 10 + again.filter((r) => r.status === 200 && r.data.outcomes[0].ok).length, `서버에 남은 신청 수 = 실제로 자리를 잡은 수(${placed}명, 유실·중복 0)`);
+
+    console.log(`
+[4] 선착순 1~3지망 — ${N}명이 같은 순간에 1·2·3지망을 낸다(세 곳 합쳐 30자리)`);
+    const K = await prepareFcfs('부하시험-1~3지망', 'RANKED', [10, 10, 10, ...rest(N, 5)]);
+    const kc = K.students.map(() => client());
+    await phase('1~3지망: 동시 로그인', kc.map((c, i) => () => nameLogin(c, K.students[i], K.slug)));
+    const ranked = await phase('1~3지망: 동시 신청', kc.map((c, i) => () => c('POST', `/api/student/group/${K.key}/apply-ranked`, { slug: K.slug, prefs: [K.programs[i % 3], K.programs[(i + 1) % 3], K.programs[(i + 2) % 3]], requestId: rid('k', i) })));
+    check(ranked.every((r) => r.status === 200), '동시 1~3지망 신청에 서버 오류 0건');
+    const kOk = ranked.filter((r) => r.data.ok);
+    check(kOk.length === 30, `세 곳 30자리에 정확히 30명(${kOk.length}명)`);
+    check(ranked.filter((r) => !r.data.ok).every((r) => r.data.tried.length === 3), '못 들어간 학생은 세 곳 모두 시도한 뒤 안내받음');
+    const kd = (await teacher('GET', `/api/teacher/rounds/${K.id}`)).data;
+    const kcnt = seatCounts(kd);
+    check(K.programs.slice(0, 3).every((p) => kcnt.get(p) === 10), '세 프로그램 모두 정확히 10명, 초과 없음');
+
+    console.log('');
+    console.log('[5] 누구나 체험 — ' + N + '명이 동시에 학번·이름을 정해 들어오고(명단 없음) 바로 선착순 신청, 자리보다 20명 더 몰림');
+    const oid = (await teacher('POST', '/api/teacher/rounds', { title: '부하시험-누구나 체험', year: 2026 })).data.id;
+    const OR = '/api/teacher/rounds/' + oid;
+    await teacher('PUT', OR + '/programs', { programs: [10, ...rest(N - 10, 7)].map((t, i) => ({ name: '프로그램' + (i + 1), description: '가상', place: '', target: t, maxCapacity: null })) });
+    await teacher('PUT', OR + '/mode', { mode: 'FCFS' });
+    await teacher('PUT', OR + '/auth', { authMode: 'OPEN' });
+    const oo = await teacher('POST', OR + '/open', {});
+    if (oo.status !== 200) throw new Error('open failed: ' + JSON.stringify(oo.data));
+    const od = (await teacher('GET', OR)).data;
+    const oslug = od.joinUrl.split('/r/')[1];
+    const okey = od.round.groupKey;
+    const joiners = Array.from({ length: N + 20 }, () => client());
+    const joined = await phase('체험: 동시에 학번·이름 정해 들어오기', joiners.map((c, i) => () => c('POST', '/api/student/login', { slug: oslug, grade: 1 + Math.floor(i / 300), class: 1 + Math.floor((i % 300) / 30), number: 1 + (i % 30), name: '체험' + (i + 1) })));
+    const inn = joined.filter((r) => r.status === 200).length;
+    check(joined.every((r) => r.status === 200 || (r.status === 409 && r.data.error.code === 'FULL')), '들어오기에 서버 오류 0건(넘친 사람은 "자리가 모두 찼습니다")');
+    check(inn === N, '자리 ' + N + '개에 정확히 ' + N + '명이 들어옴(들어온 수 ' + inn + ')');
+    const oclaim = await phase('체험: 들어오자마자 같은 프로그램 동시 신청', joiners.map((c, i) => (joined[i].status === 200 ? () => c('POST', '/api/student/group/' + okey + '/apply', { picks: [{ slug: oslug, programId: od.programs[0].id }], requestId: rid('o', i) }) : null)).filter(Boolean));
+    check(oclaim.every((r) => r.status === 200), '체험 신청에 서버 오류 0건');
+    check(oclaim.filter((r) => r.data.outcomes[0].ok).length === 10, '정원 10명 프로그램에 정확히 10명');
+    const od2 = (await teacher('GET', OR)).data;
+    check(od2.students.length === N && new Set(od2.students.map((s) => s.grade + '-' + s.class + '-' + s.number)).size === N, '명단 ' + N + '명, 같은 번호 중복 0');
+
     console.log('');
     console.table(report);
     const mem = process.memoryUsage();

@@ -186,6 +186,8 @@ function openDb(path) {
     db.prepare('DELETE FROM rounds WHERE group_key = ?').run(g.group_key);
   }
   addColumn('students', 'device_hash', 'TEXT'); // 처음 접속한 기기
+  addColumn('teachers', 'recovery_salt', 'TEXT'); // 비밀번호 복구 코드(원문은 저장하지 않는다)
+  addColumn('teachers', 'recovery_hash', 'TEXT');
   addColumn('students', 'blocked_at', 'TEXT'); // 다른 기기에서 접속하려다 막힌 마지막 시각
   const cache = new Map();
   const stmt = (sql) => {

@@ -69,7 +69,7 @@ test('가입: 개설 확인 코드는 열 번 틀리면 더 추측할 수 없다
   } finally { stop(); }
 });
 
-test('잠금: 남이 일부러 틀려도 본인은 들어온다(다른 곳에서 접속한 경우)', async (t) => {
+test('잠금: 남이 일부러 틀려도 본인은 들어온다(학생·교사 10번, 다른 곳에서 접속한 경우)', async (t) => {
   const { send, stop } = await start();
   try {
     try { await send('GET', '/teacher', { from: '127.0.0.2' }); } catch { return t.skip('이 컴퓨터에서는 다른 접속 주소(127.0.0.2)를 흉내 낼 수 없다'); }
@@ -82,19 +82,43 @@ test('잠금: 남이 일부러 틀려도 본인은 들어온다(다른 곳에서
     const slug = (await T('GET', `/api/teacher/rounds/${id}`)).data.joinUrl.split('/r/')[1];
     const student = (name, from) => send('POST', '/api/student/login', { from, body: { slug, grade: 1, class: 1, number: 1, name } });
 
-    // 공격자(127.0.0.2)가 여섯 번 틀린다 → 공격자는 잠기고, 본인(127.0.0.1)은 들어온다
-    for (let i = 0; i < 5; i++) assert.equal((await student('틀린이름', '127.0.0.2')).status, 401);
+    // 공격자(127.0.0.2)가 열 번 틀린다 → 공격자는 잠기고, 본인(127.0.0.1)은 들어온다
+    for (let i = 0; i < 10; i++) assert.equal((await student('틀린이름', '127.0.0.2')).status, 401);
     assert.equal((await student('김하늘', '127.0.0.2')).status, 429);
     assert.equal((await student('김하늘')).status, 200);
 
     // 교사 로그인도 같다
     const login = (password, from) => send('POST', '/api/teacher/login', { from, body: { loginId: 'locktest', password } });
-    for (let i = 0; i < 5; i++) assert.equal((await login('wrong-password', '127.0.0.2')).status, 401);
+    for (let i = 0; i < 10; i++) assert.equal((await login('wrong-password', '127.0.0.2')).status, 401);
     assert.equal((await login('password-1234', '127.0.0.2')).status, 429);
     assert.equal((await login('password-1234')).status, 200);
 
     // 여러 곳에서 나눠 틀려도 한 학번에 서른 번이면 모두 잠긴다
     for (const from of ['127.0.0.3', '127.0.0.4', '127.0.0.5', '127.0.0.6', '127.0.0.7']) for (let i = 0; i < 5; i++) await student('틀린이름', from);
     assert.equal((await student('김하늘', '127.0.0.8')).status, 429);
+  } finally { stop(); }
+});
+
+test('학교 공유기 뒤(모두 같은 주소)에서 200명이 두 번씩 틀려도 모두 들어온다', async () => {
+  const { send, stop } = await start();
+  try {
+    const teacher = cookieOf(await send('POST', '/api/teacher/signup', { body: { schoolName: '가상중', name: '김교사', loginId: 'nattest', password: 'nat-test-pw-123' } }));
+    const T = (method, path, body) => send(method, path, { headers: { Cookie: teacher }, body });
+    const { id } = (await T('POST', '/api/teacher/rounds', { title: '동아리', year: 2026 })).data;
+    const csv = '학년,반,번호,이름\n' + Array.from({ length: 200 }, (_, i) => `1,${1 + Math.floor(i / 25)},${1 + (i % 25)},가상학생${i + 1}`).join('\n');
+    await T('PUT', `/api/teacher/rounds/${id}/bundle`, { csv, programs: [{ name: '축구', target: 200 }] });
+    await T('PUT', `/api/teacher/rounds/${id}/auth`, { authMode: 'NAME' });
+    await T('POST', `/api/teacher/rounds/${id}/open`, {});
+    const slug = (await T('GET', `/api/teacher/rounds/${id}`)).data.joinUrl.split('/r/')[1];
+    const who = (i) => ({ slug, grade: 1, class: 1 + Math.floor(i / 25), number: 1 + (i % 25) });
+    const results = await Promise.all(Array.from({ length: 200 }, async (_, i) => {
+      await send('POST', '/api/student/login', { body: { ...who(i), name: '오타' } });
+      await send('POST', '/api/student/login', { body: { ...who(i), name: '오타오타' } });
+      return (await send('POST', '/api/student/login', { body: { ...who(i), name: '가상학생' + (i + 1) } })).status;
+    }));
+    assert.equal(results.filter((s) => s === 200).length, 200);
+    // 한 학번을 계속 찍어 보는 것은 열 번에서 막힌다
+    for (let i = 0; i < 10; i++) await send('POST', '/api/student/login', { body: { ...who(0), name: '찍기' + i } });
+    assert.equal((await send('POST', '/api/student/login', { body: { ...who(0), name: '가상학생1' } })).status, 429);
   } finally { stop(); }
 });

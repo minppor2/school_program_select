@@ -21,7 +21,9 @@ const FONT_CACHE ={ 'Cache-Control': 'public, max-age=31536000, immutable' }; //
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I/L 제외
 const CODE_LENGTH = 8;
 const STUDENT_SESSION_MIN = 60;
+const STUDENT_TRIES = 10; // 학생이 자기 학번으로 틀릴 수 있는 횟수(넘으면 그 접속 주소만 5분 잠김). 중학생 오타를 넉넉히 받아 준다
 const TEACHER_SESSION_MIN = 8 * 60;
+const TEACHER_TRIES = 10; // 교사가 자기 아이디로 틀릴 수 있는 횟수(넘으면 그 접속 주소만 5분 잠김)
 const MAX_BODY = 2 * 1024 * 1024;
 const MIME = { '.woff2': 'font/woff2', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
@@ -64,6 +66,28 @@ function createApp(opts = {}) {
     const p = pw.toLowerCase();
     return p.includes(String(loginId).toLowerCase()) || /^\d+$/.test(p) || new Set(p).size <= 2 || COMMON_PASSWORDS.has(p);
   };
+  /** 비밀번호 복구 코드: 16자(헷갈리는 글자 제외). 원문은 한 번만 보여 주고, 서버에는 되돌릴 수 없는 값만 둔다 */
+  const newRecovery = (teacherId) => {
+    const code = Array.from({ length: 16 }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('').replace(/(.{4})(?=.)/g, '$1-');
+    const salt = crypto.randomBytes(16).toString('hex');
+    db.run('UPDATE teachers SET recovery_salt = ?, recovery_hash = ? WHERE id = ?', salt, crypto.scryptSync(normCode(code), salt, 64).toString('hex'), teacherId);
+    return code;
+  };
+  const recoveryOk = (t, code) => {
+    const given = crypto.scryptSync(normCode(code).slice(0, 40), t && t.recovery_salt ? t.recovery_salt : 'no-recovery-salt', 64);
+    return !!t && !!t.recovery_hash && crypto.timingSafeEqual(given, Buffer.from(t.recovery_hash, 'hex'));
+  };
+  const setPassword = (teacherId, password) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    db.run('UPDATE teachers SET pw_salt = ?, pw_hash = ? WHERE id = ?', salt, crypto.scryptSync(password, salt, 64).toString('hex'), teacherId);
+    db.run('DELETE FROM teacher_sessions WHERE teacher_id = ?', teacherId); // 다른 곳에 열려 있던 교사 화면은 모두 로그아웃
+  };
+  const checkNewPassword = (password, loginId) => {
+    if (password.length < 10) throw bad('비밀번호는 10자 이상으로 정해 주세요.');
+    if (password.length > 200) throw bad('비밀번호는 200자 이내로 정해 주세요.');
+    if (weakPassword(password, loginId)) throw bad('추측하기 쉬운 비밀번호입니다. 아이디가 들어가지 않고, 숫자만 또는 같은 글자만 쓰지 않은 것으로 정해 주세요.');
+  };
+
   /** 기한이 지난 접속 기록을 지운다(로그인할 때 가끔) */
   let purgedAt = 0;
   const purgeSessions = () => {
@@ -295,7 +319,8 @@ function createApp(opts = {}) {
     const programs = programsOf(round.id);
     const sum = programs.reduce((a, p) => a + p.target, 0);
     const checks = [];
-    checks.push({ ok: students.length > 0, text: `명부 ${students.length}명` });
+    const open = round.auth_mode === 'OPEN'; // 누구나 체험: 들어오면서 명단이 만들어진다
+    checks.push({ ok: students.length > 0 || open, text: open ? `명부 ${students.length}명(들어오면 추가)` : `명부 ${students.length}명` });
     checks.push({ ok: programs.length > 0, text: `프로그램 ${programs.length}개` });
     if (isFcfs(round)) {
       checks.push({ ok: programs.length > 0 && sum >= students.length, text: `정원 합계 ${sum} ≥ 학생 ${students.length}` });
@@ -325,7 +350,7 @@ function createApp(opts = {}) {
       const noCode = students.filter((s) => !s.code_hash).length;
       checks.push({ ok: students.length > 0 && noCode === 0, text: noCode ? `학생코드 미발급 ${noCode}명` : '학생코드 발급' });
     } else {
-      checks.push({ ok: round.auth_mode !== 'PIN' || !!round.entry_pin, text: round.auth_mode === 'PIN' ? `입장: 학번·이름·입장 번호${round.device_lock ? ' · 기기 고정' : ''}` : `입장: 학번·이름${round.device_lock ? ' · 기기 고정' : ''}` });
+      checks.push({ ok: round.auth_mode !== 'PIN' || !!round.entry_pin, text: round.auth_mode === 'OPEN' ? `입장: 누구나 체험(학번·이름을 정해 들어옴)${round.device_lock ? ' · 기기 고정' : ''}` : round.auth_mode === 'PIN' ? `입장: 학번·이름·입장 번호${round.device_lock ? ' · 기기 고정' : ''}` : `입장: 학번·이름${round.device_lock ? ' · 기기 고정' : ''}` });
     }
     if (round.deadline_at) checks.push({ ok: round.deadline_at > iso(), text: '마감 시각 유효' });
     if (round.open_at && round.deadline_at) checks.push({ ok: round.open_at < round.deadline_at, text: '시작 시각이 마감보다 앞' });
@@ -482,9 +507,7 @@ function createApp(opts = {}) {
     const loginId = text(body.loginId, 40, '아이디', true);
     if (!/^[A-Za-z0-9._@-]{4,40}$/.test(loginId)) throw bad('아이디는 영문·숫자 4~40자로 입력해 주세요.');
     const password = String(body.password || '');
-    if (password.length < 10) throw bad('비밀번호는 10자 이상으로 정해 주세요.');
-    if (password.length > 200) throw bad('비밀번호는 200자 이내로 정해 주세요.');
-    if (weakPassword(password, loginId)) throw bad('추측하기 쉬운 비밀번호입니다. 아이디가 들어가지 않고, 숫자만 또는 같은 글자만 쓰지 않은 것으로 정해 주세요.');
+    checkNewPassword(password, loginId);
     const ip = 'signup:' + req.socket.remoteAddress;
     if (isLocked(ip, 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     addFail(ip, 60 * 60000);
@@ -497,8 +520,9 @@ function createApp(opts = {}) {
       audit(school.lastInsertRowid, null, `teacher:${t.lastInsertRowid}`, 'SCHOOL_CREATED');
       return t.lastInsertRowid;
     });
+    const recoveryCode = newRecovery(teacherId);
     setCookie(res, 'tt', newSession('teacher_sessions', 'teacher_id', teacherId, TEACHER_SESSION_MIN), TEACHER_SESSION_MIN * 60);
-    return { ok: true };
+    return { ok: true, recoveryCode };
   });
 
   route('POST', '/api/teacher/login', ({ body, res, req }) => {
@@ -507,7 +531,7 @@ function createApp(opts = {}) {
     const all = 'tlogin:' + loginId.toLowerCase(); // 이 아이디로 틀린 횟수(어디서든)
     const key = all + ':' + ip; // 이 아이디로, 이 접속한 곳에서 틀린 횟수
     const ipKey = 'tip:' + ip;
-    if (isLocked(key, 5) || isLocked(all, 30)) throw new HttpError(429, 'LOCKED', '로그인 실패가 여러 번 있어 잠시 잠겼습니다. 5분 뒤 다시 시도해 주세요.');
+    if (isLocked(key, TEACHER_TRIES) || isLocked(all, 30)) throw new HttpError(429, 'LOCKED', '로그인 실패가 여러 번 있어 잠시 잠겼습니다. 5분 뒤 다시 시도해 주세요.');
     if (isLocked(ipKey, 100)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     purgeSessions();
     const t = db.get('SELECT * FROM teachers WHERE login_id = ?', loginId);
@@ -526,6 +550,72 @@ function createApp(opts = {}) {
     return { ok: true };
   });
 
+  // ── 비밀번호를 잊었을 때: 아이디 + 복구 코드로 새 비밀번호를 정한다 ──
+  route('POST', '/api/teacher/recover', ({ body, res, req }) => {
+    const loginId = String(body.loginId || '').slice(0, 100);
+    const ip = req.socket.remoteAddress;
+    const all = 'trecover:' + loginId.toLowerCase();
+    const key = all + ':' + ip;
+    const ipKey = 'trip:' + ip;
+    if (isLocked(key, 5) || isLocked(all, 20) || isLocked(ipKey, 30)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 30분 뒤 다시 시도해 주세요.');
+    const password = String(body.newPassword || '');
+    checkNewPassword(password, loginId);
+    const t = db.get('SELECT * FROM teachers WHERE login_id = ?', loginId);
+    if (!recoveryOk(t, body.recoveryCode)) {
+      addFail(key, 30 * 60000);
+      addFail(all, 30 * 60000);
+      addFail(ipKey, 30 * 60000);
+      audit(t ? t.school_id : null, null, t ? `teacher:${t.id}` : 'unknown', 'RECOVERY_FAILED');
+      throw new HttpError(401, 'BAD_RECOVERY', '아이디 또는 복구 코드가 맞지 않습니다.');
+    }
+    fails.delete(key);
+    const recoveryCode = db.tx(() => {
+      setPassword(t.id, password);
+      audit(t.school_id, null, `teacher:${t.id}`, 'PASSWORD_RECOVERED');
+      return newRecovery(t.id); // 쓴 복구 코드는 끝, 새 코드를 준다
+    });
+    setCookie(res, 'tt', newSession('teacher_sessions', 'teacher_id', t.id, TEACHER_SESSION_MIN), TEACHER_SESSION_MIN * 60);
+    return { ok: true, recoveryCode };
+  });
+  // 비밀번호 바꾸기: 지금 비밀번호를 확인하고, 다른 곳에 열린 화면은 모두 로그아웃한다(이 화면은 유지)
+  route('POST', '/api/teacher/password', (ctx) => {
+    const t = needTeacher(ctx);
+    const key = 'trecode:' + t.id;
+    if (isLocked(key, 5)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도해 주세요.');
+    const row = db.get('SELECT * FROM teachers WHERE id = ?', t.id);
+    const hash = crypto.scryptSync(String(ctx.body.password || '').slice(0, 200), row.pw_salt, 64);
+    if (!crypto.timingSafeEqual(hash, Buffer.from(row.pw_hash, 'hex'))) {
+      addFail(key, 5 * 60000);
+      throw new HttpError(401, 'BAD_PASSWORD', '지금 비밀번호가 맞지 않습니다.');
+    }
+    const next = String(ctx.body.newPassword || '');
+    checkNewPassword(next, row.login_id);
+    if (next === String(ctx.body.password)) throw bad('지금과 다른 비밀번호로 정해 주세요.');
+    fails.delete(key);
+    db.tx(() => {
+      setPassword(t.id, next);
+      audit(t.school_id, null, `teacher:${t.id}`, 'PASSWORD_CHANGED');
+    });
+    setCookie(ctx.res, 'tt', newSession('teacher_sessions', 'teacher_id', t.id, TEACHER_SESSION_MIN), TEACHER_SESSION_MIN * 60);
+    return { ok: true };
+  });
+  // 복구 코드 새로 받기: 지금 비밀번호를 한 번 더 확인한다(열려 있는 화면만 가지고는 받을 수 없게)
+  route('POST', '/api/teacher/recovery-code', (ctx) => {
+    const t = needTeacher(ctx);
+    const key = 'trecode:' + t.id;
+    if (isLocked(key, 5)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도해 주세요.');
+    const row = db.get('SELECT * FROM teachers WHERE id = ?', t.id);
+    const hash = crypto.scryptSync(String(ctx.body.password || '').slice(0, 200), row.pw_salt, 64);
+    if (!crypto.timingSafeEqual(hash, Buffer.from(row.pw_hash, 'hex'))) {
+      addFail(key, 5 * 60000);
+      throw new HttpError(401, 'BAD_PASSWORD', '비밀번호가 맞지 않습니다.');
+    }
+    fails.delete(key);
+    const recoveryCode = newRecovery(t.id);
+    audit(t.school_id, null, `teacher:${t.id}`, 'RECOVERY_CODE_ISSUED');
+    return { recoveryCode };
+  });
+
   route('POST', '/api/teacher/logout', ({ req, res }) => {
     const t = cookies(req).tt;
     if (t) db.run('DELETE FROM teacher_sessions WHERE token_hash = ?', sha256(t));
@@ -536,7 +626,7 @@ function createApp(opts = {}) {
   route('GET', '/api/teacher/me', (ctx) => {
     const t = teacherOf(ctx.req);
     if (!t) return { teacher: null, signupCodeRequired: !!signupCode };
-    return { teacher: { name: t.name, loginId: t.login_id, schoolName: t.school_name } };
+    return { teacher: { name: t.name, loginId: t.login_id, schoolName: t.school_name, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
   /** 대상 학년: 0 은 전교생, 1~6 은 그 학년 */
@@ -655,12 +745,12 @@ function createApp(opts = {}) {
       // 방식이 바뀌면 받은 신청의 모양(지망 3개 ↔ 자리 하나)이 맞지 않으므로 비운다
       const cleared = db.run('DELETE FROM applications WHERE round_id = ?', round.id).changes;
       if (mode !== 'LOTTERY') {
-        // 선착순은 개인 신청코드로 들어올 수 없어 학번+이름으로 바꾼다
+        // 새 모집의 기본 입장 방법(개인 신청코드)은 학번+이름으로 바꿔 둔다. 개인 신청코드는 선착순으로 바꾼 뒤 다시 고를 수 있다
         db.run('UPDATE rounds SET fcfs_ranked = ? WHERE id = ?', ranked, round.id);
         db.run("UPDATE rounds SET group_key = ?, group_mode = 'FCFS', group_title = ?, slot_label = ?, slot_area = '', group_sort = 0, avoid = '[]', auth_mode = CASE WHEN auth_mode = 'CODE' THEN 'NAME' ELSE auth_mode END WHERE id = ?",
           'solo-' + crypto.randomBytes(9).toString('base64url'), round.title, round.title, round.id);
       } else {
-        db.run("UPDATE rounds SET group_key = NULL, group_mode = '', group_title = '', slot_label = '', slot_area = '', fcfs_ranked = 0 WHERE id = ?", round.id);
+        db.run("UPDATE rounds SET group_key = NULL, group_mode = '', group_title = '', slot_label = '', slot_area = '', fcfs_ranked = 0, auth_mode = CASE WHEN auth_mode = 'OPEN' THEN 'NAME' ELSE auth_mode END WHERE id = ?", round.id);
       }
       audit(t.school_id, round.id, `teacher:${t.id}`, 'MODE', `${mode} · 비운 신청 ${cleared}건`);
       return { ok: true, cleared };
@@ -674,8 +764,10 @@ function createApp(opts = {}) {
     needStatus(round, 'PREP');
     ownEdit(round);
     const mode = ctx.body.authMode;
-    if (!['CODE', 'NAME', 'PIN'].includes(mode)) throw bad('입장 방법을 골라 주세요.');
-    if (round.group_key && mode === 'CODE') throw bad('선착순 모집에서는 개인 신청코드를 쓸 수 없습니다. 학번+이름 또는 입장 번호를 골라 주세요.');
+    if (!['CODE', 'NAME', 'PIN', 'OPEN'].includes(mode)) throw bad('입장 방법을 골라 주세요.');
+    if (mode === 'OPEN' && !isSolo(round)) throw bad('누구나 체험은 선착순 모집(하나 누르기·1~3지망)에서만 쓸 수 있습니다.');
+    // 선착순(하나 누르기·1~3지망)도 개인 신청코드를 쓸 수 있다. 자유학기 묶음은 시간대마다 명단이 따로라 아직 학번+이름·입장 번호만
+    if (round.group_key && !isSolo(round) && mode === 'CODE') throw bad('자유학기 묶음에서는 개인 신청코드를 쓸 수 없습니다. 학번+이름 또는 입장 번호를 골라 주세요.');
     // 입장 번호는 서버가 만든다. 처음 고를 때와 "번호 바꾸기"를 누를 때만 새로 만든다.
     const pin = mode === 'PIN' ? (round.entry_pin && !ctx.body.newPin ? round.entry_pin : String(crypto.randomInt(10000)).padStart(4, '0')) : round.entry_pin;
     db.run('UPDATE rounds SET auth_mode = ?, device_lock = ?, entry_pin = ? WHERE id = ?', mode, ctx.body.deviceLock ? 1 : 0, pin, round.id);
@@ -1990,6 +2082,27 @@ function createApp(opts = {}) {
     return twin;
   }
 
+  /** 누구나 체험: 명단에 없는 학번으로 들어오면 그 자리에서 명단에 더한다. 정원 합계(최대 1000명)까지만 받는다 */
+  const OPEN_MAX = 1000;
+  // 한 기기(IP)가 '누구나 체험'에서 만들 수 있는 가짜 학생 수를 모집마다 제한한다.
+  // 연수·시연은 참가자마다 다른 기기(IP)라 한 사람당 1명꼴이면 충분하고, 이 상한이 한 공격자의 대량 생성만 막는다.
+  // 한 교실 와이파이에서 여럿이 들어오는 경우를 위해 환경 변수로 올릴 수 있다.
+  const OPEN_JOIN_PER_IP = Number(process.env.OPEN_JOIN_PER_IP) || 15;
+  function selfJoin(round, g, c, n, rawName, ip) {
+    const name = String(rawName === undefined || rawName === null ? '' : rawName).normalize('NFKC').replace(/\s+/g, ' ').trim();
+    if (![g, c, n].every((v) => Number.isInteger(v) && v >= 1 && v <= 999) || !name || name.length > 20) throw bad('학년·반·번호(숫자)와 이름(20자 이내)을 적어 주세요.');
+    if (round.status !== 'OPEN' || notYetOpen(round)) throw new HttpError(409, 'NOT_OPEN', '지금은 새로 들어올 수 없습니다. 접수가 시작되면 다시 들어와 주세요.');
+    const joinKey = `selfjoin:${round.id}:${ip}`;
+    if (isLocked(joinKey, OPEN_JOIN_PER_IP)) throw new HttpError(429, 'TOO_MANY', '같은 기기에서 너무 여러 번 들어왔습니다. 잠시 후 다시 해 주세요.');
+    const seats = programsOf(round.id).reduce((a, p) => a + p.target, 0);
+    const count = db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', round.id).n;
+    if (count >= Math.min(seats, OPEN_MAX)) throw new HttpError(409, 'FULL', '자리가 모두 찼습니다. 더 들어올 수 없습니다.');
+    const id = db.run('INSERT INTO students (school_id, round_id, grade, class, number, name) VALUES (?,?,?,?,?,?)', round.school_id, round.id, g, c, n, name).lastInsertRowid;
+    addFail(joinKey, 10 * 60000); // 들어온 횟수를 10분 동안 센다(대량 생성 차단)
+    audit(round.school_id, round.id, 'student', 'SELF_JOIN', `${g}-${c}-${n} ${name}`); // 교사가 수상한 몰림을 알아볼 수 있게 기록
+    return db.get('SELECT * FROM students WHERE id = ?', id);
+  }
+
   route('POST', '/api/student/login', ({ body, req, res }) => {
     const round = db.get('SELECT * FROM rounds WHERE slug = ?', String(body.slug || ''));
     const mode = round ? round.auth_mode : 'CODE';
@@ -1998,13 +2111,16 @@ function createApp(opts = {}) {
     const g = Number(body.grade), c = Number(body.class), n = Number(body.number);
     const all = `slogin:${round.id}:${g}-${c}-${n}`; // 이 학번으로 틀린 횟수(어디서든)
     const key = all + ':' + req.socket.remoteAddress; // 이 학번으로, 이 접속한 곳에서 틀린 횟수
-    const ipKey = 'sip:' + req.socket.remoteAddress;
-    if (isLocked(key, 5) || isLocked(all, 30)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도하거나 선생님께 알려 주세요.');
-    if (isLocked(ipKey, 300)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
+    // 같은 주소에서 틀린 횟수는 모집마다 센다. 학교 공유기 뒤에서는 반 전체가 한 주소로 보이므로, 명단이 클수록 넉넉하게(학생 1명당 10번).
+    const ipKey = `sip:${round.id}:${req.socket.remoteAddress}`;
+    const ipLimit = Math.max(300, 10 * db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', round.id).n);
+    if (isLocked(key, STUDENT_TRIES) || isLocked(all, 30)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도하거나 선생님께 알려 주세요.');
+    if (isLocked(ipKey, ipLimit)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     const find = (rid) => db.get('SELECT * FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', rid, g, c, n);
     let s = [g, c, n].every(Number.isInteger) ? find(round.id) : null;
     // 자유학기 묶음은 반(A·B)마다 시간대가 달라, 묶음의 다른 시간대 명단에서도 찾는다
     if (!s && [g, c, n].every(Number.isInteger) && isFcfs(round)) for (const r of siblingsOf(round)) { s = find(r.id); if (s) break; }
+    if (!s && mode === 'OPEN') s = selfJoin(round, g, c, n, body.name, req.socket.remoteAddress);
     let ok;
     if (mode === 'CODE') {
       const given = Buffer.from(codeHash(s ? s.id : 0, normCode(body.code)), 'hex');
@@ -2019,6 +2135,7 @@ function createApp(opts = {}) {
       addFail(key, 5 * 60000);
       addFail(all, 5 * 60000);
       addFail(ipKey, 10 * 60000);
+      if (mode === 'OPEN' && s) throw new HttpError(401, 'TAKEN', '이미 다른 이름으로 들어온 번호입니다. 다른 번호를 골라 주세요.');
       throw generic;
     }
     fails.delete(key);

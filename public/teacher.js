@@ -84,6 +84,7 @@
         back ? el('button', { class: 'mini gray', 'aria-label': '뒤로', onclick: () => { openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '←') : null,
         el('div', { class: 'appbar-title' }, teacher.schoolName)),
       el('div', { class: 'row' },
+        inbox.btn || null, // 문의 단추는 위쪽 줄에(화면 구석에 떠서 내용을 가리지 않게)
         el('button', { class: 'mini gray', onclick: () => privacyDialog().catch((e) => tell(e.message)) }, '개인정보'),
         el('button', { class: 'mini gray', onclick: async () => { await api('POST', '/api/teacher/logout', {}); teacher = null; location.hash = ''; boot(); } }, '로그아웃')));
   }
@@ -114,6 +115,9 @@
     const dlg = el('dialog', { class: 'confirm privacy-dlg', 'aria-label': '개인정보 처리방침' }, el('h2', {}, '개인정보 처리방침'),
       el('p', { class: 'privacy-url' }, el('a', { href: url, target: '_blank', rel: 'noopener' }, url)),
       rows.map((r) => [el('label', { for: 'pv-' + r.key }, r.label), r.input]), msg,
+      el('div', { class: 'row account-links' },
+        el('button', { class: 'link small', onclick: () => { close(); changePassword(); } }, '비밀번호 바꾸기'),
+        el('button', { class: 'link small', onclick: () => { close(); issueRecovery().catch((e) => tell(e.message)); } }, '비밀번호 복구 코드 새로 받기')),
       el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기'), save));
     document.body.append(dlg);
     dlg.showModal();
@@ -127,22 +131,130 @@
     const f = {};
     const field = (key, label, type = 'text', extra = {}) => [el('label', { for: key }, label), (f[key] = el('input', { id: key, type, ...extra }))];
     const isSignup = mode === 'signup';
+    const isRecover = mode === 'recover';
+    const again = (m) => () => renderAuth(codeRequired, m);
     const form = el('form', { onsubmit: (ev) => { ev.preventDefault(); } },
       isSignup ? [field('schoolName', '학교'), field('name', '이름'), codeRequired ? field('signupCode', '개설 코드') : null] : null,
-      field('loginId', '아이디', 'text', { autocomplete: 'username' }),
-      field('password', isSignup ? '비밀번호 · 10자 이상' : '비밀번호', 'password', { autocomplete: isSignup ? 'new-password' : 'current-password' }),
+      field('loginId', '아이디', 'text', { autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' }),
+      isRecover ? field('recoveryCode', '복구 코드', 'text', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX', class: 'recovery-input' }) : null,
+      isSignup || isRecover
+        ? [field('password', isRecover ? '새 비밀번호 · 10자 이상' : '비밀번호 · 10자 이상', 'password', { autocomplete: 'new-password' }), field('password2', '비밀번호 한 번 더', 'password', { autocomplete: 'new-password' })]
+        : field('password', '비밀번호', 'password', { autocomplete: 'current-password' }),
       box,
       el('button', { class: 'primary big', type: 'submit', onclick: action(box, async () => {
-        const body = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.value]));
-        await api('POST', isSignup ? '/api/teacher/signup' : '/api/teacher/login', body);
+        const v = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, x.value]));
+        if ((isSignup || isRecover) && v.password !== v.password2) throw new Error('두 비밀번호가 서로 다릅니다. 다시 확인해 주세요.');
+        delete v.password2;
+        if (isRecover) {
+          const res = await api('POST', '/api/teacher/recover', { loginId: v.loginId, recoveryCode: v.recoveryCode, newPassword: v.password });
+          await showRecovery(res.recoveryCode, '새 비밀번호로 바꿨습니다', '쓴 복구 코드는 이제 쓸 수 없습니다. 아래 새 복구 코드를 적어 두세요.');
+          return boot();
+        }
+        let res;
+        try {
+          res = await api('POST', isSignup ? '/api/teacher/signup' : '/api/teacher/login', v);
+        } catch (e) {
+          if (isSignup || (e.code !== 'BAD_LOGIN' && e.code !== 'LOCKED')) throw e;
+          f.password.value = '';
+          return loginFailed(e, again('recover'));
+        }
+        if (res.recoveryCode) await showRecovery(res.recoveryCode, '비밀번호 복구 코드', '비밀번호를 잊으면 이 코드로 새 비밀번호를 정합니다. 이 창을 닫으면 다시 볼 수 없으니 안전한 곳에 적어 두세요.');
         boot();
-      }) }, isSignup ? '만들기' : '로그인'));
+      }) }, isSignup ? '만들기' : isRecover ? '새 비밀번호로 바꾸기' : '로그인'),
+      isRecover ? el('p', { class: 'muted small auth-help' }, '복구 코드도 없으면 찜콩을 설치·관리하는 분께 비밀번호 초기화를 요청하세요.') : null);
     mount(root, el('div', { class: 'auth' },
       el('div', { class: 'hero' },
         el('h1', { class: 'brand' }, '찜콩')),
       el('div', {},
         el('section', { class: 'card' }, form),
-        el('button', { class: 'link', onclick: () => renderAuth(codeRequired, isSignup ? 'login' : 'signup') }, isSignup ? '로그인' : '학교 공간 만들기'))));
+        el('div', { class: 'row auth-links' },
+          mode === 'login' ? el('button', { class: 'link', onclick: again('recover') }, '비밀번호를 잊었어요') : null,
+          el('button', { class: 'link', onclick: again(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? '학교 공간 만들기' : '로그인으로')))));
+  }
+
+  /** 로그인 실패: 다시 확인해 달라는 창. 잠겼으면 잠겼다고, 비밀번호를 잊었으면 찾기로 */
+  function loginFailed(e, toRecover) {
+    return new Promise((resolve) => {
+      const close = (next) => { dlg.close(); dlg.remove(); resolve(); if (next) next(); };
+      const locked = e.code === 'LOCKED';
+      const dlg = el('dialog', { class: 'confirm', role: 'alertdialog' },
+        el('h2', {}, locked ? '잠시 잠겼습니다' : '아이디와 비밀번호를 다시 확인해 주세요'),
+        locked ? el('p', { class: 'confirm-text' }, e.message)
+          : el('ul', { class: 'check-list' }, el('li', {}, '아이디의 철자와 대소문자'), el('li', {}, '키보드의 한/영, Caps Lock'), el('li', {}, '비밀번호 앞뒤의 띄어쓰기')),
+        el('div', { class: 'row' },
+          el('button', { class: 'gray', onclick: () => close(toRecover) }, '비밀번호를 잊었어요'),
+          el('button', { class: 'primary grow', autofocus: true, onclick: () => close() }, locked ? '확인' : '다시 입력')));
+      dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+      document.body.append(dlg);
+      dlg.showModal();
+    });
+  }
+
+  /** 복구 코드를 한 번만 보여 준다. 적어 두었다고 표시해야 닫힌다 */
+  function showRecovery(code, title, text) {
+    return new Promise((resolve) => {
+      const ok = el('button', { class: 'primary grow', disabled: true, onclick: () => { dlg.close(); dlg.remove(); resolve(); } }, '확인');
+      const check = el('input', { type: 'checkbox', id: 'rc-saved', onchange: () => { ok.disabled = !check.checked; } });
+      const codeBox = el('output', { class: 'recovery-code', 'aria-label': '복구 코드' }, code);
+      const copy = el('button', { class: 'mini gray', onclick: async () => {
+        try { await navigator.clipboard.writeText(code); copy.textContent = '복사함'; } catch { getSelection().selectAllChildren(codeBox); copy.textContent = '선택함 · Ctrl+C'; }
+      } }, '복사');
+      const dlg = el('dialog', { class: 'confirm recovery-dlg' }, el('h2', {}, title), el('p', { class: 'confirm-text' }, text),
+        el('div', { class: 'row recovery-row' }, codeBox, copy),
+        el('label', { class: 'row recovery-saved', for: 'rc-saved' }, check, '안전한 곳에 적어 두었습니다'),
+        el('div', { class: 'row' }, ok));
+      dlg.addEventListener('cancel', (ev) => ev.preventDefault()); // 적어 두기 전에 Esc 로 닫히지 않게
+      document.body.append(dlg);
+      dlg.showModal();
+    });
+  }
+
+  /** 비밀번호 바꾸기(관리자가 준 임시 비밀번호를 바꿀 때도) */
+  function changePassword() {
+    const input = (id, ac) => el('input', { type: 'password', id, autocomplete: ac });
+    const cur = input('cp-cur', 'current-password'), n1 = input('cp-new', 'new-password'), n2 = input('cp-new2', 'new-password');
+    const msg = el('div', {});
+    const close = () => { dlg.close(); dlg.remove(); };
+    const go = el('button', { class: 'primary grow', onclick: async () => {
+      msg.replaceChildren();
+      if (n1.value !== n2.value) return msg.replaceChildren(el('div', { class: 'banner bad', role: 'alert' }, '두 새 비밀번호가 서로 다릅니다.'));
+      go.disabled = true;
+      try {
+        await api('POST', '/api/teacher/password', { password: cur.value, newPassword: n1.value });
+        close();
+        tell('비밀번호를 바꿨습니다\n다른 곳에 열려 있던 교사 화면은 로그아웃되었습니다.');
+      } catch (e) { msg.replaceChildren(el('div', { class: 'banner bad', role: 'alert' }, e.message)); go.disabled = false; }
+    } }, '바꾸기');
+    const dlg = el('dialog', { class: 'confirm privacy-dlg' }, el('h2', {}, '비밀번호 바꾸기'),
+      el('label', { for: 'cp-cur' }, '지금 비밀번호'), cur,
+      el('label', { for: 'cp-new' }, '새 비밀번호 · 10자 이상'), n1,
+      el('label', { for: 'cp-new2' }, '새 비밀번호 한 번 더'), n2, msg,
+      el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '취소'), go));
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
+  /** 복구 코드 새로 받기(지금 비밀번호 확인) */
+  async function issueRecovery() {
+    const pw = el('input', { type: 'password', id: 'rc-pw', autocomplete: 'current-password' });
+    const msg = el('div', {});
+    const code = await new Promise((resolve) => {
+      const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+      const go = el('button', { class: 'primary grow', onclick: async () => {
+        go.disabled = true;
+        try { close((await api('POST', '/api/teacher/recovery-code', { password: pw.value })).recoveryCode); } catch (e) { msg.replaceChildren(el('div', { class: 'banner bad', role: 'alert' }, e.message)); go.disabled = false; }
+      } }, '복구 코드 받기');
+      const dlg = el('dialog', { class: 'confirm' }, el('h2', {}, '비밀번호 복구 코드'),
+        el('p', { class: 'confirm-text' }, '지금 비밀번호를 한 번 더 적어 주세요. 새 코드를 받으면 예전 코드는 쓸 수 없습니다.'),
+        el('label', { for: 'rc-pw' }, '비밀번호'), pw, msg,
+        el('div', { class: 'row' }, el('button', { class: 'gray', onclick: () => close(null) }, '취소'), go));
+      document.body.append(dlg);
+      dlg.showModal();
+    });
+    if (!code) return;
+    await showRecovery(code, '새 복구 코드', '비밀번호를 잊으면 이 코드로 새 비밀번호를 정합니다. 이 창을 닫으면 다시 볼 수 없습니다.');
+    teacher.hasRecovery = true;
+    renderRounds();
   }
 
   // ───────── 준비 탭 ─────────
@@ -408,6 +520,7 @@
     closePreview();
     const box = msgBox();
     if (error && !(error instanceof Cancel)) box.replaceChildren(fail(error));
+    if (teacher && !teacher.hasRecovery) box.append(el('div', { class: 'banner warn row' }, el('span', { class: 'grow' }, '비밀번호를 잊었을 때 쓸 복구 코드가 아직 없습니다'), el('button', { class: 'mini', onclick: () => issueRecovery().catch((e) => tell(e.message)) }, '만들기')));
     const { rounds, groups: setups = [], schoolUrl } = await api('GET', '/api/teacher/rounds');
     lastList = { rounds, setups };
     // 한 화면에서 준비하는 자유학기 묶음 안
@@ -1248,6 +1361,7 @@
       ['PIN', '학번 + 이름 + 입장 번호', '칠판에 4자리 번호 하나만 적어 주면 됩니다'],
       ['NAME', '학번 + 이름', '안내할 것이 없습니다. 대리 신청을 막기 어렵습니다'],
       ['CODE', '개인 신청코드', '학생마다 쪽지를 나눠 줍니다. 가장 엄격합니다'],
+      ...(r.solo ? [['OPEN', '누구나 체험', '명단 없이, 들어오는 사람이 학번·이름을 정해 들어옵니다. 자리 수만큼 차면 마감. 연수·시연용']] : []),
     ];
     const save = (extra) => action(box, async () => {
       const mode = (card.querySelector('input[name=authMode]:checked') || {}).value;
@@ -1255,7 +1369,7 @@
       await refresh();
     });
     const lock = el('input', { type: 'checkbox', checked: r.deviceLock });
-    const card = el('section', { class: 'card' }, el('h2', {}, `③ 입장 방법 · ${{ CODE: '개인 신청코드', NAME: '학번+이름', PIN: '학번+이름+입장 번호' }[d.round.authMode]}`),
+    const card = el('section', { class: 'card' }, el('h2', {}, `③ 입장 방법 · ${{ CODE: '개인 신청코드', NAME: '학번+이름', PIN: '학번+이름+입장 번호', OPEN: '누구나 체험' }[d.round.authMode]}`),
       MODES.map(([value, label, hint]) => el('label', { class: 'choice' },
         el('input', { type: 'radio', name: 'authMode', value, checked: r.authMode === value }),
         el('span', {}, el('b', {}, label), el('span', { class: 'muted' }, hint)))),

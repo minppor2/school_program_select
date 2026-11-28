@@ -120,9 +120,9 @@ const { createApp } = require('../src/server');
     const attacker = client();
     for (let i = 0; i < 6; i++) await attacker('POST', '/api/student/login', { slug, grade: 1, class: 1, number: 2, name: '틀린이름' });
     const victim = client();
-    log('6a 남이 5번 틀린 뒤 본인(올바른 이름) 로그인', (await victim('POST', '/api/student/login', { slug, grade: 1, class: 1, number: 2, name: '이지호' })).status);
+    log('6a 남이 6번 틀린 뒤 본인(올바른 이름) 로그인(같은 주소라 10번 전까지는 200)', (await victim('POST', '/api/student/login', { slug, grade: 1, class: 1, number: 2, name: '이지호' })).status);
     for (let i = 0; i < 6; i++) await attacker('POST', '/api/teacher/login', { loginId: 'attackA', password: 'wrong-password' });
-    log('6b 남이 5번 틀린 뒤 교사(올바른 비밀번호) 로그인', (await client()('POST', '/api/teacher/login', { loginId: 'attackA', password: 'password-1234' })).status);
+    log('6b 남이 6번 틀린 뒤 교사(올바른 비밀번호) 로그인(같은 주소라 10번 전까지는 200)', (await client()('POST', '/api/teacher/login', { loginId: 'attackA', password: 'password-1234' })).status);
     // 대소문자·공백으로 잠금 피하기
     const dodge = [];
     for (const idv of ['attackB', 'ATTACKB', 'attackB ', ' attackB']) for (let i = 0; i < 6; i++) dodge.push((await attacker('POST', '/api/teacher/login', { loginId: idv, password: 'wrong-password' + i })).status);
@@ -149,6 +149,33 @@ const { createApp } = require('../src/server');
 
     // 9. 지원하지 않는 방식
     log('9 방식', { PUT: (await raw('PUT', '/teacher')).status, DELETE: (await raw('DELETE', R, { Cookie: A.cookie() })).status, TRACE: (await raw('TRACE', '/teacher')).status, HEAD: (await raw('HEAD', '/teacher')).status });
+
+    // 10. 비밀번호 복구 악용
+    const rec = {};
+    const victimCode = (await client()('POST', '/api/teacher/signup', { schoolName: 'x', name: 'x', loginId: 'recvictim', password: 'password-1234', signupCode: process.env.CODE })).data.recoveryCode;
+    const guess = client();
+    let guessed = 0;
+    for (let i = 0; i < 8; i++) if ((await guess('POST', '/api/teacher/recover', { loginId: 'recvictim', recoveryCode: 'ZZZZ-ZZZZ-ZZZZ-ZZZ' + i, newPassword: 'hacker-pass-777' })).status === 401) guessed++;
+    rec['코드 추측 8번 중 받아 준 횟수(5여야)'] = guessed;
+    rec['잠긴 뒤 진짜 코드'] = (await guess('POST', '/api/teacher/recover', { loginId: 'recvictim', recoveryCode: victimCode, newPassword: 'hacker-pass-777' })).status;
+    rec['코드 값이 객체'] = (await client()('POST', '/api/teacher/recover', { loginId: 'recvictim', recoveryCode: { a: 1 }, newPassword: 'hacker-pass-777' })).status;
+    rec['아주 긴 코드'] = (await client()('POST', '/api/teacher/recover', { loginId: 'recvictim', recoveryCode: 'A'.repeat(100000), newPassword: 'hacker-pass-777' })).status;
+    rec['로그인한 화면만으로 새 코드 받기(비밀번호 없이)'] = (await A('POST', '/api/teacher/recovery-code', {})).status;
+    rec['로그인 없이 새 코드 받기'] = (await anon('POST', '/api/teacher/recovery-code', { password: 'password-1234' })).status;
+    rec['다른 사람 아이디로 복구(B의 코드로 A)'] = (await client()('POST', '/api/teacher/recover', { loginId: 'attackA', recoveryCode: victimCode, newPassword: 'hacker-pass-777' })).status;
+    rec['로그인 없이 비밀번호 바꾸기'] = (await anon('POST', '/api/teacher/password', { password: 'password-1234', newPassword: 'hacker-pass-777' })).status;
+    rec['로그인한 화면만으로 비밀번호 바꾸기(지금 비밀번호 모름)'] = (await A('POST', '/api/teacher/password', { password: 'guess-1234567', newPassword: 'hacker-pass-777' })).status;
+    rec['학생 쿠키로 비밀번호 바꾸기'] = (await s('POST', '/api/teacher/password', { password: 'password-1234', newPassword: 'hacker-pass-777' })).status;
+    log('10 비밀번호 복구(401·429·400 이어야, 추측은 5)', rec);
+
+    // 11. 누구나 체험 악용
+    const op = {};
+    op['희망 조사 모집에 누구나 체험 켜기'] = (await A('PUT', R + '/auth', { authMode: 'OPEN' })).status;
+    op['다른 학교 모집에 누구나 체험 켜기'] = (await B('PUT', R + '/auth', { authMode: 'OPEN' })).status;
+    op['학번+이름 모집에 없는 학번으로 들어오기(명단 추가 안 돼야)'] = (await client()('POST', '/api/student/login', { slug, grade: 9, class: 9, number: 99, name: '침입' })).status;
+    const before = (await A('GET', R)).data.students.length;
+    op['명단 수가 그대로인가'] = before === 3;
+    log('11 누구나 체험(400·404·401, 명단 그대로 true)', op);
   } catch (e) {
     log('스크립트 오류', e.stack);
   }

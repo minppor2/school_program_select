@@ -484,3 +484,61 @@ button.as-link, button.as-link:hover:not(:disabled) { all: unset; box-sizing: bo
 .privacy-dlg input { width: 100%; }
 .privacy-dlg .row { margin-top: 16px; }
 .privacy-url { font-size: 0.85rem; word-break: break-all; margin: 0 0 4px; }
+
+/* 로그인 실패 확인 창, 비밀번호 복구 코드 */
+.check-list { margin: 0 0 14px; padding-left: 1.2em; color: var(--muted); line-height: 1.8; }
+.auth-links { justify-content: space-between; margin-top: 4px; }
+.auth-help { margin: 12px 0 0; }
+.recovery-row { align-items: center; gap: 10px; margin: 6px 0 12px; flex-wrap: nowrap; }
+.recovery-code { flex: 1; display: block; padding: 14px 12px; border: 1.5px dashed var(--brand); border-radius: 14px; background: var(--brand-tint); font: 700 1.15rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.06em; text-align: center; user-select: all; word-break: break-all; }
+.recovery-saved { gap: 8px; align-items: center; margin: 0 0 14px; font-size: 0.95rem; cursor: pointer; flex-wrap: nowrap; }
+.recovery-saved input { width: 20px; height: 20px; margin: 0; flex: none; }
+.recovery-input { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.02em; text-transform: uppercase; }
+.account-links { justify-content: space-between; gap: 8px; margin-top: 10px; }
+
+/* ── 깔끔한 화면 (2026-11-27) ──────────────────────────────
+   사용자가 다른 프로젝트까지 여러 번 말한 기준: 둥글둥글·알록달록하지 않게, 강조색은 하나(민트),
+   글씨는 또렷하게, 단추·탭은 한 모양으로 정돈, 화면을 가리는 떠 있는 단추 없이.
+   단, 4px 각진 표 느낌(2026-11-17 시안)은 "별로"였으므로 모서리는 부드럽게 남긴다. */
+:root { --radius: 14px; --shadow: 0 1px 2px rgba(20, 50, 40, 0.05); }
+button { border-radius: 12px; }
+button.mini { border-radius: 10px; }
+button.primary { box-shadow: none; }
+button.icon-btn, button.icon-btn:hover:not(:disabled) { border-radius: 10px; }
+input[type=text], input[type=password], input[type=number], input[type=datetime-local], select, textarea { border-radius: 10px; border-width: 1px; }
+td input[type=text], td input[type=number] { border-radius: 8px; }
+.card { box-shadow: var(--shadow); }
+.banner, .pin, .notice-text, .slip, .tt-slot { border-radius: 10px; }
+/* 안내 띠: 파랑 대신 무채색(강조색은 민트 하나). 주의·오류·완료는 뜻이 있으므로 그대로 */
+.banner.info { background: #fff; color: var(--ink); border: 1px solid var(--line); }
+/* 머리 띠: 장식 동그라미 없이 민트 한 색 */
+.hero { background: var(--brand); }
+.hero::before, .hero::after, .auth .hero::before, .auth .hero::after { display: none; }
+/* 숫자 칸: 칸마다 다른 파스텔 대신 한 모양 */
+.stat, .stat:nth-child(2), .stat:nth-child(3), .stat:nth-child(4) { background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+/* 단계 줄 */
+.steps { border-radius: 12px; }
+.steps li, .steps li button, .steps li button:hover:not(:disabled), .steps li button:active:not(:disabled), .steps li.steps-fill, .steps li.steps-thumb { border-radius: 9px; }
+/* 준비 탭(명부·프로그램·입장…): 알약 대신 밑줄 */
+.steps.tabs { padding: 0; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.steps.tabs li, .steps.tabs li button, .steps.tabs li button:hover:not(:disabled) { border-radius: 0; }
+.steps.tabs li button { padding: 11px 2px; }
+.steps.tabs li.steps-thumb { top: auto; bottom: -1px; left: 0; height: 2px; width: calc(100% / var(--n)); border-radius: 0; background: var(--brand); }
+.steps.tabs li.sel { color: var(--brand-press); }
+.steps.tabs li.done:not(.sel) { color: var(--ink); }
+.seg { border-radius: 12px; }
+.seg button { border-radius: 9px; }
+.state, .test-chip, ul.checks li { border-radius: 8px; }
+.progress li { border-radius: 3px; }
+dialog { border-radius: 16px; }
+.qr { border-radius: 10px; }
+.inbox-panel { border-radius: 14px; }
+.preview-dock { border-radius: 18px; }
+.preview-dock.collapsed { border-radius: 12px; }
+@media (max-width: 719px) { dialog { border-radius: 16px 16px 0 0; } }
+/* 문의 단추: 화면 구석에 떠서 표를 가리지 않게, 위쪽 줄(개인정보·로그아웃 옆)에 둔다 */
+.appbar button.inbox-btn, .appbar button.inbox-btn:hover:not(:disabled) { position: relative; left: auto; bottom: auto; width: auto; height: auto; min-height: 40px; padding: 6px 14px; border-radius: 10px; background: var(--soft); border: 0; box-shadow: none; display: inline-flex; align-items: center; gap: 6px; }
+.appbar .inbox-btn .icon-mail { width: 18px; height: 18px; }
+.appbar .inbox-btn::after { content: "문의"; font-size: 0.88rem; font-weight: 600; color: var(--ink); }
+.appbar .inbox-badge { position: static; box-shadow: none; order: 2; }
+.inbox-panel { left: auto; right: 20px; top: 64px; bottom: auto; }

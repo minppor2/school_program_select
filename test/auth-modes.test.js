@@ -78,7 +78,7 @@ test('여러 번 틀리면 그 학번만 잠깐 잠긴다(이름을 맞혀 보�
   const s = await setup({ authMode: 'NAME' });
   await s.t('POST', `${s.R}/open`, {});
   const c = s.client();
-  for (let i = 0; i < 5; i++) assert.equal((await s.login(c, 1, { name: '아무개' })).status, 401);
+  for (let i = 0; i < 10; i++) assert.equal((await s.login(c, 1, { name: '아무개' })).status, 401);
   assert.equal((await s.login(c, 1, { name: '김하늘' })).status, 429);
   assert.equal((await s.login(c, 2, { name: '이지호' })).status, 200); // 같은 기기·같은 망의 다른 학생은 영향 없음
 });
