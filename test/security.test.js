@@ -122,3 +122,26 @@ test('학교 공유기 뒤(모두 같은 주소)에서 200명이 두 번씩 틀�
     assert.equal((await send('POST', '/api/student/login', { body: { ...who(0), name: '가상학생1' } })).status, 429);
   } finally { stop(); }
 });
+
+test('터널·프록시 뒤: TRUST_PROXY 를 켰을 때만 실제 접속자 주소(X-Forwarded-For)로 센다', async () => {
+  process.env.OPEN_JOIN_PER_IP = '3';
+  const mk = async (trustProxy) => {
+    const { send, stop, app } = await start({ trustProxy });
+    const teacher = cookieOf(await send('POST', '/api/teacher/signup', { body: { schoolName: '가상중', name: '김교사', loginId: 'proxy' + (trustProxy ? 'on' : 'off'), password: 'proxy-test-pw-1' } }));
+    const T = (method, path, body) => send(method, path, { headers: { Cookie: teacher }, body });
+    const { id } = (await T('POST', '/api/teacher/rounds', { title: '체험', year: 2026 })).data;
+    await T('PUT', `/api/teacher/rounds/${id}/programs`, { programs: [{ name: '축구', target: 50 }] });
+    await T('PUT', `/api/teacher/rounds/${id}/mode`, { mode: 'FCFS' });
+    await T('PUT', `/api/teacher/rounds/${id}/auth`, { authMode: 'OPEN' });
+    await T('POST', `/api/teacher/rounds/${id}/open`, {});
+    const slug = (await T('GET', `/api/teacher/rounds/${id}`)).data.joinUrl.split('/r/')[1];
+    let made = 0;
+    for (let i = 0; i < 6; i++) if ((await send('POST', '/api/student/login', { headers: { 'X-Forwarded-For': `10.0.0.${i + 1}` }, body: { slug, grade: 3, class: 1, number: i + 1, name: '체험' + i } })).status === 200) made++;
+    stop();
+    return made;
+  };
+  try {
+    assert.equal(await mk(true), 6); // 사람마다 다른 주소로 센다(터널 뒤 줌 시연)
+    assert.equal(await mk(false), 3); // 꺼져 있으면 머리말을 믿지 않아 속일 수 없다
+  } finally { delete process.env.OPEN_JOIN_PER_IP; }
+});

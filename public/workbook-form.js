@@ -24,7 +24,7 @@
     let offset = 0;
     for (const [name, text] of entries) {
       const nameBuf = enc.encode(name);
-      const data = enc.encode(text);
+      const data = typeof text === 'string' ? enc.encode(text) : text; // 그림 같은 이진 파일은 그대로
       const crc = crc32(data);
       const head = new DataView(new ArrayBuffer(30));
       head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint16(6, 0x0800, true); // UTF-8 이름

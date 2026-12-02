@@ -171,6 +171,15 @@ function openDb(path) {
   addColumn('rounds', 'slot_key', 'TEXT'); // 기|영역|반|요일교시
   addColumn('rounds', 'grade', 'INTEGER NOT NULL DEFAULT 0'); // 대상 학년(0 = 전교생)
   addColumn('groups', 'grade', 'INTEGER NOT NULL DEFAULT 0');
+  // 학교 공통 명단: 학기 초에 한 번 넣고, 모집마다 대상 학생만 골라 쓴다
+  db.exec('CREATE TABLE IF NOT EXISTS school_students (id INTEGER PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE, grade INTEGER NOT NULL, class INTEGER NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, UNIQUE (school_id, grade, class, number))');
+  // 미리 배정: 담당 교사가 정해 둔 학생은 그 프로그램에만 들어간다(다른 프로그램은 고를 수 없게 막아 배정 계산이 지키게 한다)
+  db.exec('CREATE TABLE IF NOT EXISTS preassign (round_id INTEGER NOT NULL REFERENCES rounds(id) ON DELETE CASCADE, student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE, program_id INTEGER NOT NULL REFERENCES programs(id) ON DELETE CASCADE, PRIMARY KEY (round_id, student_id))');
+  // 개인정보 수집·이용 동의 기록(학교 단위, 학번 기준). kind: SELF 학생 본인 온라인 동의 · PAPER 보호자 종이 동의서를 교사가 확인
+  db.exec("CREATE TABLE IF NOT EXISTS consents (school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE, grade INTEGER NOT NULL, class INTEGER NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('SELF','PAPER')), agreed INTEGER NOT NULL, at TEXT NOT NULL, by TEXT NOT NULL, PRIMARY KEY (school_id, grade, class, number))");
+  addColumn('schools', 'consent_on', 'INTEGER NOT NULL DEFAULT 0'); // 학생이 처음 들어올 때 동의 확인
+  addColumn('schools', 'self_grade', 'INTEGER NOT NULL DEFAULT 3'); // 이 학년 이상은 학생 본인 온라인 동의(만 14세 이상), 그 아래는 보호자 종이 동의(0 이면 모두 종이)
+  addColumn('schools', 'record_names', 'INTEGER NOT NULL DEFAULT 1'); // 생활기록부 기재요령: 프로그램 이름의 영문 검사(학업성적관리위원회 심의를 거쳤으면 끌 수 있다)
   addColumn('schools', 'privacy', "TEXT NOT NULL DEFAULT '{}'"); // 개인정보 처리방침에 넣을 학교별 내용(보호책임자·보유 기간 등)
   addColumn('schools', 'slug', 'TEXT'); // 학교 공통 학생 주소(/s/…): 접수 중·결과 발표 모집을 한곳에서 고른다
   addColumn('rounds', 'fcfs_ranked', 'INTEGER NOT NULL DEFAULT 0'); // 선착순 · 1~3지망: 적어 내는 순간 자리가 있는 지망으로 바로 신청

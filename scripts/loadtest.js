@@ -16,12 +16,16 @@ const PROGRAMS = 8;
 const PORT = 3900 + Math.floor(Math.random() * 500);
 const BASE = `http://127.0.0.1:${PORT}`;
 
+// 가상 학생마다 다른 접속 주소: 실제로는 학생마다 기기(주소)가 다르다. 서버는 TRUST_PROXY=1 로 띄워 터널 뒤처럼 이 주소를 쓴다.
+let ipSeq = 0;
 function client() {
   let cookie = '';
+  const n = ++ipSeq;
+  const ip = `10.${(n >> 16) & 255}.${(n >> 8) & 255}.${n & 255}`;
   return async (method, p, body) => {
     const res = await fetch(BASE + p, {
       method,
-      headers: { ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
+      headers: { 'X-Forwarded-For': ip, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) },
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const set = res.headers.getSetCookie();
@@ -35,16 +39,18 @@ const report = [];
 async function phase(name, tasks) {
   const lat = [];
   let errors = 0;
+  const samples = [];
   const t0 = performance.now();
   const results = await Promise.all(tasks.map(async (fn) => {
     const s = performance.now();
     try {
       const r = await fn();
       lat.push(performance.now() - s);
-      if (r && r.status >= 400) errors++;
+      if (r && r.status >= 400) { errors++; if (samples.length < 3) samples.push(r.status + ' ' + JSON.stringify(r.data).slice(0, 160)); }
       return r;
     } catch (e) {
       errors++;
+      if (samples.length < 3) samples.push('연결 실패 ' + String(e.cause || e).slice(0, 160));
       return { status: 0, error: String(e) };
     }
   }));
@@ -53,6 +59,7 @@ async function phase(name, tasks) {
   const q = (p) => (lat.length ? lat[Math.min(lat.length - 1, Math.floor(lat.length * p))] : NaN);
   const row = { 시나리오: name, 요청수: tasks.length, 오류: errors, 'p50(ms)': q(0.5).toFixed(0), 'p95(ms)': q(0.95).toFixed(0), '최대(ms)': q(1).toFixed(0), '전체(ms)': wall.toFixed(0) };
   report.push(row);
+  if (samples.length && !name.startsWith('체험: 동시에')) console.log('  · ' + name + ' 오류 예: ' + samples.join(' | '));
   return results;
 }
 const rid = (tag, i) => `load-${tag}-${String(i).padStart(5, '0')}`;
@@ -85,7 +92,7 @@ function prefsFor(i, programs) {
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sps-load-'));
-  const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'start.js')], { env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), HOST: '127.0.0.1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'start.js')], { env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), HOST: '127.0.0.1', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
     server.stdout.on('data', (b) => String(b).includes('교사용 화면') && resolve());
     server.on('exit', (c) => reject(new Error('server exited ' + c)));

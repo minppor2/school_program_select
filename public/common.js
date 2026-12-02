@@ -29,18 +29,28 @@ class ApiError extends Error {
 /** network: true 이면 서버에 닿지 못했거나 응답을 받지 못한 경우(저장 여부를 모름) */
 async function api(method, url, body) {
   let res;
+  const send = () => fetch(url, {
+    method,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  // 두 번 가도 결과가 같은 요청만 다시 보낸다: 조회, 요청 식별자(requestId)가 붙은 신청·수정, 학생 로그인·동의
+  const safe = method === 'GET' || (body && body.requestId) || /^\/api\/student\/(login|consent)$/.test(url);
   try {
-    res = await fetch(url, {
-      method,
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
+    res = await send();
   } catch (e) {
-    const err = new ApiError(0, { code: 'NETWORK', message: '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.' });
-    err.network = true;
-    throw err;
+    // 많은 학생이 한꺼번에 누를 때 연결이 잠깐 끊길 수 있어 한 번만 다시 보낸다.
+    try {
+      if (!safe) throw e;
+      await new Promise((r) => setTimeout(r, 400 + Math.floor(Math.random() * 600)));
+      res = await send();
+    } catch (e2) {
+      const err = new ApiError(0, { code: 'NETWORK', message: '서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.' });
+      err.network = true;
+      throw err;
+    }
   }
   let data = null;
   try {
@@ -147,3 +157,33 @@ const previewStore = {
   as() { try { return JSON.parse(sessionStorage.getItem('preview:as')); } catch (e) { return null; } },
   setAs(v) { try { sessionStorage.setItem('preview:as', JSON.stringify(v)); } catch (e) { /* 무시 */ } },
 };
+
+/* 개인정보 수집·이용 동의(학교가 켠 경우). self: 학생 본인 동의 학년 · 아니면 보호자 종이 동의서 안내.
+   onAnswer(agree) 는 본인 동의 학년에서만 부른다. */
+function consentScreen(c, onAnswer) {
+  if (!c.self) {
+    return el('section', { class: 'card consent' },
+      el('h2', {}, '보호자 동의가 필요해요'),
+      el('p', {}, '만 14세 미만 학생은 보호자의 개인정보 수집·이용 동의가 있어야 신청할 수 있습니다.'),
+      el('div', { class: 'banner warn' }, '가정통신문 동의서에 보호자 서명을 받아 담임 선생님께 내 주세요. 선생님이 확인하면 바로 신청할 수 있습니다.'),
+      el('p', { class: 'muted small' }, `동의하지 않는 경우 ${c.alternative}로 신청합니다.`));
+  }
+  const row = (k, v) => el('tr', {}, el('th', {}, k), el('td', {}, v));
+  const msg = el('div', {});
+  const answer = (agree) => async (ev) => {
+    const b = ev.currentTarget; b.disabled = true;
+    try { await onAnswer(agree); } catch (e) { msg.replaceChildren(el('div', { class: 'banner bad', role: 'alert' }, e.message)); b.disabled = false; }
+  };
+  return el('section', { class: 'card consent' },
+    el('h2', {}, '개인정보 수집·이용 동의'),
+    c.refused ? el('div', { class: 'banner warn' }, `동의하지 않았습니다. 신청은 ${c.alternative}로 해 주세요. 마음이 바뀌면 아래에서 다시 고를 수 있습니다.`) : null,
+    el('table', { class: 'consent-table' }, el('tbody', {},
+      row('목적', '프로그램 신청·본인 확인·배정·결과 안내'),
+      row('항목', '학년, 반, 번호, 이름, 신청 내용, 배정 결과'),
+      row('기간', `${c.retention}까지, 그 뒤 삭제`),
+      row('거부할 때', `동의하지 않아도 되며, 그때는 ${c.alternative}로 신청합니다`))),
+    msg,
+    el('div', { class: 'row' },
+      el('button', { class: 'gray', onclick: answer(false) }, '동의하지 않습니다'),
+      el('button', { class: 'primary grow', onclick: answer(true) }, '동의합니다')));
+}

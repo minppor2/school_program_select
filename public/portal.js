@@ -12,6 +12,18 @@
   let grade = 0; // 고른 학년(0 = 전체 보기)
   try { grade = Number(localStorage.getItem('portal-grade')) || 0; } catch (e) { /* 기억하지 못해도 된다 */ }
 
+  // 머리: 교사 첫 화면과 같은 어두운 무대. 큐브가 QR → 섞기 → 체크로 바뀐다(그림만 그린다)
+  let canvas = null;
+  function head(schoolName) {
+    if (!canvas) canvas = el('canvas', { class: 'front-canvas', 'aria-hidden': 'true' });
+    document.body.classList.add('stage-on');
+    setTimeout(() => Front.start(canvas), 0); // 화면에 붙은 뒤에 시작
+    return el('div', { class: 'stage-head' }, canvas,
+      el('p', { class: 'front-brand' }, '찜콩'),
+      el('h1', {}, '신청 · 결과 확인'),
+      schoolName ? el('p', { class: 'front-sub' }, schoolName) : null);
+  }
+
   function draw() {
     const grades = [...new Set(school.items.map((it) => it.grade).filter(Boolean))].sort((a, b) => a - b);
     if (grade && !grades.includes(grade)) grade = 0;
@@ -35,8 +47,7 @@
     const open = mine.filter((it) => it.status !== 'published');
     const done = mine.filter((it) => it.status === 'published');
     mount(root,
-      el('header', { class: 'appbar' }, el('div', { class: 'appbar-title' }, school.schoolName)),
-      el('div', { class: 'hero' }, el('h1', {}, '신청 · 결과 확인')),
+      head(school.schoolName),
       grades.length ? el('div', { class: 'seg grades', role: 'group', 'aria-label': '학년 고르기' }, pick(0), grades.map(pick)) : null,
       open.length ? el('section', { class: 'card' }, el('h2', {}, '신청'), open.map(row)) : null,
       done.length ? el('section', { class: 'card' }, el('h2', {}, '배정 결과'), done.map(row)) : null,
@@ -49,7 +60,7 @@
       school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}`);
       draw();
     } catch (e) {
-      mount(root, el('div', { class: 'hero' }, el('h1', {}, '신청 · 결과 확인')), el('div', { class: 'banner bad', role: 'alert' }, e.message));
+      mount(root, head(''), el('div', { class: 'banner bad', role: 'alert' }, e.message));
     }
   }
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });

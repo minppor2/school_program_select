@@ -25,10 +25,15 @@ const app = createApp({
   baseUrl: process.env.PUBLIC_BASE_URL || '',
   signupCode: process.env.SIGNUP_CODE || '',
   secureCookie: process.env.SECURE_COOKIE === '1',
+  trustProxy: process.env.TRUST_PROXY === '1', // 터널·프록시 뒤에서만 켠다(실제 접속자 주소로 잠금·상한을 센다)
   tls,
 });
 
-app.server.listen(port, process.env.HOST || '0.0.0.0', () => {
+// 쉬고 있는 연결을 너무 빨리 닫으면, 학생 폰이 그 연결로 막 보낸 요청이 끊긴다(ECONNRESET). 넉넉히 열어 둔다
+app.server.keepAliveTimeout = 65000;
+app.server.headersTimeout = 66000;
+// 접속 대기 줄(backlog): 수백~천 명이 같은 순간에 누를 때, 서버가 앞사람을 처리하는 동안 뒷사람의 연결을 끊지 않고 줄 세워 둔다
+app.server.listen({ port, host: process.env.HOST || '0.0.0.0', backlog: 4096 }, () => {
   console.log(`교사용 화면:  ${scheme}://localhost:${port}/teacher`);
   for (const n of Object.values(os.networkInterfaces()).flat()) {
     if (n && n.family === 'IPv4' && !n.internal) console.log(`같은 네트워크에서: ${scheme}://${n.address}:${port}/teacher`);

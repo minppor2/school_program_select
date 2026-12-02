@@ -542,3 +542,81 @@ dialog { border-radius: 16px; }
 .appbar .inbox-btn::after { content: "문의"; font-size: 0.88rem; font-weight: 600; color: var(--ink); }
 .appbar .inbox-badge { position: static; box-shadow: none; order: 2; }
 .inbox-panel { left: auto; right: 20px; top: 64px; bottom: auto; }
+
+/* 학교 명단에서 고르기(학년 → 반 → 학생) */
+.pick-dlg { width: min(560px, 94vw); }
+.pick-dlg .tree { max-height: 52vh; overflow: auto; margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; }
+.tree-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 0.95rem; }
+.tree-row:last-child { border-bottom: 0; }
+.tree-row input[type=checkbox] { width: 20px; height: 20px; flex: none; accent-color: var(--brand); margin: 0; }
+.tree-row.lv1 { padding-left: 22px; }
+.tree-row.lv2 { padding-left: 46px; cursor: pointer; }
+.tree-row .muted { margin-left: auto; font-size: 0.85rem; }
+button.tree-toggle, button.tree-toggle:hover:not(:disabled) { all: unset; cursor: pointer; font-weight: 650; padding: 2px 4px; }
+.pre-row { align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
+.title-row h1 { font-size: 1.5rem; margin: 18px 0 6px; }
+.pre-add { flex-wrap: nowrap; align-items: center; }
+.pre-add select { width: auto; flex: none; max-width: 40%; }
+input[type=search], input[type=date] { min-height: 44px; padding: 8px 12px; border: 1px solid var(--field-line); border-radius: 10px; background: var(--field); font: inherit; color: inherit; }
+.pick-dlg input[type=search] { width: 100%; }
+.notice-row { display: flex; align-items: center; gap: 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+.notice-row:first-of-type { border-top: 0; }
+
+/* 개인정보 동의 화면 */
+.consent-table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 0.92rem; }
+.consent-table th { text-align: left; white-space: nowrap; width: 5.5em; padding: 8px 8px 8px 0; color: var(--muted); font-weight: 600; vertical-align: top; }
+.consent-table td { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.consent-table tr:last-child td { border-bottom: 0; }
+
+
+/* ── 첫 화면 무대 (2026-12-01) ──────────────────────────────
+   3D 발표자료의 느낌을 첫 화면(로그인)에 옮겼다: 짙은 초록 무대, 모였다 흩어지는 큐브, 굵은 흰 글자, 강조색 하나.
+   로그인한 뒤의 화면은 그대로 밝다. */
+body.front-on { background: #031c16; }
+body.front-on #app { max-width: none; margin: 0; padding: 0; }
+.front { position: relative; min-height: 100vh; min-height: 100dvh; overflow: hidden; color: #fff; display: flex;
+  background: radial-gradient(900px 700px at 52% 46%, rgba(19, 121, 92, 0.5) 0, rgba(7, 46, 35, 0) 70%), linear-gradient(135deg, #031a14, #07301f 60%, #04211a); }
+.front-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.front-in { position: relative; width: 100%; max-width: 1240px; margin: 0 auto; padding: 56px var(--gutter) calc(40px + var(--safe-b)); display: grid; gap: 28px; align-content: start; }
+.front-brand { margin: 0; font-family: "Dongle", "Pretendard Variable", sans-serif; font-weight: 700; font-size: 2.9rem; line-height: 1; color: #19d39a; }
+.front h1 { margin: 14px 0 0; font-size: clamp(2.1rem, 8.6vw, 2.8rem); font-weight: 800; line-height: 1.16; letter-spacing: -0.02em; }
+.front h1 { width: fit-content; }
+.front h1 span { display: block; }
+.front-sub { margin: 14px 0 0; color: #b9d8cc; font-size: 1.05rem; font-weight: 500; }
+.front-steps { list-style: none; margin: 26px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 22px; color: #7fa396; font-weight: 600; font-size: 0.95rem; }
+.front-steps li { display: flex; align-items: center; gap: 8px; transition: color 0.5s ease; }
+.front-steps b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; border: 1px solid #2b6b58; font-size: 0.8rem; font-weight: 700; transition: background 0.5s ease, color 0.5s ease, border-color 0.5s ease; }
+.front-steps li.on { color: #fff; }
+.front-steps li.on b { background: #19d39a; border-color: #19d39a; color: #04211a; }
+.front-side .card { color: var(--ink); margin: 0; border: 0; padding: 26px 24px; box-shadow: 0 30px 70px rgba(0, 0, 0, 0.35); }
+.front-title { margin: 0 0 2px; font-size: 1.15rem; font-weight: 750; }
+.front .auth-links { margin-top: 8px; }
+.front .auth-links button.link { color: #b9d8cc; }
+.front .auth-links button.link:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.front .auth-links button.link:focus-visible { outline-color: #19d39a; }
+@media (min-width: 900px) {
+  .front-in { grid-template-columns: minmax(0, 1fr) 400px; gap: 0 300px; align-content: center; align-items: center; padding-top: 40px; }
+  .front h1 { font-size: clamp(2.6rem, 4.3vw, 4.1rem); margin-top: 22px; }
+  .front-sub { font-size: 1.25rem; margin-top: 20px; }
+  .front-steps { flex-direction: column; gap: 14px; margin-top: 44px; font-size: 1.05rem; }
+  .front-steps b { width: 28px; height: 28px; }
+}
+@media (min-width: 900px) and (max-width: 1180px) { .front-in { gap: 0 200px; grid-template-columns: minmax(0, 1fr) 360px; } }
+#app > .front { animation: none; } /* 무대는 큐브가 움직이므로 화면 전체를 떠오르게 하지 않는다 */
+
+/* 학교 공통 QR 화면(학생): 같은 무대를 머리에 두고, 모집 목록은 흰 카드 그대로 */
+body.stage-on { background: #04211a linear-gradient(180deg, #031a14 0, #07301f 320px, #04211a 100%) no-repeat; }
+.stage-head { position: relative; overflow: hidden; margin: 0 calc(-1 * var(--gutter)); padding: calc(34px + var(--safe-t)) var(--gutter) 26px; min-height: 216px; color: #fff; }
+.stage-head > :not(canvas) { position: relative; }
+.stage-head h1 { margin: 12px 0 0; font-size: 2.1rem; font-weight: 800; line-height: 1.2; letter-spacing: -0.02em; }
+.stage-head .front-sub { margin-top: 10px; font-size: 1rem; }
+#app > .stage-head { animation: none; }
+body.stage-on .seg.grades { margin-top: 0; background: rgba(255, 255, 255, 0.07); border-color: #2b6b58; }
+body.stage-on .seg.grades button { color: #b9d8cc; }
+body.stage-on .seg.grades button.on { background: #19d39a; color: #04211a; }
+body.stage-on .card { border: 0; }
+
+/* 코드만 쓰는 모집 */
+.anon-count { margin: 4px 0 8px 34px; }
+.anon-count input { max-width: 160px; }
+.plain-steps { margin: 8px 0 0; padding-left: 1.3em; display: grid; gap: 6px; }

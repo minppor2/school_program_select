@@ -39,6 +39,8 @@ async function setupRound(ctx, { n = 6, programs = [['축구', 2], ['농구', 2]
   seq++;
   let r = await t.post('/api/teacher/signup', { schoolName: `가상중${seq}`, name: '김교사', loginId: `teacher${seq}`, password: 'password-1234' });
   assert.equal(r.status, 200);
+  // 이 묶음 테스트는 영문 이름(A·B, 수식 주입 문자열)을 쓰므로 생활기록부 이름 검사를 끈다(검사 자체는 term.test.js 에서 확인)
+  await t.put('/api/teacher/school/settings', { recordNames: false });
   const id = (await t.post('/api/teacher/rounds', { title: '1학기 스포츠클럽', year: 2026 })).data.id;
   const csv = '학년,반,번호,이름\n' + Array.from({ length: n }, (_, i) => `1,${1 + (i % 2)},${1 + Math.floor(i / 2)},학생${i + 1}`).join('\n');
   r = await t.put(`/api/teacher/rounds/${id}/roster`, { csv });

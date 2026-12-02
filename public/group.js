@@ -383,6 +383,10 @@
     const open = view.slots.filter((s) => s.status === 'open');
     const todo = open.filter((s) => !s.claim).length;
     if (view.slots.some((s) => s.result)) return renderResult();
+    if (!PREVIEW && view.consent && !view.consent.agreed) { // 학교가 켠 온라인 동의
+      return mount(root, appbar(true), el('div', { class: 'who' }, `${view.student.grade}-${view.student.class}-${view.student.number} ${view.student.name}`),
+        consentScreen(view.consent, async (agree) => { view.consent = (await api('POST', '/api/student/consent', { agree })).consent; renderForm(); }));
+    }
     mount(root, appbar(true),
       el('div', { class: 'who' }, `${view.student.grade}-${view.student.class}-${view.student.number} ${view.student.name}`),
       el('h1', {}, open.length ? '신청하기' : '내 신청'),

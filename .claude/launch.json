@@ -6,6 +6,12 @@
       "runtimeExecutable": "node",
       "runtimeArgs": ["src/start.js"],
       "port": 3000
+    },
+    {
+      "name": "virtual-3001",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["scripts/stage-server.js", "3001"],
+      "port": 3001
     }
   ]
 }

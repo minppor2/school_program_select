@@ -26,11 +26,12 @@
   let pending = null; // 전송 중이거나 결과를 확인하지 못한 제출 { requestId, prefs, baseVersion }
 
   /** 모집 목록(학생 공통 화면)으로. 교사 화면의 미리보기에서는 교사 화면을 모집 목록으로 돌린다 */
-  const aboutMe = () => ({ title: me.round.title, who: `${me.student.grade}-${me.student.class}-${me.student.number} ${me.student.name}` }); // 테스트 쪽지에 적을 모집·학생
+  const aboutMe = () => ({ title: me.round.title, who: whoKey(me.student) }); // 테스트 쪽지에 적을 모집·학생
   // 미리보기: 학생마다 기록을 따로 둔다. 다른 학생으로 들어가면 아무것도 하지 않은 처음 화면, 같은 학생으로 다시 들어가면 하던 그대로.
   let previewFresh = null; // 교사 화면이 넣어 준 처음 상태
   let previewKey = null; // 이 모집의 미리보기 기록 이름
-  const whoKey = (s) => `${s.grade}-${s.class}-${s.number} ${s.name}`;
+  const sNo = (s) => (s.grade === 0 && s.class === 0 ? `${s.number}번` : `${s.grade}-${s.class}-${s.number}`); // 코드만 쓰는 모집은 번호만
+  const whoKey = (s) => `${sNo(s)} ${s.name}`.trim();
   let previewAs = PREVIEW ? previewStore.as() : null; // 미리보기의 본인 확인 화면에 적은 학생(적은 칸만)
   const typedStudent = (f) => {
     const n = (v) => (/^[0-9]+$/.test(v.value.trim()) ? Number(v.value.trim()) : null);
@@ -74,7 +75,7 @@
       withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null);
   const progress = (now) => el('ol', { class: 'progress', 'aria-label': `3단계 중 ${now + 1}단계` },
     [0, 1, 2].map((i) => el('li', { class: i < now ? 'done' : i === now ? 'now' : '' })));
-  const who = () => el('div', { class: 'who' }, `${me.student.grade}-${me.student.class}-${me.student.number} ${me.student.name}`);
+  const who = () => el('div', { class: 'who' }, whoKey(me.student));
   const foot = (round) => (round.contact ? el('footer', { class: 'foot' }, `문의 · ${round.contact}`) : null);
   const more = () =>
     el('details', {}, el('summary', {}, '자세히'), el('p', { class: 'muted' }, NOTICE),
@@ -140,7 +141,7 @@
   function showNotice(round) {
     if (noticeShown || !['before', 'scheduled', 'open', 'paused'].includes(round.status)) return;
     noticeShown = true;
-    const enter = round.auth === 'CODE' ? '학년·반·번호와 선생님께 받은 신청코드' : round.auth === 'PIN' ? '학년·반·번호, 이름, 선생님이 알려 준 입장 번호' : '학년·반·번호와 이름';
+    const enter = round.auth === 'ANON' ? '선생님께 받은 신청코드' : round.auth === 'CODE' ? '학년·반·번호와 선생님께 받은 신청코드' : round.auth === 'PIN' ? '학년·반·번호, 이름, 선생님이 알려 준 입장 번호' : '학년·반·번호와 이름';
     const row = (label, value) => el('div', { class: 'prog' }, el('span', {}, label), el('b', {}, value));
     const dlg = el('dialog', { 'aria-label': '신청 안내' },
       el('h2', {}, round.title),
@@ -188,9 +189,9 @@
         btn.disabled = false;
       }
     } },
-      el('div', { class: 'three' }, f.grade, f.cls, f.number),
+      round.auth === 'ANON' ? null : el('div', { class: 'three' }, f.grade, f.cls, f.number),
       // 입장 방법은 모집마다 다르다: 개인 신청코드 / 이름 / 이름 + 입장 번호
-      round.auth === 'CODE' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, '이름'), f.name],
+      round.auth === 'CODE' || round.auth === 'ANON' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, '이름'), f.name],
       round.auth === 'PIN' ? [el('label', { for: 'pin' }, '입장 번호'), f.pin] : null,
       msg, btn);
     // 지금 어떤 때인지 먼저 알려 준다(마감·발표 뒤에 들어온 학생이 신청하는 줄 알지 않게)
@@ -204,7 +205,7 @@
       round.status === 'ended' ? el('div', { class: 'banner warn' }, '결과를 볼 수 있는 기간이 끝났습니다 · 선생님께 문의하세요') : null,
       round.status === 'scheduled' ? el('div', { class: 'banner info' }, `${fmtShort(round.openAt)}에 시작합니다 · 미리 들어와 기다릴 수 있습니다`) : null,
       el('section', { class: 'card' }, form),
-      el('p', { class: 'muted small privacy' }, '학년·반·번호·이름은 이 신청과 배정에만 씁니다', round.schoolSlug ? [' · ', el('a', { href: '/privacy/' + round.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
+      el('p', { class: 'muted small privacy' }, round.auth === 'ANON' ? '이 모집은 이름·학년·반을 받지 않습니다. 코드로만 신청합니다' : '학년·반·번호·이름은 이 신청과 배정에만 씁니다', round.schoolSlug ? [' · ', el('a', { href: '/privacy/' + round.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
       ['before', 'scheduled', 'open', 'paused'].includes(round.status) ? el('button', { class: 'link', onclick: () => { noticeShown = false; showNotice(round); } }, '안내 다시 보기') : null,
       foot(round));
     showNotice(round);
@@ -226,6 +227,10 @@
   function renderMain(notice) {
     clearInterval(closeTimer);
     const { round, application, result } = me;
+    // 학교가 온라인 동의를 켰으면, 동의가 확인되기 전에는 신청 화면 대신 동의 화면(결과는 그대로 볼 수 있다)
+    if (!PREVIEW && me.consent && !me.consent.agreed && !result) {
+      return mount(root, appbar(round, true), who(), consentScreen(me.consent, async (agree) => { me.consent = (await api('POST', '/api/student/consent', { agree })).consent; renderMain(); }));
+    }
     if (!result && pending) return renderUnknown();
     if (!result && round.status === 'open' && (draft || !application)) return renderForm();
     const parts = [appbar(round, true), result ? null : progress(application ? 2 : 1), who(), notice || null];

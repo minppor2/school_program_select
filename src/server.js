@@ -4,6 +4,7 @@ const https = require('node:https');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const os = require('node:os');
 const QRCode = require('qrcode');
 const { openDb } = require('./db');
@@ -25,6 +26,7 @@ const STUDENT_TRIES = 10; // 학생이 자기 학번으로 틀릴 수 있는 횟
 const TEACHER_SESSION_MIN = 8 * 60;
 const TEACHER_TRIES = 10; // 교사가 자기 아이디로 틀릴 수 있는 횟수(넘으면 그 접속 주소만 5분 잠김)
 const MAX_BODY = 2 * 1024 * 1024;
+const ANON_MAX = 1000; // 코드만 쓰는 모집의 최대 인원
 const MIME = { '.woff2': 'font/woff2', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 
 class HttpError extends Error {
@@ -44,7 +46,17 @@ function createApp(opts = {}) {
   const now = opts.now || (() => new Date());
   const iso = () => now().toISOString();
   const signupCode = opts.signupCode || '';
-  const secureCookie = !!opts.secureCookie || !!opts.tls; // HTTPS 로 직접 열면 쿠키도 HTTPS 에서만 보낸다
+  const secureCookie = !!opts.secureCookie || !!opts.tls;
+  // 접속한 곳(IP). 터널·프록시 뒤(예: 줌 시연용 Cloudflare 터널)에서는 모든 요청이 터널 하나의 주소로 보여 잠금·상한이 모두를 한 사람으로 센다.
+  // TRUST_PROXY=1 일 때만 터널이 붙여 주는 실제 주소(CF-Connecting-IP / X-Forwarded-For 첫 값)를 쓴다. 서버를 바로 열어 둘 때는 끄고 둔다(머리말을 속일 수 있으므로).
+  const trustProxy = !!opts.trustProxy;
+  const clientIp = (req) => {
+    if (trustProxy) {
+      const h = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0]).trim();
+      if (h && h.length <= 64 && /^[0-9a-fA-F.:]+$/.test(h)) return h;
+    }
+    return req.socket.remoteAddress;
+  }; // HTTPS 로 직접 열면 쿠키도 HTTPS 에서만 보낸다
 
   // ───────── 공통 도구 ─────────
   const audit = (schoolId, roundId, actor, action, detail = '') =>
@@ -187,7 +199,20 @@ function createApp(opts = {}) {
   // ───────── 데이터 조회 ─────────
   const programsOf = (roundId) => db.all('SELECT * FROM programs WHERE round_id = ? ORDER BY sort, id', roundId);
   const studentsOf = (roundId) => db.all('SELECT * FROM students WHERE round_id = ? ORDER BY grade, class, number', roundId);
-  const restrictionsOf = (roundId) => db.all('SELECT student_id, program_id FROM restrictions WHERE round_id = ?', roundId);
+  /** 교사가 화면에서 정한 참여 제한만 */
+  const rawRestrictionsOf = (roundId) => db.all('SELECT student_id, program_id FROM restrictions WHERE round_id = ?', roundId);
+  /**
+   * 배정 계산·화면이 지키는 참여 제한 = 교사가 정한 제한 + 미리 배정에서 나온 제한.
+   * 미리 배정된 학생은 그 프로그램 말고 다른 프로그램을 모두 고를 수 없게 하므로, 추첨·선착순 계산이 이미 검증된 방식 그대로 그 학생을 그 프로그램에 넣는다.
+   */
+  const restrictionsOf = (roundId) => {
+    const out = rawRestrictionsOf(roundId);
+    const pre = db.all('SELECT student_id, program_id FROM preassign WHERE round_id = ?', roundId);
+    if (!pre.length) return out;
+    const pids = db.all('SELECT id FROM programs WHERE round_id = ?', roundId).map((p) => p.id);
+    for (const a of pre) for (const pid of pids) if (pid !== a.program_id) out.push({ student_id: a.student_id, program_id: pid });
+    return out;
+  };
   const verifiedRun = (roundId) => db.get("SELECT * FROM runs WHERE round_id = ? AND status = 'VERIFIED'", roundId);
 
 
@@ -346,7 +371,7 @@ function createApp(opts = {}) {
       }
       checks.push({ ok: feasible, text: '전원 배정 가능' });
     }
-    if (round.auth_mode === 'CODE') {
+    if (round.auth_mode === 'CODE' || round.auth_mode === 'ANON') {
       const noCode = students.filter((s) => !s.code_hash).length;
       checks.push({ ok: students.length > 0 && noCode === 0, text: noCode ? `학생코드 미발급 ${noCode}명` : '학생코드 발급' });
     } else {
@@ -496,7 +521,7 @@ function createApp(opts = {}) {
 
   // ── 교사 계정 ──
   route('POST', '/api/teacher/signup', ({ body, res, req }) => {
-    const codeKey = 'signup-code:' + req.socket.remoteAddress;
+    const codeKey = 'signup-code:' + clientIp(req);
     if (isLocked(codeKey, 10)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     if (signupCode && !sameText(body.signupCode, signupCode)) {
       addFail(codeKey, 60 * 60000); // 개설 확인 코드를 계속 추측하지 못하게 한다
@@ -508,7 +533,7 @@ function createApp(opts = {}) {
     if (!/^[A-Za-z0-9._@-]{4,40}$/.test(loginId)) throw bad('아이디는 영문·숫자 4~40자로 입력해 주세요.');
     const password = String(body.password || '');
     checkNewPassword(password, loginId);
-    const ip = 'signup:' + req.socket.remoteAddress;
+    const ip = 'signup:' + clientIp(req);
     if (isLocked(ip, 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     addFail(ip, 60 * 60000);
     const salt = crypto.randomBytes(16).toString('hex');
@@ -527,7 +552,7 @@ function createApp(opts = {}) {
 
   route('POST', '/api/teacher/login', ({ body, res, req }) => {
     const loginId = String(body.loginId || '').slice(0, 100);
-    const ip = req.socket.remoteAddress;
+    const ip = clientIp(req);
     const all = 'tlogin:' + loginId.toLowerCase(); // 이 아이디로 틀린 횟수(어디서든)
     const key = all + ':' + ip; // 이 아이디로, 이 접속한 곳에서 틀린 횟수
     const ipKey = 'tip:' + ip;
@@ -553,7 +578,7 @@ function createApp(opts = {}) {
   // ── 비밀번호를 잊었을 때: 아이디 + 복구 코드로 새 비밀번호를 정한다 ──
   route('POST', '/api/teacher/recover', ({ body, res, req }) => {
     const loginId = String(body.loginId || '').slice(0, 100);
-    const ip = req.socket.remoteAddress;
+    const ip = clientIp(req);
     const all = 'trecover:' + loginId.toLowerCase();
     const key = all + ':' + ip;
     const ipKey = 'trip:' + ip;
@@ -698,7 +723,8 @@ function createApp(opts = {}) {
           result: r ? { programId: r.program_id, stage: r.stage } : null,
         };
       }),
-      restrictions: restrictionsOf(round.id).map((r) => ({ studentId: r.student_id, programId: r.program_id })),
+      restrictions: rawRestrictionsOf(round.id).map((r) => ({ studentId: r.student_id, programId: r.program_id })),
+      preassign: db.all('SELECT student_id, program_id FROM preassign WHERE round_id = ?', round.id).map((r) => ({ studentId: r.student_id, programId: r.program_id })),
       openChecks: round.status === 'PREP' ? openChecks(round) : null,
       paused: round.status === 'PREP' && !!round.lottery_seed, // 접수를 시작했다가 준비로 돌아온 상태
       run: run ? { id: run.id, algorithm: run.algorithm, createdAt: run.created_at, publishedAt: run.published_at, verification: JSON.parse(run.verification) } : null,
@@ -736,6 +762,7 @@ function createApp(opts = {}) {
     const mode = ctx.body.mode;
     if (!['LOTTERY', 'FCFS', 'RANKED'].includes(mode)) throw bad('신청 방식을 골라 주세요.');
     const ranked = mode === 'RANKED' ? 1 : 0; // 선착순 · 1~3지망
+    if (mode !== 'LOTTERY' && round.auth_mode === 'ANON') throw bad('코드만 쓰는 모집은 희망 조사(추첨) 방식에서만 쓸 수 있습니다. 입장 방법을 먼저 바꿔 주세요.');
     if ((mode !== 'LOTTERY') === isFcfs(round)) {
       // 선착순끼리(하나 누르기 ↔ 1~3지망)는 받은 신청의 모양이 같아 그대로 둔다
       db.run('UPDATE rounds SET fcfs_ranked = ? WHERE id = ?', mode === 'LOTTERY' ? 0 : ranked, round.id);
@@ -764,7 +791,23 @@ function createApp(opts = {}) {
     needStatus(round, 'PREP');
     ownEdit(round);
     const mode = ctx.body.authMode;
-    if (!['CODE', 'NAME', 'PIN', 'OPEN'].includes(mode)) throw bad('입장 방법을 골라 주세요.');
+    if (!['CODE', 'NAME', 'PIN', 'OPEN', 'ANON'].includes(mode)) throw bad('입장 방법을 골라 주세요.');
+    // 코드만(이름 없는 명단): 서버에는 번호와 코드의 확인값만 둔다. 이름·학년·반은 받지 않고, 교사가 가진 명단과는 웹 밖에서 번호로 맞춘다.
+    if (mode === 'ANON') {
+      if (round.group_key) throw bad('자유학기 묶음에서는 코드만 쓰는 방식을 쓸 수 없습니다.');
+      const count = Number(ctx.body.count);
+      if (!Number.isInteger(count) || count < 1 || count > ANON_MAX) throw bad(`인원은 1명부터 ${ANON_MAX}명까지 숫자로 적어 주세요.`);
+      return db.tx(() => {
+        db.run('UPDATE rounds SET auth_mode = ?, device_lock = ? WHERE id = ?', mode, ctx.body.deviceLock ? 1 : 0, round.id);
+        // 이름이 든 기존 명단은 지워지고(번호만 남는다), 이미 만든 번호는 코드·신청을 그대로 둔다
+        const merged = mergeRoster(t.school_id, round.id, Array.from({ length: count }, (_, i) => ({ grade: 0, class: 0, number: i + 1, name: '' })));
+        reconcileApplications(t, round.id);
+        audit(t.school_id, round.id, `teacher:${t.id}`, 'AUTH_MODE', `ANON ${count}명 (추가 ${merged.added} · 삭제 ${merged.removed})${ctx.body.deviceLock ? '+DEVICE' : ''}`);
+        return { ok: true, count, ...merged };
+      });
+    }
+    // 코드만 쓰던 모집을 다른 방식으로 바꾸면 번호만 있는 명단은 비운다(이름 없는 줄이 학번 명단에 섞이지 않게)
+    if (round.auth_mode === 'ANON') db.run('DELETE FROM students WHERE round_id = ? AND grade = 0 AND class = 0', round.id);
     if (mode === 'OPEN' && !isSolo(round)) throw bad('누구나 체험은 선착순 모집(하나 누르기·1~3지망)에서만 쓸 수 있습니다.');
     // 선착순(하나 누르기·1~3지망)도 개인 신청코드를 쓸 수 있다. 자유학기 묶음은 시간대마다 명단이 따로라 아직 학번+이름·입장 번호만
     if (round.group_key && !isSolo(round) && mode === 'CODE') throw bad('자유학기 묶음에서는 개인 신청코드를 쓸 수 없습니다. 학번+이름 또는 입장 번호를 골라 주세요.');
@@ -818,6 +861,7 @@ function createApp(opts = {}) {
     const round = roundFor(t, ctx.params.id);
     needStatus(round, 'PREP');
     ownEdit(round);
+    if (round.auth_mode === 'ANON') throw bad('코드만 쓰는 모집은 이름이 든 명단을 올리지 않습니다. 인원은 입장 방법에서 정해 주세요.', 'ANON_ROUND');
     const { students, errors } = parseRoster(ctx.body.csv);
     if (errors.length) throw bad('명부에 고칠 곳이 있어 저장하지 않았습니다.', 'ROSTER_ERRORS', { errors: errors.slice(0, 50), errorCount: errors.length });
     const out = db.tx(() => {
@@ -859,7 +903,7 @@ function createApp(opts = {}) {
    */
   function reconcileApplications(teacher, roundId) {
     const programs = new Set(db.all('SELECT id FROM programs WHERE round_id = ?', roundId).map((p) => p.id));
-    const blocked = new Set(db.all('SELECT student_id, program_id FROM restrictions WHERE round_id = ?', roundId).map((r) => `${r.student_id}|${r.program_id}`));
+    const blocked = new Set(restrictionsOf(roundId).map((r) => `${r.student_id}|${r.program_id}`));
     let reset = 0;
     for (const a of db.all("SELECT student_id, prefs FROM applications WHERE round_id = ? AND kind = 'SUBMITTED'", roundId)) {
       const prefs = JSON.parse(a.prefs);
@@ -872,10 +916,19 @@ function createApp(opts = {}) {
   }
 
   /** 프로그램 목록 검증(개별 저장과 양식 한 번에 올리기가 함께 쓴다) */
-  function cleanPrograms(list) {
+  // 2026학년도 학교생활기록부 기재요령: "문자는 한글로(부득이한 경우 영문으로)". 영문은 외국인 성명, 일반화된 명사
+  // (CEO, PD, UCC, IT, POP, CF, TV, PAPS, SNS, PPT, AI 등), 고유 명사, 단위 등에만 쓴다. 일반화된 명사인지는 학업성적관리위원회가 심의한다.
+  const RECORD_WORDS = ['CEO', 'PD', 'UCC', 'IT', 'POP', 'CF', 'TV', 'PAPS', 'SNS', 'PPT', 'AI'];
+  function checkRecordNames(schoolId, names) {
+    const on = db.get('SELECT record_names FROM schools WHERE id = ?', schoolId);
+    if (!on || !on.record_names) return;
+    const bad2 = names.filter((n) => /[A-Za-z]/.test(String(n).replace(new RegExp(`\\b(${RECORD_WORDS.join('|')})\\b`, 'g'), '')));
+    if (bad2.length) throw bad(`생활기록부에 적히는 이름은 한글로 적어 주세요: ${bad2.map((n) => `"${n}"`).join(', ')}. (2026 학교생활기록부 기재요령 — 영문은 CEO·PD·UCC·IT·POP·CF·TV·PAPS·SNS·PPT·AI 같은 일반화된 명사만. 학업성적관리위원회 심의를 거쳤다면 학교 설정에서 이 검사를 끌 수 있습니다)`, 'RECORD_NAME', { names: bad2 });
+  }
+  function cleanPrograms(list, schoolId) {
     if (!Array.isArray(list) || list.length > 60) throw bad('프로그램 목록이 올바르지 않습니다.');
     const names = new Set();
-    return list.map((p, i) => {
+    const out = list.map((p, i) => {
       const name = text(p.name, 40, `${i + 1}번째 프로그램 이름`, true);
       if (names.has(name)) throw bad(`프로그램 이름 "${name}"이(가) 중복됩니다.`);
       names.add(name);
@@ -886,6 +939,8 @@ function createApp(opts = {}) {
       if (max !== null && target > max) throw bad(`"${name}"의 배정 인원(${target})이 안전상 최대 인원(${max})을 넘습니다.`);
       return { id: Number.isInteger(p.id) ? p.id : null, name, description: text(p.description, 300, '설명'), place: text(p.place, 100, '장소/준비물'), target, max };
     });
+    if (schoolId) checkRecordNames(schoolId, out.map((p) => p.name));
+    return out;
   }
 
   /**
@@ -898,7 +953,7 @@ function createApp(opts = {}) {
     const b = ctx.body;
     const roster = b.csv !== undefined ? parseRoster(b.csv) : null;
     if (roster && roster.errors.length) throw bad('명부에 고칠 곳이 있어 적용하지 않았습니다.', 'ROSTER_ERRORS', { errors: roster.errors.slice(0, 50), errorCount: roster.errors.length });
-    const programs = b.programs !== undefined ? cleanPrograms(b.programs) : null;
+    const programs = b.programs !== undefined ? cleanPrograms(b.programs, t.school_id) : null;
     const contact = b.contact !== undefined ? text(b.contact, 100, '문의처') : null;
     const deadline = b.deadlineAt !== undefined ? parseDeadline(b.deadlineAt) : undefined;
     const openAt = b.openAt !== undefined ? parseDeadline(b.openAt) : undefined;
@@ -964,7 +1019,7 @@ function createApp(opts = {}) {
     const round = roundFor(t, ctx.params.id);
     needStatus(round, 'PREP');
     ownEdit(round);
-    const clean = cleanPrograms(ctx.body.programs);
+    const clean = cleanPrograms(ctx.body.programs, t.school_id);
     return db.tx(() => {
       const existing = new Set(db.all('SELECT id FROM programs WHERE round_id = ?', round.id).map((p) => p.id));
       const keep = new Set();
@@ -1193,7 +1248,7 @@ function createApp(opts = {}) {
           else throw bad(`${area} "${p.name}" 수업의 반 "${p.cohort}"이(가) 없어집니다. 수업 표의 반을 먼저 고쳐 주세요.`);
         }
       }
-      if (body.programs !== undefined) for (const area of AREAS) if (body.programs[area] !== undefined) cfg.programs[area] = cleanSessions(area, body.programs[area], cfg.cohorts);
+      if (body.programs !== undefined) for (const area of AREAS) if (body.programs[area] !== undefined) { cfg.programs[area] = cleanSessions(area, body.programs[area], cfg.cohorts); checkRecordNames(t.school_id, cfg.programs[area].map((p) => p.name)); }
       if (body.settings !== undefined) {
         const s = body.settings;
         if (!['NAME', 'PIN'].includes(s.authMode)) throw bad('입장 방법은 학번+이름 또는 입장 번호 가운데 골라 주세요.');
@@ -1237,7 +1292,7 @@ function createApp(opts = {}) {
   // 묶음 한 번에 준비: 같은 프로그램 목록을 고른 시간대들에 넣는다(이름이 같은 프로그램은 번호를 유지)
   route('PUT', '/api/teacher/groups/:key/programs', (ctx) => {
     const t = needTeacher(ctx);
-    const clean = cleanPrograms(ctx.body.programs);
+    const clean = cleanPrograms(ctx.body.programs, t.school_id);
     const ids = ctx.body.roundIds;
     if (!Array.isArray(ids) || !ids.length) throw bad('넣을 시간대를 골라 주세요.');
     return db.tx(() => {
@@ -1461,6 +1516,7 @@ function createApp(opts = {}) {
       db.run("UPDATE rounds SET status = 'OPEN', lottery_seed = COALESCE(lottery_seed, ?) WHERE id = ?", engine.newSeed(), id);
       audit(t.school_id, id, `teacher:${t.id}`, 'OPENED');
     });
+    applyPreassign(t, id);
     return { ok: true };
   });
 
@@ -1576,6 +1632,7 @@ function createApp(opts = {}) {
   // 전입: 명단에 더하고 고른 프로그램에 바로 배정한다
   route('POST', '/api/teacher/rounds/:id/transfer-in', (ctx) => {
     const { t, round, run } = resultTarget(ctx);
+    if (round.auth_mode === 'ANON') throw bad('코드만 쓰는 모집은 전입 학생을 이름으로 추가할 수 없습니다.', 'ANON_ROUND');
     const g = Number(ctx.body.grade), c = Number(ctx.body.class), n = Number(ctx.body.number);
     if (![g, c, n].every((v) => Number.isInteger(v) && v > 0 && v < 1000)) throw bad('학년·반·번호를 숫자로 적어 주세요.');
     const name = text(ctx.body.name, 40, '이름', true);
@@ -1641,6 +1698,232 @@ function createApp(opts = {}) {
     const t = needTeacher(ctx);
     db.run('DELETE FROM inquiries WHERE id = ? AND school_id = ?', Number(ctx.params.qid), t.school_id);
     return { ok: true };
+  });
+
+  // ───────── 개인정보 수집·이용 동의 ─────────
+  // 만 14세 미만은 법정대리인 동의가 필요하다(개인정보 보호법 제22조의2). 찜콩은 보호자 본인 확인(문자 등)을 할 수 없으므로
+  // 학교가 정한 학년 이상만 학생 본인이 온라인으로 동의하고, 그 아래 학년은 보호자가 서명한 종이 동의서를 교사가 확인 표시한다.
+  function consentState(round, s) {
+    const sc = db.get('SELECT * FROM schools WHERE id = ?', round.school_id);
+    if (!sc || !sc.consent_on || round.auth_mode === 'OPEN' || round.auth_mode === 'ANON') return null; // 누구나 체험(연수·시연)과 코드만 쓰는 모집(이름·학번이 없음)은 제외
+    const rec = db.get('SELECT * FROM consents WHERE school_id = ? AND grade = ? AND class = ? AND number = ?', round.school_id, s.grade, s.class, s.number);
+    const same = !!rec && normName(rec.name) === normName(s.name);
+    const self = sc.self_grade > 0 && s.grade >= sc.self_grade;
+    const p = privacyOf(sc);
+    return {
+      required: true, self,
+      agreed: same && !!rec.agreed && (rec.kind === 'PAPER' || self), // 본인 학년이 아닌 학생의 본인 동의는 인정하지 않는다
+      refused: same && !rec.agreed,
+      school: sc.name, retention: p.retention || '해당 학년도가 끝날 때', alternative: p.alternative || '종이 신청서',
+    };
+  }
+  function needConsent(round, s) {
+    const c = consentState(round, s);
+    if (c && !c.agreed) throw new HttpError(403, 'CONSENT_REQUIRED', c.self ? '개인정보 수집·이용에 동의해야 신청할 수 있습니다.' : '보호자 개인정보 동의서가 아직 확인되지 않았습니다. 가정통신문 동의서를 담임 선생님께 내 주세요.');
+  }
+  const upsertConsent = (schoolId, x, kind, agreed, by) => db.run(
+    'INSERT INTO consents (school_id, grade, class, number, name, kind, agreed, at, by) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(school_id, grade, class, number) DO UPDATE SET name = excluded.name, kind = excluded.kind, agreed = excluded.agreed, at = excluded.at, by = excluded.by',
+    schoolId, x.grade, x.class, x.number, x.name, kind, agreed ? 1 : 0, iso(), by);
+  route('POST', '/api/student/consent', (ctx) => {
+    const s = needStudent(ctx);
+    const round = db.get('SELECT * FROM rounds WHERE id = ?', s.round_id);
+    const c = consentState(round, s);
+    if (!c) return { consent: null };
+    if (!c.self) throw new HttpError(403, 'GUARDIAN_REQUIRED', '만 14세 미만은 보호자 동의가 필요합니다. 가정통신문 동의서를 보호자 서명을 받아 담임 선생님께 내 주세요.');
+    if (typeof ctx.body.agree !== 'boolean') throw bad('동의 여부를 골라 주세요.');
+    upsertConsent(round.school_id, s, 'SELF', ctx.body.agree, 'student');
+    audit(round.school_id, round.id, 'student', 'CONSENT_SELF', `${s.grade}-${s.class}-${s.number} ${ctx.body.agree ? '동의' : '거부'}`);
+    return { consent: consentState(round, s) };
+  });
+  route('GET', '/api/teacher/school/consent', (ctx) => {
+    const t = needTeacher(ctx);
+    const sc = db.get('SELECT consent_on, self_grade FROM schools WHERE id = ?', t.school_id);
+    return {
+      on: !!sc.consent_on, selfGrade: sc.self_grade,
+      records: db.all('SELECT grade, class, number, name, kind, agreed, at FROM consents WHERE school_id = ? ORDER BY grade, class, number', t.school_id).map((r) => ({ ...r, agreed: !!r.agreed })),
+    };
+  });
+  route('PUT', '/api/teacher/school/consent/settings', (ctx) => {
+    const t = needTeacher(ctx);
+    const g = Number(ctx.body.selfGrade);
+    if (!Number.isInteger(g) || g < 0 || g > 6) throw bad('본인 동의 학년을 골라 주세요.');
+    db.run('UPDATE schools SET consent_on = ?, self_grade = ? WHERE id = ?', ctx.body.on ? 1 : 0, g, t.school_id);
+    audit(t.school_id, null, `teacher:${t.id}`, 'CONSENT_SETTINGS', `${ctx.body.on ? 'on' : 'off'} 본인 ${g}학년 이상`);
+    return { ok: true };
+  });
+  // 보호자 종이 동의서를 받은 학생: 학교 명단에서 체크한 목록 전체로 바꾼다(체크를 푼 학생의 종이 동의 기록은 지운다)
+  route('PUT', '/api/teacher/school/consent/paper', (ctx) => {
+    const t = needTeacher(ctx);
+    const keys = ctx.body.keys;
+    if (!Array.isArray(keys) || keys.length > 5000 || !keys.every((k) => typeof k === 'string' && /^\d{1,3}-\d{1,3}-\d{1,3}$/.test(k))) throw bad('학생 목록이 올바르지 않습니다.');
+    const roster = new Map(db.all('SELECT grade, class, number, name FROM school_students WHERE school_id = ?', t.school_id).map((x) => [`${x.grade}-${x.class}-${x.number}`, x]));
+    const want = new Set(keys);
+    for (const k of want) if (!roster.has(k)) throw bad(`학교 명단에 없는 학생입니다: ${k}`);
+    let added = 0, removed = 0;
+    db.tx(() => {
+      for (const r of db.all("SELECT grade, class, number FROM consents WHERE school_id = ? AND kind = 'PAPER'", t.school_id)) {
+        if (!want.has(`${r.grade}-${r.class}-${r.number}`)) { db.run('DELETE FROM consents WHERE school_id = ? AND grade = ? AND class = ? AND number = ?', t.school_id, r.grade, r.class, r.number); removed++; }
+      }
+      for (const k of want) {
+        const cur = db.get('SELECT kind, agreed FROM consents WHERE school_id = ? AND grade = ? AND class = ? AND number = ?', t.school_id, ...k.split('-').map(Number));
+        if (cur && cur.kind === 'PAPER' && cur.agreed) continue;
+        upsertConsent(t.school_id, roster.get(k), 'PAPER', true, `teacher:${t.id}`);
+        added++;
+      }
+      audit(t.school_id, null, `teacher:${t.id}`, 'CONSENT_PAPER', `확인 ${added}명 · 해제 ${removed}명`);
+    });
+    return { ok: true, added, removed };
+  });
+
+  // ───────── 학기 초 준비: 학교 공통 명단 ─────────
+  // 학기 초에 한 번 넣고, 모집마다 대상 학생(학년·반·학생)을 골라 그 모집의 명부로 쓴다.
+  route('GET', '/api/teacher/school/roster', (ctx) => {
+    const t = needTeacher(ctx);
+    return { students: db.all('SELECT grade, class, number, name FROM school_students WHERE school_id = ? ORDER BY grade, class, number', t.school_id) };
+  });
+  route('PUT', '/api/teacher/school/roster', (ctx) => {
+    const t = needTeacher(ctx);
+    const { students, errors } = parseRoster(ctx.body.csv);
+    if (errors.length) throw bad('명단에 고칠 곳이 있어 저장하지 않았습니다.', 'ROSTER_ERRORS', { errors: errors.slice(0, 50) });
+    if (students.length > 5000) throw bad('학교 명단은 5000명까지 넣을 수 있습니다.');
+    db.tx(() => {
+      db.run('DELETE FROM school_students WHERE school_id = ?', t.school_id);
+      for (const st of students) db.run('INSERT INTO school_students (school_id, grade, class, number, name) VALUES (?,?,?,?,?)', t.school_id, st.grade, st.class, st.number, st.name);
+      audit(t.school_id, null, `teacher:${t.id}`, 'SCHOOL_ROSTER', `${students.length}명`);
+    });
+    return { ok: true, count: students.length };
+  });
+  route('POST', '/api/teacher/school/roster/clear', (ctx) => {
+    const t = needTeacher(ctx);
+    const n = db.run('DELETE FROM school_students WHERE school_id = ?', t.school_id).changes;
+    audit(t.school_id, null, `teacher:${t.id}`, 'SCHOOL_ROSTER_CLEARED', `${n}명`);
+    return { ok: true };
+  });
+  route('GET', '/api/teacher/school/settings', (ctx) => {
+    const t = needTeacher(ctx);
+    return { recordNames: !!db.get('SELECT record_names FROM schools WHERE id = ?', t.school_id).record_names };
+  });
+  route('PUT', '/api/teacher/school/settings', (ctx) => {
+    const t = needTeacher(ctx);
+    const on = ctx.body.recordNames ? 1 : 0;
+    db.run('UPDATE schools SET record_names = ? WHERE id = ?', on, t.school_id);
+    audit(t.school_id, null, `teacher:${t.id}`, 'RECORD_NAMES', on ? 'on' : 'off');
+    return { ok: true };
+  });
+
+  // ───────── 미리 배정 ─────────
+  /** 미리 배정을 신청으로 넣는다. 이미 같은 신청이면 그대로 둔다 */
+  function applyPreassign(t, roundId) {
+    const round = db.get('SELECT * FROM rounds WHERE id = ?', roundId);
+    if (!round || round.status !== 'OPEN') return 0;
+    let n = 0;
+    for (const a of db.all('SELECT student_id, program_id FROM preassign WHERE round_id = ?', roundId)) {
+      const cur = db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', roundId, a.student_id);
+      if (cur && cur.kind === 'SUBMITTED' && JSON.parse(cur.prefs)[0] === a.program_id) continue;
+      const student = db.get('SELECT * FROM students WHERE id = ?', a.student_id);
+      saveApplication({ roundId, student, actor: `teacher:${t.id}`, kind: 'SUBMITTED', prefs: [a.program_id], note: '미리 배정', requestId: `pre-${a.student_id}-${a.program_id}-${Date.now().toString(36)}`, baseVersion: cur ? cur.version : 0 });
+      n++;
+    }
+    return n;
+  }
+  // 담당 교사가 정해 둔 학생(예: 운동부 선수)은 그 프로그램에 확정. 준비 중이면 접수 시작 때, 접수 중이면 바로 신청으로 들어간다.
+  route('PUT', '/api/teacher/rounds/:id/preassign', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    needStatus(round, 'PREP', 'OPEN');
+    const items = ctx.body.items;
+    if (!Array.isArray(items) || items.length > 2000) throw bad('미리 배정 목록이 올바르지 않습니다.');
+    const programs = new Map(programsOf(round.id).map((p) => [p.id, p]));
+    const students = new Set(db.all('SELECT id FROM students WHERE round_id = ?', round.id).map((x) => x.id));
+    const seen = new Set();
+    const per = new Map();
+    for (const it of items) {
+      const sid = Number(it && it.studentId), pid = Number(it && it.programId);
+      if (!students.has(sid)) throw bad('이 모집의 명부에 없는 학생입니다.');
+      if (!programs.has(pid)) throw bad('이 모집에 없는 프로그램입니다.');
+      if (seen.has(sid)) throw bad('한 학생은 한 프로그램에만 미리 배정할 수 있습니다.');
+      seen.add(sid);
+      per.set(pid, (per.get(pid) || 0) + 1);
+    }
+    for (const [pid, n] of per) if (n > programs.get(pid).target) throw bad(`"${programs.get(pid).name}"에 미리 배정한 학생(${n}명)이 정원(${programs.get(pid).target}명)보다 많습니다.`);
+    const reset = db.tx(() => {
+      db.run('DELETE FROM preassign WHERE round_id = ?', round.id);
+      for (const it of items) db.run('INSERT INTO preassign (round_id, student_id, program_id) VALUES (?,?,?)', round.id, Number(it.studentId), Number(it.programId));
+      audit(t.school_id, round.id, `teacher:${t.id}`, 'PREASSIGN', `${items.length}명`);
+      return reconcileApplications(t, round.id);
+    });
+    const applied = applyPreassign(t, round.id);
+    return { ok: true, count: items.length, reset, applied };
+  });
+
+  // ───────── 출석부 ─────────
+  // 배정이 끝나면(검토·공개) 프로그램마다 출석부. 시수 칸 수와 날짜(빈칸 가능)는 담당자가 정한다.
+  route('GET', '/api/teacher/rounds/:id/attendance', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    const q = ctx.query;
+    const sessions = Number(q.get('sessions') || 17);
+    if (!Number.isInteger(sessions) || sessions < 1 || sessions > 80) throw bad('시수는 1~80 사이로 적어 주세요.');
+    const dates = String(q.get('dates') || '').split(',').map((x) => x.trim().slice(0, 12)).slice(0, 80);
+    const blankRows = Math.min(10, Math.max(0, Number(q.get('blank') || 0) || 0));
+    const only = q.get('program') ? Number(q.get('program')) : null;
+    // 공개 전(배정 검토)에도 마지막 점검용으로 받을 수 있다
+    const run = (round.active_run_id && db.get('SELECT * FROM runs WHERE id = ?', round.active_run_id)) || verifiedRun(round.id);
+    if (!run) throw new HttpError(409, 'NO_RUN', '배정을 마친 뒤에 출석부를 내려받을 수 있습니다.');
+    const studentsById = new Map(studentsOf(round.id).map((x) => [x.id, x]));
+    const byProgram = new Map();
+    for (const r of db.all('SELECT student_id, program_id FROM results WHERE run_id = ?', run.id)) {
+      const st = studentsById.get(r.student_id);
+      if (!st) continue;
+      if (!byProgram.has(r.program_id)) byProgram.set(r.program_id, []);
+      byProgram.get(r.program_id).push(st);
+    }
+    const groups = programsOf(round.id).filter((p) => !only || p.id === only).map((p) => ({
+      name: p.name, place: p.place,
+      students: (byProgram.get(p.id) || []).sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number).map((x) => ({ grade: x.grade, class: x.class, number: x.number, name: x.name })),
+    }));
+    const school = db.get('SELECT name FROM schools WHERE id = ?', t.school_id).name;
+    const title = round.group_title || round.title;
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'EXPORTED', 'attendance');
+    if (q.get('format') === 'csv') {
+      const head = ['프로그램', '번호', '학년', '반', '번호(학생)', '이름', ...Array.from({ length: sessions }, (_, i) => dates[i] || `${i + 1}차시`)];
+      const rows = [head];
+      for (const g of groups) g.students.forEach((x, i) => rows.push([g.name, i + 1, x.grade, x.class, x.number, x.name, ...Array(sessions).fill('')]));
+      return { raw: toCsv(rows), type: 'text/csv; charset=utf-8', headers: { 'Content-Disposition': `attachment; filename="attendance.csv"; filename*=UTF-8''${encodeURIComponent(title + '_출석부.csv')}` } };
+    }
+    const pdf = require('./sheets-pdf').buildAttendance({ school, roundTitle: title, teacher: String(q.get('teacher') || '').slice(0, 30), sessions, dates, blankRows, groups });
+    return { raw: pdf, type: 'application/pdf', headers: { 'Content-Disposition': `attachment; filename="attendance.pdf"; filename*=UTF-8''${encodeURIComponent(title + '_출석부.pdf')}` } };
+  });
+
+  // ───────── 가정통신문 ─────────
+  // 개인정보 수집·이용 동의서 / 학교 공통 QR 이 박힌 신청 안내문(모집 일정 자동). 문구까지 채워 바로 인쇄해 쓴다.
+  const KDAY = ['일', '월', '화', '수', '목', '금', '토'];
+  const whenText = (at) => { if (!at) return ''; const d = new Date(at); const k = new Date(d.getTime() + 9 * 3600000); return `${k.getUTCMonth() + 1}/${k.getUTCDate()}(${KDAY[k.getUTCDay()]}) ${String(k.getUTCHours()).padStart(2, '0')}:${String(k.getUTCMinutes()).padStart(2, '0')}`; };
+  route('GET', '/api/teacher/notice/:kind', async (ctx) => {
+    const t = needTeacher(ctx);
+    const kind = ctx.params.kind;
+    if (kind !== 'consent' && kind !== 'apply') throw new HttpError(404, 'NOT_FOUND', '찾을 수 없습니다.');
+    const q = ctx.query;
+    const field = (k, max) => String(q.get(k) || '').trim().slice(0, max);
+    const school = db.get('SELECT * FROM schools WHERE id = ?', t.school_id);
+    const schedule = [];
+    const seenGroups = new Set();
+    for (const r of db.all("SELECT * FROM rounds WHERE school_id = ? AND status IN ('PREP','OPEN') ORDER BY COALESCE(open_at, deadline_at, created_at), id", t.school_id)) {
+      if (r.group_key && !isSolo(r)) { if (seenGroups.has(r.group_key)) continue; seenGroups.add(r.group_key); }
+      const name = r.group_key && !isSolo(r) ? r.group_title : r.title;
+      const when = r.open_at || r.deadline_at ? `${whenText(r.open_at) || '지금'} ~ ${whenText(r.deadline_at)}` : '선생님이 따로 안내';
+      schedule.push({ title: name, target: r.grade ? `${r.grade}학년` : '전교생', when });
+    }
+    const notice = {
+      kind, school: school.name, no: field('no', 20), dept: field('dept', 20), tel: field('tel', 20), date: field('date', 30), title: field('title', 60),
+      privacy: privacyOf(school), privacyUrl: joinUrl(ctx.req, schoolSlug(t.school_id), 'privacy'),
+      qrUrl: joinUrl(ctx.req, schoolSlug(t.school_id), 's'), schedule: schedule.slice(0, 12),
+    };
+    const hwpx = q.get('format') === 'hwpx'; // 한글에서 열어 문구를 고쳐 쓰는 파일
+    audit(t.school_id, null, `teacher:${t.id}`, 'NOTICE', `${kind}${hwpx ? ' hwpx' : ''}`);
+    const fname = `${kind === 'consent' ? '가정통신문_개인정보_동의서' : '가정통신문_신청안내'}.${hwpx ? 'hwpx' : 'pdf'}`;
+    const raw = hwpx ? Buffer.from(await require('./notice-hwpx').buildNoticeHwpx(notice)) : require('./sheets-pdf').buildNotice(notice);
+    return { raw, type: hwpx ? 'application/hwp+zip' : 'application/pdf', headers: { 'Content-Disposition': `attachment; filename="notice.${hwpx ? 'hwpx' : 'pdf'}"; filename*=UTF-8''${encodeURIComponent(fname)}` } };
   });
 
   // ───────── 학교 공통 학생 주소 ─────────
@@ -1984,10 +2267,11 @@ function createApp(opts = {}) {
     return {
       title: rounds[0].group_title, contact: rounds[0].contact,
       ranked: rounds.length === 1 && isSolo(rounds[0]) && !!rounds[0].fcfs_ranked, // 1~3지망을 적어 내는 선착순
+      consent: consentState(rounds[0], s),
       student: { grade: s.grade, class: s.class, number: s.number, name: s.name },
       slots: rounds.filter((r) => twins.has(r.id)).map((r) => {
         const twin = twins.get(r.id);
-        const blocked = twin ? new Set(db.all('SELECT program_id FROM restrictions WHERE round_id = ? AND student_id = ?', r.id, twin.id).map((x) => x.program_id)) : new Set();
+        const blocked = twin ? new Set(restrictionsOf(r.id).filter((x) => x.student_id === twin.id).map((x) => x.program_id)) : new Set();
         const counts = new Map(db.all("SELECT prefs, COUNT(*) AS n FROM applications WHERE round_id = ? AND kind = 'SUBMITTED' GROUP BY prefs", r.id).map((x) => [JSON.parse(x.prefs)[0], x.n]));
         const app = twin ? db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', r.id, twin.id) : null;
         const ended = viewEnded(r);
@@ -2013,6 +2297,7 @@ function createApp(opts = {}) {
   // 여러 시간대를 한 번에 낸다. 시간대마다 따로 판정해, 잡은 자리는 확정되고 찬 곳만 다시 고르게 한다.
   route('POST', '/api/student/group/:key/apply', (ctx) => {
     const { s, rounds, twins } = groupStudent(ctx);
+    needConsent(rounds[0], s);
     const picks = ctx.body.picks;
     if (!Array.isArray(picks) || picks.length > 40) throw bad('신청 내용이 올바르지 않습니다.');
     if (typeof ctx.body.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,56}$/.test(ctx.body.requestId)) throw bad('요청 식별자가 올바르지 않습니다.');
@@ -2039,6 +2324,7 @@ function createApp(opts = {}) {
   // 선착순 · 1~3지망: 1지망부터 차례로 자리 잡기를 시도해, 처음 성공한 곳으로 바로 신청한다. 모두 찼으면 아무것도 바꾸지 않는다.
   route('POST', '/api/student/group/:key/apply-ranked', (ctx) => {
     const { s, rounds, twins } = groupStudent(ctx);
+    needConsent(rounds[0], s);
     const r = rounds.find((x) => x.slug === ctx.body.slug);
     const twin = r && twins.get(r.id);
     if (!twin) throw new HttpError(403, 'NOT_MEMBER', '이 모집의 명단에 없습니다. 선생님께 알려 주세요.');
@@ -2103,16 +2389,53 @@ function createApp(opts = {}) {
     return db.get('SELECT * FROM students WHERE id = ?', id);
   }
 
+  /** 코드만으로 들어오기: 학번을 받지 않으므로 이 모집의 번호마다 코드를 대조한다(번호별 확인값은 서로 달라 한 번에 찾을 수 없다) */
+  function anonLogin(round, body, req, res) {
+    const ip = clientIp(req);
+    const students = studentsOf(round.id);
+    const all = `alogin:${round.id}`; // 이 모집 전체에서 틀린 횟수(여러 곳에서 나눠 추측하는 것을 막는다)
+    const ipKey = `aip:${round.id}:${ip}`; // 이 접속한 곳에서 틀린 횟수(학교 공유기 뒤의 반 전체가 한 주소로 보인다)
+    const limit = Math.max(300, 10 * students.length);
+    if (isLocked(ipKey, limit) || isLocked(all, limit * 5)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도하거나 선생님께 알려 주세요.');
+    const code = normCode(body.code).slice(0, 40);
+    let s = null;
+    for (const x of students) { // 찾은 뒤에도 끝까지 대조해 걸리는 시간이 같게 한다
+      const hit = !!x.code_hash && crypto.timingSafeEqual(Buffer.from(codeHash(x.id, code), 'hex'), Buffer.from(x.code_hash, 'hex'));
+      if (hit) s = x;
+    }
+    if (!s || code.length !== CODE_LENGTH) {
+      addFail(ipKey, 5 * 60000);
+      addFail(all, 5 * 60000);
+      throw new HttpError(401, 'BAD_LOGIN', '신청코드가 맞지 않습니다.');
+    }
+    if (round.device_lock) {
+      let device = cookies(req).dv;
+      if (!device || !/^[A-Za-z0-9_-]{20,}$/.test(device)) {
+        device = crypto.randomBytes(24).toString('base64url');
+        setCookie(res, 'dv', device, 180 * 24 * 3600);
+      }
+      const hash = sha256('device:' + device);
+      if (!s.device_hash) db.run('UPDATE students SET device_hash = ? WHERE id = ?', hash, s.id);
+      else if (s.device_hash !== hash) {
+        db.run('UPDATE students SET blocked_at = ? WHERE id = ?', iso(), s.id);
+        throw new HttpError(403, 'DEVICE_LOCKED', '이 코드는 다른 기기에서 이미 접속했습니다. 본인이 아니라면 선생님께 바로 알려 주세요.');
+      }
+    }
+    setCookie(res, 'st', newSession('student_sessions', 'student_id', s.id, STUDENT_SESSION_MIN), STUDENT_SESSION_MIN * 60);
+    return { ok: true };
+  }
+
   route('POST', '/api/student/login', ({ body, req, res }) => {
     const round = db.get('SELECT * FROM rounds WHERE slug = ?', String(body.slug || ''));
     const mode = round ? round.auth_mode : 'CODE';
+    if (round && mode === 'ANON') return anonLogin(round, body, req, res);
     const generic = new HttpError(401, 'BAD_LOGIN', mode === 'CODE' ? '학년·반·번호 또는 신청코드가 맞지 않습니다.' : mode === 'PIN' ? '학년·반·번호, 이름 또는 입장 번호가 맞지 않습니다.' : '학년·반·번호 또는 이름이 맞지 않습니다.');
     if (!round) throw generic;
     const g = Number(body.grade), c = Number(body.class), n = Number(body.number);
     const all = `slogin:${round.id}:${g}-${c}-${n}`; // 이 학번으로 틀린 횟수(어디서든)
-    const key = all + ':' + req.socket.remoteAddress; // 이 학번으로, 이 접속한 곳에서 틀린 횟수
+    const key = all + ':' + clientIp(req); // 이 학번으로, 이 접속한 곳에서 틀린 횟수
     // 같은 주소에서 틀린 횟수는 모집마다 센다. 학교 공유기 뒤에서는 반 전체가 한 주소로 보이므로, 명단이 클수록 넉넉하게(학생 1명당 10번).
-    const ipKey = `sip:${round.id}:${req.socket.remoteAddress}`;
+    const ipKey = `sip:${round.id}:${clientIp(req)}`;
     const ipLimit = Math.max(300, 10 * db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', round.id).n);
     if (isLocked(key, STUDENT_TRIES) || isLocked(all, 30)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도하거나 선생님께 알려 주세요.');
     if (isLocked(ipKey, ipLimit)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
@@ -2120,7 +2443,7 @@ function createApp(opts = {}) {
     let s = [g, c, n].every(Number.isInteger) ? find(round.id) : null;
     // 자유학기 묶음은 반(A·B)마다 시간대가 달라, 묶음의 다른 시간대 명단에서도 찾는다
     if (!s && [g, c, n].every(Number.isInteger) && isFcfs(round)) for (const r of siblingsOf(round)) { s = find(r.id); if (s) break; }
-    if (!s && mode === 'OPEN') s = selfJoin(round, g, c, n, body.name, req.socket.remoteAddress);
+    if (!s && mode === 'OPEN') s = selfJoin(round, g, c, n, body.name, clientIp(req));
     let ok;
     if (mode === 'CODE') {
       const given = Buffer.from(codeHash(s ? s.id : 0, normCode(body.code)), 'hex');
@@ -2191,6 +2514,7 @@ function createApp(opts = {}) {
     }
     return {
       round: publicRound(round),
+      consent: consentState(round, s),
       student: { grade: s.grade, class: s.class, number: s.number, name: s.name },
       programs,
       maxPrefs: Math.min(engine.MAX_PREFS, programs.length),
@@ -2203,6 +2527,7 @@ function createApp(opts = {}) {
 
   route('POST', '/api/student/application', (ctx) => {
     const s = needStudent(ctx);
+    needConsent(db.get('SELECT * FROM rounds WHERE id = ?', s.round_id), s);
     return saveApplication({ roundId: s.round_id, student: s, actor: 'student', kind: 'SUBMITTED', prefs: ctx.body.prefs, note: '', requestId: ctx.body.requestId, baseVersion: ctx.body.baseVersion });
   });
 
@@ -2223,11 +2548,37 @@ function createApp(opts = {}) {
     res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(obj));
   }
+  // 화면 파일(HTML·JS·CSS·글꼴)은 메모리에 한 번 읽어 두고(압축본도 함께) 그대로 내준다.
+  // 수백 명이 QR 을 같은 순간에 찍어도 매번 디스크를 읽고 압축하지 않게 하는 것. 파일이 바뀌면(수정 시각) 다시 읽는다.
+  const fileCache = new Map();
+  const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.svg']);
+  function loadFile(full, cb) {
+    fs.stat(full, (err, st) => {
+      if (err || !st.isFile()) return cb(err || new Error('not a file'));
+      const hit = fileCache.get(full);
+      if (hit && hit.mtime === st.mtimeMs && hit.size === st.size) return cb(null, hit);
+      fs.readFile(full, (err2, data) => {
+        if (err2) return cb(err2);
+        const entry = { mtime: st.mtimeMs, size: st.size, data, etag: '"' + crypto.createHash('sha1').update(data).digest('base64url') + '"',
+          gz: COMPRESSIBLE.has(path.extname(full)) && data.length > 1024 ? zlib.gzipSync(data, { level: 9 }) : null };
+        fileCache.set(full, entry);
+        cb(null, entry);
+      });
+    });
+  }
   function sendFile(res, file, dir = PUBLIC_DIR, extra = {}) {
-    fs.readFile(path.join(dir, file), (err, data) => {
+    loadFile(path.join(dir, file), (err, f) => {
       if (err) return sendJson(res, 404, { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.' } });
-      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ...extra });
-      res.end(data);
+      const req = res.req;
+      // 화면 틀(JS·CSS·글꼴)은 개인정보가 없으니 다시 확인 후 캐시를 쓰게 한다(바뀌지 않았으면 304 로 본문 없이)
+      const shared = /\.(js|css|svg|woff2)$/.test(file);
+      const headers = { ...SECURITY_HEADERS, 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', ...(shared ? { 'Cache-Control': 'no-cache', ETag: f.etag } : {}), ...extra };
+      if (shared && req && req.headers['if-none-match'] === f.etag) { res.writeHead(304, headers); return res.end(); }
+      const gzip = f.gz && req && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+      if (f.gz) headers.Vary = 'Accept-Encoding';
+      if (gzip) headers['Content-Encoding'] = 'gzip';
+      res.writeHead(200, headers);
+      res.end(gzip ? f.gz : f.data);
     });
   }
   function readBody(req) {

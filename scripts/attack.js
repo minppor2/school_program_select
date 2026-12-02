@@ -49,7 +49,7 @@ const { createApp } = require('../src/server');
     const sidA = detail.students[0].id;
     // 학교 B 모집
     const idB = (await B('POST', '/api/teacher/rounds', { title: 'B모집', year: 2026 })).data.id;
-    await B('PUT', `/api/teacher/rounds/${idB}/bundle`, { csv: '학년,반,번호,이름\n1,1,1,최바다', programs: [{ name: 'B프로그램', target: 1 }] });
+    await B('PUT', `/api/teacher/rounds/${idB}/bundle`, { csv: '학년,반,번호,이름\n1,1,1,최바다', programs: [{ name: '다른학교 프로그램', target: 1 }] });
     await B('PUT', `/api/teacher/rounds/${idB}/auth`, { authMode: 'NAME' });
     await B('POST', `/api/teacher/rounds/${idB}/open`, {});
     const dB = (await B('GET', `/api/teacher/rounds/${idB}`)).data;
