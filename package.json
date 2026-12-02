@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "찜콩 — 학생이 QR로 신청하고 배정받는 프로그램(동아리·스포츠클럽·자유학기 등)",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/start.js",
