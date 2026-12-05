@@ -19,13 +19,16 @@ const tls = process.env.TLS_CERT && process.env.TLS_KEY
 const scheme = tls ? 'https' : 'http';
 
 const port = Number(process.env.PORT || 3000);
+// 클라우드에 올렸을 때 QR·안내에 넣을 고정 주소: 직접 정한 값이 없으면 서비스가 알려 주는 주소를 쓴다
+const baseUrl = process.env.PUBLIC_BASE_URL || process.env.RENDER_EXTERNAL_URL || (process.env.FLY_APP_NAME ? `https://${process.env.FLY_APP_NAME}.fly.dev` : '');
 const app = createApp({
   dbPath: path.join(dataDir, 'app.db'),
   secret,
-  baseUrl: process.env.PUBLIC_BASE_URL || '',
+  baseUrl,
   signupCode: process.env.SIGNUP_CODE || '',
   secureCookie: process.env.SECURE_COOKIE === '1',
   trustProxy: process.env.TRUST_PROXY === '1', // 터널·프록시 뒤에서만 켠다(실제 접속자 주소로 잠금·상한을 센다)
+  clientIpHeader: process.env.CLIENT_IP_HEADER || '', // 프록시가 실제 주소를 넣어 주는 머리말 이름(예: Fly-Client-IP). 정하면 그 머리말만 믿는다
   tls,
 });
 
@@ -39,6 +42,7 @@ app.server.listen({ port, host: process.env.HOST || '0.0.0.0', backlog: 4096 }, 
     if (n && n.family === 'IPv4' && !n.internal) console.log(`같은 네트워크에서: ${scheme}://${n.address}:${port}/teacher`);
   }
   console.log(`데이터 위치: ${dataDir}`);
+  if (baseUrl) console.log(`QR에 넣는 주소: ${baseUrl}`);
   // 실제 학생 정보로 쓰기 전에 볼 것
   if (!tls && process.env.SECURE_COOKIE !== '1') console.log('[주의] 암호화되지 않은 연결(http)입니다. 실제 학생 정보로 쓸 때는 HTTPS 로 여세요(TLS_CERT·TLS_KEY).');
   if (!process.env.SIGNUP_CODE) console.log('[주의] 누구나 학교 공간을 만들 수 있습니다. SIGNUP_CODE 로 개설 확인 코드를 정하세요.');

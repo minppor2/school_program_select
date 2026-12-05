@@ -49,8 +49,16 @@ function createApp(opts = {}) {
   const secureCookie = !!opts.secureCookie || !!opts.tls;
   // 접속한 곳(IP). 터널·프록시 뒤(예: 줌 시연용 Cloudflare 터널)에서는 모든 요청이 터널 하나의 주소로 보여 잠금·상한이 모두를 한 사람으로 센다.
   // TRUST_PROXY=1 일 때만 터널이 붙여 주는 실제 주소(CF-Connecting-IP / X-Forwarded-For 첫 값)를 쓴다. 서버를 바로 열어 둘 때는 끄고 둔다(머리말을 속일 수 있으므로).
+  // 클라우드처럼 프록시가 정해진 머리말 하나에 실제 주소를 넣어 주는 곳에서는 그 머리말만 믿는다(예: Fly.io 의 Fly-Client-IP).
+  // 접속자가 직접 보낸 X-Forwarded-For 첫 값은 속일 수 있으므로, 이 값을 정하면 다른 머리말은 보지 않는다.
   const trustProxy = !!opts.trustProxy;
+  const ipHeader = String(opts.clientIpHeader || '').toLowerCase();
   const clientIp = (req) => {
+    if (trustProxy && ipHeader) {
+      const h = String(req.headers[ipHeader] || '').split(',')[0].trim();
+      if (h && h.length <= 64 && /^[0-9a-fA-F.:]+$/.test(h)) return h;
+      return req.socket.remoteAddress;
+    }
     if (trustProxy) {
       const h = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0]).trim();
       if (h && h.length <= 64 && /^[0-9a-fA-F.:]+$/.test(h)) return h;
@@ -62,6 +70,8 @@ function createApp(opts = {}) {
   const audit = (schoolId, roundId, actor, action, detail = '') =>
     db.run('INSERT INTO audit_log (school_id, round_id, actor, action, detail, at) VALUES (?,?,?,?,?,?)', schoolId, roundId, actor, action, detail, iso());
 
+  const inviteHash = (code) => crypto.createHmac('sha256', secret).update(`school-invite:${code}`).digest('hex');
+  const ownerName = (id) => (db.get('SELECT name FROM teachers WHERE id = ?', id) || { name: '(지운 선생님)' }).name;
   const codeHash = (studentId, code) => crypto.createHmac('sha256', secret).update(`student-code:${studentId}:${code}`).digest('hex');
   const genCode = () => Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
   const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -151,7 +161,7 @@ function createApp(opts = {}) {
     const t = cookies(req).tt;
     if (!t) return null;
     const row = db.get(
-      `SELECT t.id, t.school_id, t.name, t.login_id, s.name AS school_name, ts.expires_at
+      `SELECT t.id, t.school_id, t.name, t.login_id, t.role, t.dept, s.name AS school_name, ts.expires_at
        FROM teacher_sessions ts JOIN teachers t ON t.id = ts.teacher_id JOIN schools s ON s.id = t.school_id
        WHERE ts.token_hash = ?`,
       sha256(t)
@@ -174,10 +184,22 @@ function createApp(opts = {}) {
     if (!t) throw new HttpError(401, 'LOGIN_REQUIRED', '로그인이 필요합니다.');
     return t;
   };
-  /** 로그인한 교사의 학교에 속한 모집만 돌려준다. 다른 학교 모집은 없는 것처럼 404. */
+  /** 관리자: 학교를 처음 만든 선생님(학교 설정·초대·선생님 관리, 모든 모집 보기) */
+  const isAdmin = (t) => t.role === 'ADMIN';
+  const needAdmin = (ctx) => {
+    const t = needTeacher(ctx);
+    if (!isAdmin(t)) throw new HttpError(403, 'ADMIN_ONLY', '학교 관리자만 할 수 있습니다.');
+    return t;
+  };
+  /** 이 선생님이 볼 수 있는 모집인가: 같은 학교이고, 자기가 만든 것 또는 같은 부서 선생님이 만든 것(관리자는 학교 전체).
+      부서는 관리자만 정하므로 선생님이 스스로 다른 부서의 모집을 볼 수는 없다 */
+  const deptOf = (id) => (db.get('SELECT dept FROM teachers WHERE id = ?', id) || { dept: '' }).dept;
+  const owns = (t, row) => !!row && row.school_id === t.school_id
+    && (isAdmin(t) || row.owner_id === t.id || (!!t.dept && deptOf(row.owner_id) === t.dept));
+  /** 로그인한 교사가 볼 수 있는 모집만 돌려준다. 다른 학교·다른 선생님의 모집은 없는 것처럼 404. */
   const roundFor = (teacher, id) => {
     const r = db.get('SELECT * FROM rounds WHERE id = ? AND school_id = ?', Number(id), teacher.school_id);
-    if (!r) throw new HttpError(404, 'NOT_FOUND', '모집을 찾을 수 없습니다.');
+    if (!owns(teacher, r)) throw new HttpError(404, 'NOT_FOUND', '모집을 찾을 수 없습니다.');
     return r;
   };
   const needStatus = (round, ...allowed) => {
@@ -523,11 +545,19 @@ function createApp(opts = {}) {
   route('POST', '/api/teacher/signup', ({ body, res, req }) => {
     const codeKey = 'signup-code:' + clientIp(req);
     if (isLocked(codeKey, 10)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
-    if (signupCode && !sameText(body.signupCode, signupCode)) {
+    const invite = body.inviteCode ? normCode(body.inviteCode).slice(0, 40) : '';
+    let joinSchool = null;
+    if (invite) {
+      joinSchool = db.get('SELECT * FROM schools WHERE invite_hash = ?', inviteHash(invite));
+      if (!joinSchool) {
+        addFail(codeKey, 60 * 60000); // 초대 코드를 계속 추측하지 못하게 한다
+        throw new HttpError(403, 'INVITE_CODE', '학교 초대 코드가 맞지 않습니다. 관리자 선생님께 새 코드를 받아 주세요.');
+      }
+    } else if (signupCode && !sameText(body.signupCode, signupCode)) {
       addFail(codeKey, 60 * 60000); // 개설 확인 코드를 계속 추측하지 못하게 한다
       throw new HttpError(403, 'SIGNUP_CODE', '개설 확인 코드가 맞지 않습니다.');
     }
-    const schoolName = text(body.schoolName, 60, '학교 이름', true);
+    const schoolName = joinSchool ? joinSchool.name : text(body.schoolName, 60, '학교 이름', true);
     const name = text(body.name, 30, '선생님 이름', true);
     const loginId = text(body.loginId, 40, '아이디', true);
     if (!/^[A-Za-z0-9._@-]{4,40}$/.test(loginId)) throw bad('아이디는 영문·숫자 4~40자로 입력해 주세요.');
@@ -540,8 +570,13 @@ function createApp(opts = {}) {
     const hash = crypto.scryptSync(password, salt, 64).toString('hex');
     const teacherId = db.tx(() => {
       if (db.get('SELECT 1 AS x FROM teachers WHERE login_id = ?', loginId)) throw new HttpError(409, 'ID_TAKEN', '이미 사용 중인 아이디입니다.');
+      if (joinSchool) {
+        const t = db.run("INSERT INTO teachers (school_id, login_id, name, pw_salt, pw_hash, created_at, role) VALUES (?,?,?,?,?,?,'MEMBER')", joinSchool.id, loginId, name, salt, hash, iso());
+        audit(joinSchool.id, null, `teacher:${t.lastInsertRowid}`, 'TEACHER_JOINED', name);
+        return t.lastInsertRowid;
+      }
       const school = db.run('INSERT INTO schools (name, created_at) VALUES (?,?)', schoolName, iso());
-      const t = db.run('INSERT INTO teachers (school_id, login_id, name, pw_salt, pw_hash, created_at) VALUES (?,?,?,?,?,?)', school.lastInsertRowid, loginId, name, salt, hash, iso());
+      const t = db.run("INSERT INTO teachers (school_id, login_id, name, pw_salt, pw_hash, created_at, role) VALUES (?,?,?,?,?,?,'ADMIN')", school.lastInsertRowid, loginId, name, salt, hash, iso());
       audit(school.lastInsertRowid, null, `teacher:${t.lastInsertRowid}`, 'SCHOOL_CREATED');
       return t.lastInsertRowid;
     });
@@ -651,7 +686,7 @@ function createApp(opts = {}) {
   route('GET', '/api/teacher/me', (ctx) => {
     const t = teacherOf(ctx.req);
     if (!t) return { teacher: null, signupCodeRequired: !!signupCode };
-    return { teacher: { name: t.name, loginId: t.login_id, schoolName: t.school_name, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
+    return { teacher: { name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
   /** 대상 학년: 0 은 전교생, 1~6 은 그 학년 */
@@ -667,11 +702,12 @@ function createApp(opts = {}) {
     return {
       schoolUrl: joinUrl(ctx.req, schoolSlug(t.school_id), 's'), // 학생 공통 주소
       // 한 화면 설정으로 관리하는 자유학기 묶음(아직 시간대가 없는 것도 보인다)
-      groups: db.all('SELECT * FROM groups WHERE school_id = ? ORDER BY created_at DESC', t.school_id).map((g) => {
+      groups: db.all('SELECT * FROM groups WHERE school_id = ? ORDER BY created_at DESC', t.school_id).filter((g) => owns(t, g)).map((g) => {
         const rs = db.all('SELECT status FROM rounds WHERE group_key = ?', g.key);
         return { key: g.key, title: g.title, terms: g.terms, grade: g.grade, slots: rs.length, students: JSON.parse(g.roster).length, statuses: [...new Set(rs.map((r) => r.status))] };
       }),
-      rounds: db.all('SELECT * FROM rounds WHERE school_id = ? ORDER BY id DESC', t.school_id).map((r) => ({
+      rounds: db.all('SELECT * FROM rounds WHERE school_id = ? ORDER BY id DESC', t.school_id).filter((r) => owns(t, r)).map((r) => ({
+        owner: r.owner_id !== t.id ? ownerName(r.owner_id) : null, // 다른 선생님(같은 부서 또는 관리자가 보는 경우)이 만든 모집 표시
         id: r.id, year: r.year, title: r.title, status: r.status, grade: r.grade, slug: r.slug,
         groupKey: r.group_key, groupTitle: r.group_title, groupSort: r.group_sort, slotLabel: r.slot_label, groupMode: r.group_mode, configured: configured(r), solo: isSolo(r), groupUrl: r.group_key ? joinUrl(ctx.req, r.group_key, 'g') : null,
         students: db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', r.id).n,
@@ -685,7 +721,7 @@ function createApp(opts = {}) {
     const year = Number(ctx.body.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');
     const slug = crypto.randomBytes(9).toString('base64url');
-    const r = db.run('INSERT INTO rounds (school_id, slug, year, title, created_at, grade) VALUES (?,?,?,?,?,?)', t.school_id, slug, year, title, iso(), cleanGrade(ctx.body.grade));
+    const r = db.run('INSERT INTO rounds (school_id, slug, year, title, created_at, grade, owner_id) VALUES (?,?,?,?,?,?,?)', t.school_id, slug, year, title, iso(), cleanGrade(ctx.body.grade), t.id);
     audit(t.school_id, r.lastInsertRowid, `teacher:${t.id}`, 'ROUND_CREATED', title);
     return { id: r.lastInsertRowid };
   });
@@ -1066,7 +1102,7 @@ function createApp(opts = {}) {
     const clean = [...new Set(ids)];
     for (const id of clean) {
       const other = id === round.id ? null : db.get('SELECT * FROM rounds WHERE id = ? AND school_id = ?', id, t.school_id);
-      if (!other) throw bad('고를 수 없는 모집이 들어 있습니다.');
+      if (!owns(t, other)) throw bad('고를 수 없는 모집이 들어 있습니다.');
       if (avoidIds(other).includes(round.id)) throw bad(`"${other.title}" 모집이 이미 이 모집을 기준으로 삼고 있어 서로 걸 수 없습니다.`);
     }
     db.run('UPDATE rounds SET avoid = ? WHERE id = ?', JSON.stringify(clean), round.id);
@@ -1078,9 +1114,9 @@ function createApp(opts = {}) {
   // 학교 표처럼 "프로그램 · 요일교시 · 반 · 정원" 한 줄이 수업 하나다. 같은 수업이 기마다 반복되고,
   // 학생은 자기 반(A·B)의 수업 가운데 시간마다 하나씩 고른다. 시간대(모집)는 이 표에서 자동으로 만들어진다.
   const AREAS = ['주제선택', '진로탐색'];
-  const groupRow = (key, schoolId) => {
+  const groupRow = (key, t) => {
     const g = db.get('SELECT * FROM groups WHERE key = ?', key);
-    if (!g || (schoolId && g.school_id !== schoolId)) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
+    if (!owns(t, g)) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
     return g;
   };
   const groupConfig = (g) => {
@@ -1137,9 +1173,9 @@ function createApp(opts = {}) {
 
   /** 묶음 설정대로 시간대(모집)를 만들고·고치고·지운다. 접수를 시작한 뒤에는 할 수 없다 */
   function materialize(t, key) {
-    const g = groupRow(key, t.school_id);
+    const g = groupRow(key, t);
     const cfg = groupConfig(g);
-    const existing = groupRounds(key, t.school_id);
+    const existing = groupRounds(key, t);
     if (existing.some((r) => r.status !== 'PREP')) throw new HttpError(409, 'WRONG_STATUS', '접수를 시작한 뒤에는 묶음 구성을 바꿀 수 없습니다. 모든 시간대를 준비 단계로 되돌린 뒤 고쳐 주세요.');
     const roster = JSON.parse(g.roster);
     const cohortOf = (s) => cfg.cohorts.find((c) => c.classes.includes(s.class)) || cfg.cohorts.find((c) => !c.classes.length) || null;
@@ -1163,7 +1199,7 @@ function createApp(opts = {}) {
     const s = cfg.settings;
     wanted.forEach((w, i) => {
       let id = byKey.has(w.key) ? byKey.get(w.key).id : null;
-      if (!id) id = db.run("INSERT INTO rounds (school_id, slug, year, title, created_at, group_key, group_mode, slot_key) VALUES (?,?,?,?,?,?,'FCFS',?)", t.school_id, crypto.randomBytes(9).toString('base64url'), g.year, g.title, iso(), key, w.key).lastInsertRowid;
+      if (!id) id = db.run("INSERT INTO rounds (school_id, owner_id, slug, year, title, created_at, group_key, group_mode, slot_key) VALUES (?,?,?,?,?,?,?,'FCFS',?)", t.school_id, g.owner_id, crypto.randomBytes(9).toString('base64url'), g.year, g.title, iso(), key, w.key).lastInsertRowid;
       byKey.delete(w.key);
       db.run('UPDATE rounds SET grade = ? WHERE id = ?', g.grade, id);
       db.run(`UPDATE rounds SET year = ?, title = ?, group_title = ?, group_sort = ?, slot_label = ?, slot_area = ?, slot_term = ?, slot_col = ?, avoid = '[]',
@@ -1195,14 +1231,14 @@ function createApp(opts = {}) {
     const terms = Number(ctx.body.terms);
     if (!Number.isInteger(terms) || terms < 1 || terms > 4) throw bad('기 수는 1~4 사이로 정해 주세요.');
     const key = crypto.randomBytes(9).toString('base64url');
-    db.run('INSERT INTO groups (key, school_id, title, year, terms, created_at, grade) VALUES (?,?,?,?,?,?,?)', key, t.school_id, title, year, terms, iso(), cleanGrade(ctx.body.grade));
+    db.run('INSERT INTO groups (key, school_id, title, year, terms, created_at, grade, owner_id) VALUES (?,?,?,?,?,?,?,?)', key, t.school_id, title, year, terms, iso(), cleanGrade(ctx.body.grade), t.id);
     audit(t.school_id, null, `teacher:${t.id}`, 'GROUP_CREATED', `${title} · ${terms}기`);
     return { key };
   });
 
   route('GET', '/api/teacher/groups/:key', (ctx) => {
     const t = needTeacher(ctx);
-    const g = groupRow(ctx.params.key, t.school_id);
+    const g = groupRow(ctx.params.key, t);
     const cfg = groupConfig(g);
     const roster = JSON.parse(g.roster);
     const rounds = groupRounds(g.key, t.school_id);
@@ -1234,7 +1270,7 @@ function createApp(opts = {}) {
     const parsed = body.csv !== undefined ? parseRoster(body.csv) : null;
     if (parsed && parsed.errors.length) throw bad('명부에 고칠 곳이 있어 저장하지 않았습니다.', 'ROSTER_ERRORS', { errors: parsed.errors.slice(0, 50), errorCount: parsed.errors.length });
     return db.tx(() => {
-      const g = groupRow(ctx.params.key, t.school_id);
+      const g = groupRow(ctx.params.key, t);
       const cfg = groupConfig(g);
       let { title, year, terms } = g;
       if (body.title !== undefined) title = text(body.title, 40, '모집 이름', true);
@@ -1270,7 +1306,7 @@ function createApp(opts = {}) {
 
   route('POST', '/api/teacher/groups/:key/delete', (ctx) => {
     const t = needTeacher(ctx);
-    const g = groupRow(ctx.params.key, t.school_id);
+    const g = groupRow(ctx.params.key, t);
     db.tx(() => {
       db.run('DELETE FROM inquiries WHERE school_id = ? AND round_id IN (SELECT id FROM rounds WHERE group_key = ? AND school_id = ?)', t.school_id, g.key, t.school_id);
       db.run('DELETE FROM rounds WHERE group_key = ? AND school_id = ?', g.key, t.school_id); // 딸린 자료는 함께 지워진다
@@ -1280,11 +1316,13 @@ function createApp(opts = {}) {
     return { ok: true };
   });
 
-  const groupRounds = (key, schoolId) => db.all('SELECT * FROM rounds WHERE group_key = ? ORDER BY group_sort, id', key).filter((r) => !schoolId || r.school_id === schoolId);
+  /** 묶음의 시간대(모집)들. 두 번째 값이 교사면 그 교사가 볼 수 있는 것만, 학교 번호면 그 학교 것만 */
+  const groupRounds = (key, scope) => db.all('SELECT * FROM rounds WHERE group_key = ? ORDER BY group_sort, id', key)
+    .filter((r) => !scope || (typeof scope === 'object' ? owns(scope, r) : r.school_id === scope));
 
   route('GET', '/api/teacher/groups/:key/qr.svg', async (ctx) => {
     const t = needTeacher(ctx);
-    if (!groupRounds(ctx.params.key, t.school_id).length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
+    if (!groupRounds(ctx.params.key, t).length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
     const svg = await QRCode.toString(joinUrl(ctx.req, ctx.params.key, 'g'), { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
     return { raw: svg, type: 'image/svg+xml' };
   });
@@ -1296,7 +1334,7 @@ function createApp(opts = {}) {
     const ids = ctx.body.roundIds;
     if (!Array.isArray(ids) || !ids.length) throw bad('넣을 시간대를 골라 주세요.');
     return db.tx(() => {
-      const rounds = groupRounds(ctx.params.key, t.school_id).filter((r) => ids.includes(r.id));
+      const rounds = groupRounds(ctx.params.key, t).filter((r) => ids.includes(r.id));
       if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
       for (const r of rounds) {
         if (r.status !== 'PREP') throw new HttpError(409, 'WRONG_STATUS', `${r.slot_label}: 준비 단계에서만 프로그램을 바꿀 수 있습니다.`);
@@ -1320,7 +1358,7 @@ function createApp(opts = {}) {
   route('POST', '/api/teacher/groups/:key/allocate', (ctx) => {
     const t = needTeacher(ctx);
     return db.tx(() => {
-      const rounds = groupRounds(ctx.params.key, t.school_id);
+      const rounds = groupRounds(ctx.params.key, t);
       if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
       if (!isFcfs(rounds[0])) throw bad('선착순 묶음이 아닙니다. 시간대마다 배정해 주세요.');
       if (rounds.every((r) => verifiedRun(r.id))) return { ok: true }; // 두 번 눌러도 결과는 하나
@@ -1364,7 +1402,7 @@ function createApp(opts = {}) {
   route('POST', '/api/teacher/groups/:key/unallocate', (ctx) => {
     const t = needTeacher(ctx);
     return db.tx(() => {
-      const rounds = groupRounds(ctx.params.key, t.school_id);
+      const rounds = groupRounds(ctx.params.key, t);
       if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
       const published = rounds.filter((r) => r.status === 'PUBLISHED');
       if (published.length) throw new HttpError(409, 'WRONG_STATUS', `공개한 시간대는 먼저 공개를 취소해 주세요. (${published.map((r) => r.slot_label).join(', ')})`);
@@ -1381,7 +1419,7 @@ function createApp(opts = {}) {
   // 학생 화면 미리보기용: 묶음의 시간대와 프로그램을 학생이 보는 모양으로(신청·학생 정보는 넣지 않는다)
   route('GET', '/api/teacher/groups/:key/preview', (ctx) => {
     const t = needTeacher(ctx);
-    const rounds = groupRounds(ctx.params.key, t.school_id);
+    const rounds = groupRounds(ctx.params.key, t);
     if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
     return {
       info: { title: rounds[0].group_title, contact: rounds[0].contact, mode: rounds[0].group_mode, solo: isSolo(rounds[0]), auth: rounds[0].auth_mode, notice: rounds[0].notice || '' },
@@ -1399,10 +1437,10 @@ function createApp(opts = {}) {
     const url = String(ctx.query.get('url') || '');
     const portal = `/s/${schoolSlug(t.school_id)}`;
     let rounds = [];
-    if (url.startsWith('/g/')) rounds = groupRounds(url.slice(3), t.school_id);
+    if (url.startsWith('/g/')) rounds = groupRounds(url.slice(3), t);
     else if (url.startsWith('/r/')) {
       const r = db.get('SELECT * FROM rounds WHERE slug = ? AND school_id = ?', url.slice(3), t.school_id);
-      if (r) rounds = isFcfs(r) ? groupRounds(r.group_key, t.school_id) : [r];
+      if (owns(t, r)) rounds = isFcfs(r) ? groupRounds(r.group_key, t) : [r];
     }
     if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '모집을 찾을 수 없습니다.');
     const first = rounds[0];
@@ -1442,7 +1480,7 @@ function createApp(opts = {}) {
   // 묶음 전체 배정표: 학생마다 시간대별 배정 프로그램을 한 줄로(반별 명렬표)
   route('GET', '/api/teacher/groups/:key/table', (ctx) => {
     const t = needTeacher(ctx);
-    const rounds = groupRounds(ctx.params.key, t.school_id);
+    const rounds = groupRounds(ctx.params.key, t);
     if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
     const students = new Map();
     const slots = [];
@@ -1668,35 +1706,43 @@ function createApp(opts = {}) {
     if (!body) throw bad('문의 내용을 적어 주세요.');
     if (body.length > 500) throw bad('문의는 500자 이내로 적어 주세요.');
     const clip = (v, n, d) => (String(v == null ? '' : v).trim().slice(0, n) || d);
-    db.run('INSERT INTO inquiries (school_id, round_id, round_title, who, student_key, text, created_at) VALUES (?,?,?,?,?,?,?)',
-      t.school_id, null, clip(ctx.body.title, 80, '미리보기'), clip(ctx.body.who, 40, '예시 학생'), 'preview', body, iso());
+    db.run('INSERT INTO inquiries (school_id, teacher_id, round_id, round_title, who, student_key, text, created_at) VALUES (?,?,?,?,?,?,?,?)',
+      t.school_id, t.id, null, clip(ctx.body.title, 80, '미리보기'), clip(ctx.body.who, 40, '예시 학생'), 'preview', body, iso());
     return { ok: true };
   });
+  /** 이 선생님이 볼 수 있는 문의만 고르는 조건(뒤에 붙는 값 두 개: 학교, 선생님) */
+  const INQ = "school_id = ? AND (? IN (SELECT id FROM teachers WHERE role = 'ADMIN') OR round_id IN (SELECT r.id FROM rounds r JOIN teachers o ON o.id = r.owner_id WHERE r.owner_id = teachers_me.id OR (o.dept <> '' AND o.dept = (SELECT dept FROM teachers WHERE id = teachers_me.id))) OR (round_id IS NULL AND teacher_id = teachers_me.id))";
+  const inqWhere = (t) => [INQ.replace(/teachers_me\.id/g, String(Number(t.id))), t.school_id, t.id];
   route('GET', '/api/teacher/inquiries', (ctx) => {
     const t = needTeacher(ctx);
+    const [w, ...p] = inqWhere(t);
     return {
-      unread: db.get('SELECT COUNT(*) AS n FROM inquiries WHERE school_id = ? AND read_at IS NULL', t.school_id).n,
-      items: db.all('SELECT * FROM inquiries WHERE school_id = ? ORDER BY id DESC LIMIT 100', t.school_id).map((q) => ({ id: q.id, who: q.who, roundTitle: q.round_title, text: q.text, at: q.created_at, read: !!q.read_at, test: q.student_key === 'preview' })),
+      unread: db.get(`SELECT COUNT(*) AS n FROM inquiries WHERE ${w} AND read_at IS NULL`, ...p).n,
+      items: db.all(`SELECT * FROM inquiries WHERE ${w} ORDER BY id DESC LIMIT 100`, ...p).map((q) => ({ id: q.id, who: q.who, roundTitle: q.round_title, text: q.text, at: q.created_at, read: !!q.read_at, test: q.student_key === 'preview' })),
     };
   });
   route('POST', '/api/teacher/inquiries/read', (ctx) => {
     const t = needTeacher(ctx);
-    db.run('UPDATE inquiries SET read_at = ? WHERE school_id = ? AND read_at IS NULL', iso(), t.school_id);
+    const [w, ...p] = inqWhere(t);
+    db.run(`UPDATE inquiries SET read_at = ? WHERE ${w} AND read_at IS NULL`, iso(), ...p);
     return { ok: true };
   });
   route('POST', '/api/teacher/inquiries/clear', (ctx) => {
     const t = needTeacher(ctx);
-    db.run('DELETE FROM inquiries WHERE school_id = ?', t.school_id);
+    const [w, ...p] = inqWhere(t);
+    db.run(`DELETE FROM inquiries WHERE ${w}`, ...p);
     return { ok: true };
   });
   route('POST', '/api/teacher/inquiries/:qid/read', (ctx) => {
     const t = needTeacher(ctx);
-    db.run('UPDATE inquiries SET read_at = ? WHERE id = ? AND school_id = ? AND read_at IS NULL', iso(), Number(ctx.params.qid), t.school_id);
+    const [w, ...p] = inqWhere(t);
+    db.run(`UPDATE inquiries SET read_at = ? WHERE id = ? AND ${w} AND read_at IS NULL`, iso(), Number(ctx.params.qid), ...p);
     return { ok: true };
   });
   route('POST', '/api/teacher/inquiries/:qid/delete', (ctx) => {
     const t = needTeacher(ctx);
-    db.run('DELETE FROM inquiries WHERE id = ? AND school_id = ?', Number(ctx.params.qid), t.school_id);
+    const [w, ...p] = inqWhere(t);
+    db.run(`DELETE FROM inquiries WHERE id = ? AND ${w}`, Number(ctx.params.qid), ...p);
     return { ok: true };
   });
 
@@ -1744,7 +1790,7 @@ function createApp(opts = {}) {
     };
   });
   route('PUT', '/api/teacher/school/consent/settings', (ctx) => {
-    const t = needTeacher(ctx);
+    const t = needAdmin(ctx);
     const g = Number(ctx.body.selfGrade);
     if (!Number.isInteger(g) || g < 0 || g > 6) throw bad('본인 동의 학년을 골라 주세요.');
     db.run('UPDATE schools SET consent_on = ?, self_grade = ? WHERE id = ?', ctx.body.on ? 1 : 0, g, t.school_id);
@@ -1753,7 +1799,7 @@ function createApp(opts = {}) {
   });
   // 보호자 종이 동의서를 받은 학생: 학교 명단에서 체크한 목록 전체로 바꾼다(체크를 푼 학생의 종이 동의 기록은 지운다)
   route('PUT', '/api/teacher/school/consent/paper', (ctx) => {
-    const t = needTeacher(ctx);
+    const t = needAdmin(ctx);
     const keys = ctx.body.keys;
     if (!Array.isArray(keys) || keys.length > 5000 || !keys.every((k) => typeof k === 'string' && /^\d{1,3}-\d{1,3}-\d{1,3}$/.test(k))) throw bad('학생 목록이 올바르지 않습니다.');
     const roster = new Map(db.all('SELECT grade, class, number, name FROM school_students WHERE school_id = ?', t.school_id).map((x) => [`${x.grade}-${x.class}-${x.number}`, x]));
@@ -1782,7 +1828,7 @@ function createApp(opts = {}) {
     return { students: db.all('SELECT grade, class, number, name FROM school_students WHERE school_id = ? ORDER BY grade, class, number', t.school_id) };
   });
   route('PUT', '/api/teacher/school/roster', (ctx) => {
-    const t = needTeacher(ctx);
+    const t = needAdmin(ctx);
     const { students, errors } = parseRoster(ctx.body.csv);
     if (errors.length) throw bad('명단에 고칠 곳이 있어 저장하지 않았습니다.', 'ROSTER_ERRORS', { errors: errors.slice(0, 50) });
     if (students.length > 5000) throw bad('학교 명단은 5000명까지 넣을 수 있습니다.');
@@ -1794,7 +1840,7 @@ function createApp(opts = {}) {
     return { ok: true, count: students.length };
   });
   route('POST', '/api/teacher/school/roster/clear', (ctx) => {
-    const t = needTeacher(ctx);
+    const t = needAdmin(ctx);
     const n = db.run('DELETE FROM school_students WHERE school_id = ?', t.school_id).changes;
     audit(t.school_id, null, `teacher:${t.id}`, 'SCHOOL_ROSTER_CLEARED', `${n}명`);
     return { ok: true };
@@ -1804,7 +1850,7 @@ function createApp(opts = {}) {
     return { recordNames: !!db.get('SELECT record_names FROM schools WHERE id = ?', t.school_id).record_names };
   });
   route('PUT', '/api/teacher/school/settings', (ctx) => {
-    const t = needTeacher(ctx);
+    const t = needAdmin(ctx);
     const on = ctx.body.recordNames ? 1 : 0;
     db.run('UPDATE schools SET record_names = ? WHERE id = ?', on, t.school_id);
     audit(t.school_id, null, `teacher:${t.id}`, 'RECORD_NAMES', on ? 'on' : 'off');
@@ -1935,6 +1981,60 @@ function createApp(opts = {}) {
     db.run('UPDATE schools SET slug = ? WHERE id = ?', slug, schoolId);
     return slug;
   }
+  // ───────── 여러 선생님: 초대 코드 · 선생님 목록 ─────────
+  route('GET', '/api/teacher/school/teachers', (ctx) => {
+    const t = needAdmin(ctx);
+    const sc = db.get('SELECT invite_hash, invite_at FROM schools WHERE id = ?', t.school_id);
+    return {
+      invite: sc.invite_hash ? { at: sc.invite_at } : null, // 코드 원문은 만들 때 한 번만 보여 준다
+      teachers: db.all('SELECT id, name, login_id, role, dept, created_at FROM teachers WHERE school_id = ? ORDER BY id', t.school_id).map((x) => ({
+        id: x.id, name: x.name, loginId: x.login_id, admin: x.role === 'ADMIN', dept: x.dept, me: x.id === t.id, createdAt: x.created_at,
+        rounds: db.get('SELECT COUNT(*) AS n FROM rounds WHERE owner_id = ? AND group_key IS NULL', x.id).n + db.get('SELECT COUNT(*) AS n FROM groups WHERE owner_id = ?', x.id).n,
+      })),
+    };
+  });
+  route('POST', '/api/teacher/school/invite', (ctx) => {
+    const t = needAdmin(ctx);
+    const code = Array.from({ length: 12 }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('').replace(/(.{4})(?=.)/g, '$1-');
+    db.run('UPDATE schools SET invite_hash = ?, invite_at = ? WHERE id = ?', inviteHash(normCode(code)), iso(), t.school_id); // 예전 코드는 바로 못 쓴다
+    audit(t.school_id, null, `teacher:${t.id}`, 'INVITE_ISSUED');
+    return { code };
+  });
+  route('POST', '/api/teacher/school/invite/off', (ctx) => {
+    const t = needAdmin(ctx);
+    db.run('UPDATE schools SET invite_hash = NULL, invite_at = NULL WHERE id = ?', t.school_id);
+    audit(t.school_id, null, `teacher:${t.id}`, 'INVITE_OFF');
+    return { ok: true };
+  });
+  // 부서 정하기: 같은 부서 선생님끼리 모집을 함께 보고 관리한다(관리자만 정한다)
+  route('PUT', '/api/teacher/school/teachers/:tid/dept', (ctx) => {
+    const t = needAdmin(ctx);
+    const x = db.get('SELECT * FROM teachers WHERE id = ? AND school_id = ?', Number(ctx.params.tid), t.school_id);
+    if (!x) throw new HttpError(404, 'NOT_FOUND', '선생님을 찾을 수 없습니다.');
+    const dept = String(ctx.body.dept == null ? '' : ctx.body.dept).normalize('NFKC').replace(/s+/g, ' ').trim();
+    if (dept.length > 20) throw bad('부서 이름은 20자 이내로 적어 주세요.');
+    db.run('UPDATE teachers SET dept = ? WHERE id = ?', dept, x.id);
+    audit(t.school_id, null, `teacher:${t.id}`, 'TEACHER_DEPT', `${x.name} → ${dept || '(없음)'}`);
+    return { ok: true };
+  });
+  // 선생님 내보내기: 그 선생님의 모집·묶음은 관리자에게 넘어오고, 로그인은 바로 끊긴다
+  route('POST', '/api/teacher/school/teachers/:tid/remove', (ctx) => {
+    const t = needAdmin(ctx);
+    const x = db.get('SELECT * FROM teachers WHERE id = ? AND school_id = ?', Number(ctx.params.tid), t.school_id);
+    if (!x) throw new HttpError(404, 'NOT_FOUND', '선생님을 찾을 수 없습니다.');
+    if (x.id === t.id) throw bad('자기 자신은 내보낼 수 없습니다.');
+    if (x.role === 'ADMIN') throw bad('관리자는 내보낼 수 없습니다.');
+    db.tx(() => {
+      db.run('UPDATE rounds SET owner_id = ? WHERE owner_id = ?', t.id, x.id);
+      db.run('UPDATE groups SET owner_id = ? WHERE owner_id = ?', t.id, x.id);
+      db.run('UPDATE inquiries SET teacher_id = ? WHERE teacher_id = ?', t.id, x.id);
+      db.run('DELETE FROM teacher_sessions WHERE teacher_id = ?', x.id);
+      db.run('DELETE FROM teachers WHERE id = ?', x.id);
+      audit(t.school_id, null, `teacher:${t.id}`, 'TEACHER_REMOVED', `${x.name} (${x.login_id})`);
+    });
+    return { ok: true };
+  });
+
   route('GET', '/api/teacher/school/qr.svg', async (ctx) => {
     const t = needTeacher(ctx);
     const svg = await QRCode.toString(joinUrl(ctx.req, schoolSlug(t.school_id), 's'), { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
@@ -1953,7 +2053,7 @@ function createApp(opts = {}) {
     return { settings: privacyOf(db.get('SELECT * FROM schools WHERE id = ?', t.school_id)), url: joinUrl(ctx.req, schoolSlug(t.school_id), 'privacy') };
   });
   route('PUT', '/api/teacher/privacy', (ctx) => {
-    const t = needTeacher(ctx);
+    const t = needAdmin(ctx);
     const clean = {};
     for (const k of PRIVACY_FIELDS) {
       const v = String(ctx.body[k] === undefined || ctx.body[k] === null ? '' : ctx.body[k]).trim();

@@ -198,6 +198,18 @@ function openDb(path) {
   addColumn('teachers', 'recovery_salt', 'TEXT'); // 비밀번호 복구 코드(원문은 저장하지 않는다)
   addColumn('teachers', 'recovery_hash', 'TEXT');
   addColumn('students', 'blocked_at', 'TEXT'); // 다른 기기에서 접속하려다 막힌 마지막 시각
+  // 여러 선생님: 학교를 만든 선생님은 관리자(ADMIN), 초대 코드로 들어온 선생님은 MEMBER. 선생님은 자기 모집만 본다
+  addColumn('teachers', 'role', "TEXT NOT NULL DEFAULT 'ADMIN'");
+  addColumn('rounds', 'owner_id', 'INTEGER');
+  addColumn('teachers', 'dept', "TEXT NOT NULL DEFAULT ''"); // 부서(관리자가 정한다). 같은 부서 선생님은 서로의 모집을 함께 보고 관리한다
+  addColumn('groups', 'owner_id', 'INTEGER');
+  addColumn('inquiries', 'teacher_id', 'INTEGER'); // 미리보기에서 보낸 시험 문의의 주인
+  addColumn('schools', 'invite_hash', 'TEXT'); // 학교 초대 코드(원문은 저장하지 않는다)
+  addColumn('schools', 'invite_at', 'TEXT');
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS schools_invite ON schools(invite_hash) WHERE invite_hash IS NOT NULL');
+  // 주인이 없는 예전 모집·묶음은 그 학교를 처음 만든 선생님 것으로 둔다
+  db.exec('UPDATE rounds SET owner_id = (SELECT MIN(id) FROM teachers WHERE teachers.school_id = rounds.school_id) WHERE owner_id IS NULL');
+  db.exec('UPDATE groups SET owner_id = (SELECT MIN(id) FROM teachers WHERE teachers.school_id = groups.school_id) WHERE owner_id IS NULL');
   const cache = new Map();
   const stmt = (sql) => {
     let s = cache.get(sql);

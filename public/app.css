@@ -620,3 +620,9 @@ body.stage-on .card { border: 0; }
 .anon-count { margin: 4px 0 8px 34px; }
 .anon-count input { max-width: 160px; }
 .plain-steps { margin: 8px 0 0; padding-left: 1.3em; display: grid; gap: 6px; }
+.roster-now { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.roster-now > p { margin: 0 0 6px; }
+/* 선생님 목록의 부서 칸: 입력과 저장을 한 줄에 */
+.dept-cell { display: flex; gap: 8px; align-items: center; }
+.dept-cell input { min-width: 0; width: 9em; flex: 1; }
+.dept-cell button { flex: none; }

@@ -1,0 +1,10 @@
+node_modules
+data
+비공개
+변천사
+docs
+test
+.git
+.github
+.claude
+*.log

@@ -1,0 +1,40 @@
+# Fly.io 에 찜콩을 올리는 설정. 사용법: docs/클라우드에_올리기.md
+# app 이름은 처음 올릴 때 바꿔도 됩니다(주소가 https://<app>.fly.dev 가 됩니다).
+app = "jjimkong"
+primary_region = "nrt"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "3000"
+  DATA_DIR = "/data"
+  SECURE_COOKIE = "1"
+  TRUST_PROXY = "1"
+  # Fly.io 는 실제 접속자 주소를 이 머리말에 넣어 준다. 이것만 믿어 주소를 속일 수 없게 한다
+  CLIENT_IP_HEADER = "Fly-Client-IP"
+
+# 자료를 남기는 저장 공간(볼륨)
+[mounts]
+  source = "jjimkong_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 3000
+  force_https = true
+  # 신청 기간에 서버가 잠들지 않게 늘 켜 둔다. 서버는 한 대만(선착순·정원을 한 줄로 처리)
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    path = "/teacher"
+    timeout = "5s"
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

@@ -135,11 +135,13 @@
     const box = msgBox();
     const f = {};
     const field = (key, label, type = 'text', extra = {}) => [el('label', { for: key }, label), (f[key] = el('input', { id: key, type, ...extra }))];
-    const isSignup = mode === 'signup';
+    const isJoin = mode === 'join'; // 초대 코드로 같은 학교에 들어오기
+    const isSignup = mode === 'signup' || isJoin;
     const isRecover = mode === 'recover';
     const again = (m) => () => renderAuth(codeRequired, m);
     const form = el('form', { onsubmit: (ev) => { ev.preventDefault(); } },
-      isSignup ? [field('schoolName', '학교'), field('name', '이름'), codeRequired ? field('signupCode', '개설 코드') : null] : null,
+      isJoin ? [field('inviteCode', '학교 초대 코드', 'text', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX', class: 'recovery-input' }), field('name', '이름')]
+        : isSignup ? [field('schoolName', '학교'), field('name', '이름'), codeRequired ? field('signupCode', '개설 코드') : null] : null,
       field('loginId', '아이디', 'text', { autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' }),
       isRecover ? field('recoveryCode', '복구 코드', 'text', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX', class: 'recovery-input' }) : null,
       isSignup || isRecover
@@ -165,7 +167,7 @@
         }
         if (res.recoveryCode) await showRecovery(res.recoveryCode, '비밀번호 복구 코드', '비밀번호를 잊으면 이 코드로 새 비밀번호를 정합니다. 이 창을 닫으면 다시 볼 수 없으니 안전한 곳에 적어 두세요.');
         boot();
-      }) }, isSignup ? '만들기' : isRecover ? '새 비밀번호로 바꾸기' : '로그인'),
+      }) }, isJoin ? '가입' : isSignup ? '만들기' : isRecover ? '새 비밀번호로 바꾸기' : '로그인'),
       isRecover ? el('p', { class: 'muted small auth-help' }, '복구 코드도 없으면 찜콩을 설치·관리하는 분께 비밀번호 초기화를 요청하세요.') : null);
     // 첫 화면 무대: 어두운 바탕에서 큐브가 QR → 섞기 → 체크로 바뀌고, 아래 세 단계가 차례로 켜진다
     const steps = ['QR로 신청', '버튼 한 번 배정', '한 명도 빠짐없이'].map((t, i) => el('li', {}, el('b', {}, String(i + 1)), t));
@@ -179,9 +181,11 @@
           el('p', { class: 'front-sub' }, '학교 프로그램 신청·배정'),
           el('ol', { class: 'front-steps' }, steps)),
         el('div', { class: 'front-side' },
-          el('section', { class: 'card' }, el('h2', { class: 'front-title' }, isSignup ? '학교 공간 만들기' : isRecover ? '비밀번호 다시 정하기' : '선생님 로그인'), form),
+          el('section', { class: 'card' }, el('h2', { class: 'front-title' }, isJoin ? '초대 코드로 가입' : isSignup ? '학교 공간 만들기' : isRecover ? '비밀번호 다시 정하기' : '선생님 로그인'),
+            isJoin ? el('p', { class: 'muted small' }, '학교 관리자 선생님께 받은 초대 코드로 같은 학교에 들어갑니다.') : null, form),
           el('div', { class: 'row auth-links' },
             mode === 'login' ? el('button', { class: 'link', onclick: again('recover') }, '비밀번호를 잊었어요') : null,
+            mode === 'login' ? el('button', { class: 'link', onclick: again('join') }, '초대 코드로 가입') : null,
             el('button', { class: 'link', onclick: again(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? '학교 공간 만들기' : '로그인으로'))))));
     Front.start(frontCanvas, (k) => steps.forEach((li, i) => li.classList.toggle('on', i === k)));
   }
@@ -556,7 +560,7 @@
       }
     } }, el('span', { class: 'icon-trash', 'aria-hidden': 'true' }));
     const row = (r, label) => el('div', { class: 'prog row' },
-      el('div', { class: 'grow' }, el('b', {}, label), el('span', {}, `${gradeName(r.grade)} · ${stepName(r)} · ${r.students}명`)),
+      el('div', { class: 'grow' }, el('b', {}, label), el('span', {}, `${gradeName(r.grade)} · ${stepName(r)} · ${r.students}명${r.owner ? ` · ${r.owner} 선생님` : ''}`)),
       el('button', { onclick: () => openRound(r.id) }, '열기'),
       trash(label, `“${label}” 모집을 삭제할까요?\n명부 ${r.students}명과 프로그램·신청·배정 결과가 모두 지워지고, 학생 QR·주소도 열리지 않습니다.\n되돌릴 수 없습니다.`,
         () => api('POST', `/api/teacher/rounds/${r.id}/delete`, {})));
@@ -1092,17 +1096,20 @@
     return list;
   }
   /** 명부를 반별로 접어 보여 준다(준비 단계의 명부 카드는 올리는 칸뿐이라 따로 둔다) */
-  function rosterViewCard() {
+  /** 등록된 명부를 반별로 접어 보여 준다(누가 들어 있는지 확인용) */
+  function rosterList() {
     const groups = new Map();
     for (const s of [...d.students].sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number)) {
       const key = `${s.grade}학년 ${s.class}반`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(s);
     }
-    return el('section', { class: 'card' }, el('h2', {}, `① 명부 · ${d.students.length}명`),
-      [...groups].map(([name, list]) => el('details', {}, el('summary', {}, `${name} · ${list.length}명`),
-        el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ['번호', '이름'].map((h) => el('th', {}, h)))),
-          el('tbody', {}, list.map((s) => el('tr', {}, el('td', {}, String(s.number)), el('td', {}, s.name)))))))));
+    return [...groups].map(([name, list]) => el('details', {}, el('summary', {}, `${name} · ${list.length}명`),
+      el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ['번호', '이름'].map((h) => el('th', {}, h)))),
+        el('tbody', {}, list.map((s) => el('tr', {}, el('td', {}, String(s.number)), el('td', {}, s.name))))))));
+  }
+  function rosterViewCard() {
+    return el('section', { class: 'card' }, el('h2', {}, `① 명부 · ${d.students.length}명`), rosterList());
   }
 
   // ───────── 준비 ─────────
@@ -1287,7 +1294,9 @@
         el('button', { class: 'gray', onclick: () => { area.hidden = !area.hidden; if (!area.hidden) area.focus(); } }, '붙여넣기'),
         el('button', { class: 'link', onclick: () => download('명부_예시.csv', String.fromCharCode(0xfeff) + SAMPLE) }, '예시')),
       file, area,
-      box, out);
+      box, out,
+      // 올린 명부 보기: 반마다 눌러 펼친다
+      !custom && d.students.length ? el('div', { class: 'roster-now' }, el('p', { class: 'muted small' }, '등록된 명부 · 반을 누르면 펼쳐집니다'), rosterList()) : null);
     // 파일을 카드 위로 끌어다 놓아도 된다
     card.addEventListener('dragover', (ev) => ev.preventDefault());
     card.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataTransfer && ev.dataTransfer.files[0]; if (f) readFile(f); });
@@ -1864,7 +1873,37 @@
         try { await api('PUT', '/api/teacher/school/consent/paper', { keys: chosen.map(kOf) }); await renderSchool(); } catch (e) { box.replaceChildren(fail(e)); }
       }, { raw: true, allowEmpty: true, title: '종이 동의서 받은 학생', okLabel: '저장', help: '보호자가 서명한 동의서를 받은 학생을 체크합니다. 체크를 풀면 종이 동의 기록이 지워집니다.',
         preselected: consent.records.filter((r) => r.kind === 'PAPER' && r.agreed).map(kOf), note: (x) => statusOf(x) }).catch((e) => box.replaceChildren(fail(e))) }, '종이 동의서 받은 학생 체크')) : null);
-    mount(root, topBar(true), el('div', { class: 'title-row' }, el('h1', {}, '학교 설정')), box, rosterBox, consentCard, notice, record, account);
+    const staff = teacher.admin ? await teachersCard(box) : el('div', { class: 'banner info' }, '학교 명단·동의·처리방침 같은 학교 전체 설정은 관리자 선생님만 바꿀 수 있습니다. 내 모집은 내가(같은 부서 선생님과 함께) 관리합니다.');
+    mount(root, topBar(true), el('div', { class: 'title-row' }, el('h1', {}, '학교 설정')), box, staff, rosterBox, consentCard, notice, record, account);
+  }
+
+  /** 관리자: 초대 코드 만들기, 선생님 목록, 부서 정하기(같은 부서끼리 모집을 함께 본다), 내보내기 */
+  let inviteShown = null; // 방금 만든 초대 코드(이 화면을 벗어나면 다시 볼 수 없다)
+  async function teachersCard(box) {
+    const data = await api('GET', '/api/teacher/school/teachers');
+    const depts = [...new Set(data.teachers.map((x) => x.dept).filter(Boolean))];
+    const rows = data.teachers.map((x) => {
+      const dept = el('input', { type: 'text', value: x.dept, maxlength: '20', placeholder: '부서 없음', 'aria-label': `${x.name} 선생님의 부서`, list: 'dept-list' });
+      return el('tr', {}, el('td', {}, el('b', {}, x.name), x.admin ? el('span', { class: 'state ok' }, '관리자') : null, x.me ? el('span', { class: 'muted small' }, ' (나)') : null),
+        el('td', { class: 'muted' }, x.loginId), el('td', {}, `모집 ${x.rounds}`),
+        el('td', {}, el('div', { class: 'dept-cell' }, dept, el('button', { class: 'mini gray', onclick: action(box, async () => { await api('PUT', `/api/teacher/school/teachers/${x.id}/dept`, { dept: dept.value }); await renderSchool(); }) }, '저장'))),
+        el('td', {}, x.admin ? null : el('button', { class: 'mini danger', onclick: action(box, async () => {
+          await ask(`${x.name} 선생님을 내보낼까요?\n이 선생님의 모집은 관리자에게 넘어오고, 바로 로그인이 끊깁니다.`, '내보내기');
+          await api('POST', `/api/teacher/school/teachers/${x.id}/remove`, {}); await renderSchool();
+        }) }, '내보내기')));
+    });
+    return el('section', { class: 'card' }, el('h2', {}, `선생님 · ${data.teachers.length}명`),
+      el('p', { class: 'muted small' }, '선생님은 자기가 만든 모집만 봅니다. 부서를 같게 적으면 그 선생님들끼리 모집을 함께 보고 관리합니다. 관리자는 모든 모집을 봅니다.'),
+      el('datalist', { id: 'dept-list' }, depts.map((d) => el('option', { value: d }))),
+      el('div', { class: 'table-wrap' }, el('table', {}, el('thead', {}, el('tr', {}, ['이름', '아이디', '', '부서', ''].map((h) => el('th', {}, h)))), el('tbody', {}, rows))),
+      inviteShown ? el('div', { class: 'pin' }, el('span', { class: 'muted' }, '초대 코드'), el('b', {}, inviteShown), el('span', { class: 'muted small' }, '지금만 볼 수 있어요. 첫 화면의 「초대 코드로 가입」에 넣습니다.')) : null,
+      el('div', { class: 'row' },
+        el('button', { class: 'primary', onclick: action(box, async () => {
+          if (data.invite) await ask('새 초대 코드를 만들면 예전 코드는 쓸 수 없게 됩니다.\n계속할까요?');
+          inviteShown = (await api('POST', '/api/teacher/school/invite', {})).code; await renderSchool();
+        }) }, data.invite ? '초대 코드 새로 만들기' : '선생님 초대 코드 만들기'),
+        data.invite ? el('button', { class: 'gray', onclick: action(box, async () => { await api('POST', '/api/teacher/school/invite/off', {}); inviteShown = null; await renderSchool(); }) }, '초대 끄기') : null,
+        data.invite ? el('span', { class: 'muted small' }, `초대 켜짐 · ${fmtShort(data.invite.at)}에 만든 코드`) : el('span', { class: 'muted small' }, '초대 꺼짐')));
   }
 
   /** 학교 명단에서 대상 학생 고르기: 학년 → 반 → 학생을 접고 펴며 체크하거나, 이름·학번으로 찾는다 */
