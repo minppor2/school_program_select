@@ -1198,6 +1198,7 @@
       const sOf = new Map(d.students.map((s) => [s.id, s]));
       const pOf = new Map(d.programs.map((p) => [p.id, p.name]));
       const bytes = WorkbookForm.buildTemplate({
+        anon: d.round.authMode === 'ANON' || teacher.codeOnly,
         title: d.round.title, students: d.students, programs: d.programs, contact: d.round.contact,
         deadlineText: t ? `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())} ${pad(t.getHours())}:${pad(t.getMinutes())}` : '',
         openText: o ? `${o.getFullYear()}-${pad(o.getMonth() + 1)}-${pad(o.getDate())} ${pad(o.getHours())}:${pad(o.getMinutes())}` : '',
@@ -1460,16 +1461,16 @@
     return el('section', { class: 'card' }, el('h2', {}, `① 명부 · 번호 ${d.students.length}개`),
       el('p', {}, '이 모집은 서버에 이름·학년·반을 두지 않습니다. 인원은 「입장」에서 정합니다.'),
       el('ol', { class: 'plain-steps' },
-        el('li', {}, '「입장」에서 코드를 발급하고 CSV를 내려받습니다(번호, 신청코드).'),
-        el('li', {}, '그 파일에 번호마다 학생 이름을 적어 선생님 컴퓨터에만 둡니다.'),
+        el('li', {}, '「입장」에서 코드를 발급하고 「코드 대조표(엑셀)」를 내려받습니다.'),
+        el('li', {}, '대조표의 학번·이름 칸에 번호마다 학생을 적어 선생님 컴퓨터에만 둡니다. 찜콩에는 올리지 않습니다.'),
         el('li', {}, '학생에게는 코드 쪽지만 나눠 줍니다.'),
-        el('li', {}, '배정 뒤 결과 화면의 「이름 맞추기」에 그 파일 내용을 붙여 넣으면, 이 컴퓨터 안에서만 이름이 보입니다.')));
+        el('li', {}, '배정 뒤 결과 화면의 「결과 엑셀」을 내려받아 대조표의 [결과 붙여넣기] 시트에 붙이면, 이름 옆에 배정 프로그램이 채워집니다.')));
   }
   /** 결과 화면: 교사가 가진 "번호, 이름"을 붙여 넣으면 이 브라우저 안에서만 이름을 맞춰 보여 준다(서버로 보내지 않는다) */
   function anonMatchCard() {
     const box = msgBox();
     const have = anonNames && anonNames.roundId === d.round.id ? anonNames.map.size : 0;
-    const area = el('textarea', { rows: '5', placeholder: '엑셀에서 번호와 이름 두 칸을 복사해 붙여넣기\n예)\n1\t김하늘\n2\t이바다', 'aria-label': '번호와 이름 붙여넣기', autocomplete: 'off', spellcheck: 'false' });
+    const area = el('textarea', { rows: '5', placeholder: '코드 대조표에서 번호·신청코드·학번·이름 칸을 복사해 붙여넣기\n예)\n1\tVJVD-KPWM\t10101\t김하늘\n2\t3U3H-R3YX\t10102\t이바다', 'aria-label': '번호와 이름 붙여넣기', autocomplete: 'off', spellcheck: 'false' });
     const pName = (id) => (d.programs.find((p) => p.id === id) || {}).name || '';
     const read = () => {
       const map = new Map(); let bad = 0;
@@ -1477,17 +1478,23 @@
         if (!line.trim()) continue;
         const cells = line.split(/\t|,/).map((c) => c.trim().replace(/^"|"$/g, ''));
         const n = Number(String(cells[0]).replace(/번$/, ''));
-        const name = cells.slice(1).find((c) => c && !/^[A-Z0-9]{4}-?[A-Z0-9]{4}$/i.test(c)); // 신청코드 칸은 건너뛴다
+        const name = cells.slice(1, 4).filter((c) => c && !/^[A-Z0-9]{4}-?[A-Z0-9]{4}$/i.test(c)).join(' '); // 신청코드 칸은 건너뛰고 학번·이름을 잇는다
         if (!Number.isInteger(n) || n < 1 || !name) { if (Number.isNaN(n)) continue; bad++; continue; }
         map.set(n, name.slice(0, 40));
       }
       return { map, bad };
     };
-    return el('section', { class: 'card no-print' }, el('h2', {}, `이름 맞추기 · ${have ? `${have}명 맞춤` : '이 컴퓨터에서만'}`),
-      el('p', { class: 'muted' }, '붙여 넣은 이름은 서버로 보내지 않습니다. 이 창을 닫거나 새로 고치면 사라집니다.'),
+    const resultXlsx = () => downloadBlob(`${d.round.title}_결과(대조표에_붙이기).xlsx`, new Blob([WorkbookForm.buildResultSheet({ rows: d.students.map((s) => ({ number: s.number, program: s.result ? pName(s.result.programId) : '' })) })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    return el('section', { class: 'card no-print' }, el('h2', {}, `이름과 합치기 · ${have ? `${have}명 맞춤` : '이 컴퓨터에서만'}`),
+      el('ol', { class: 'plain-steps' },
+        el('li', {}, '「결과 엑셀」을 내려받습니다(번호, 배정 프로그램).'),
+        el('li', {}, '그 표 전체를 복사해, 가지고 있는 코드 대조표의 [결과 붙여넣기] 시트 A1 칸에 붙입니다.'),
+        el('li', {}, '[코드 대조표] 시트의 이름 옆 「배정 프로그램」 칸이 채워집니다.')),
+      el('p', {}, el('button', { class: 'primary', onclick: resultXlsx }, '결과 엑셀')),
+      el('p', { class: 'muted' }, '이 화면에서 이름을 보고 싶으면 아래에 대조표 내용을 붙여 넣으세요. 서버로 보내지 않고, 이 창을 닫거나 새로 고치면 사라집니다.'),
       area, box,
       el('div', { class: 'row' },
-        el('button', { class: 'primary', onclick: action(box, async () => {
+        el('button', { onclick: action(box, async () => {
           const { map, bad } = read();
           if (!map.size) throw new Error('번호와 이름을 찾지 못했습니다. 첫 칸에 번호, 다음 칸에 이름이 오도록 붙여 넣어 주세요.');
           const unknown = [...map.keys()].filter((n) => !d.students.some((s) => s.number === n)).length;
@@ -1516,16 +1523,46 @@
 
   function codesCard() {
     const url = d.joinUrl;
-    return el('section', { class: 'card print-area' },
+    const anon = d.round.authMode === 'ANON';
+    const map = anon && anonNames && anonNames.roundId === d.round.id ? anonNames.map : null;
+    const who = (c) => (anon ? `${c.number}번${map && map.get(c.number) ? ' · ' + map.get(c.number) : ''}` : sName(c));
+    const xlsxType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    // 대조표: 붙여 넣은 "학번 이름"의 첫 덩어리가 숫자면 학번 칸으로 나눈다
+    const split = (v) => { const m = /^(\d{3,6})\s+(.+)$/.exec(v || ''); return m ? { sid: m[1], name: m[2] } : { sid: /^\d{3,6}$/.test(v || '') ? v : '', name: /^\d{3,6}$/.test(v || '') ? '' : (v || '') }; };
+    const sheet = () => downloadBlob(`${d.round.title}_코드_대조표.xlsx`, new Blob([WorkbookForm.buildCodeSheet({ title: d.round.title, codes: issued.map((c) => ({ number: c.number, code: c.code, ...split(map && map.get(c.number)) })) })], { type: xlsxType }));
+    const box = msgBox();
+    const area = el('textarea', { rows: '5', placeholder: '명렬표에서 학번과 이름을 복사해 붙여넣기 (한 줄에 한 명, 1번부터 차례로)\n예)\n10101\t김하늘\n10102\t이바다', 'aria-label': '학번과 이름 붙여넣기', autocomplete: 'off', spellcheck: 'false' });
+    const put = action(box, async () => {
+      const lines = area.value.split(/\r?\n/).map((l) => l.split(/\t|,/).map((c) => c.trim()).filter(Boolean).join(' ')).filter(Boolean);
+      if (!lines.length) throw new Error('학번과 이름을 한 줄에 한 명씩 붙여 넣어 주세요.');
+      if (lines.length > d.students.length) throw new Error(`붙여 넣은 학생이 ${lines.length}명인데 번호는 ${d.students.length}개입니다. 「입장」에서 인원을 늘린 뒤 다시 해 주세요.`);
+      anonNames = { roundId: d.round.id, map: new Map(lines.map((l, i) => [i + 1, l.slice(0, 40)])) };
+      applyAnonNames(); renderRound();
+    });
+    const card = el('section', { class: 'card print-area' },
       el('div', { class: 'no-print' }, el('h2', {}, `학생코드 ${issued.length}명`),
         el('div', { class: 'banner warn' }, '지금만 볼 수 있어요 · 인쇄하거나 저장하세요'),
         el('div', { class: 'row' },
           el('button', { class: 'primary', onclick: () => printArea() }, '쪽지 인쇄'),
-          el('button', { onclick: () => download('학생코드.csv', toCsvText(d.round.authMode === 'ANON' ? [['번호', '신청코드', '이름(내 컴퓨터에서만 적기)'], ...issued.map((c) => [c.number, c.code, ''])] : [['학년', '반', '번호', '이름', '신청코드'], ...issued.map((c) => [c.grade, c.class, c.number, c.name, c.code])])) }, 'CSV'),
-          el('button', { class: 'link', onclick: () => { issued = null; renderRound(); } }, '닫기'))),
+          anon ? el('button', { onclick: sheet }, '코드 대조표(엑셀)')
+            : el('button', { onclick: () => download('학생코드.csv', toCsvText([['학년', '반', '번호', '이름', '신청코드'], ...issued.map((c) => [c.grade, c.class, c.number, c.name, c.code])])) }, 'CSV'),
+          el('button', { class: 'link', onclick: () => { issued = null; renderRound(); } }, '닫기')),
+        anon ? el('details', { class: 'slip-names', open: map ? '' : null }, el('summary', {}, map ? `쪽지에 학번·이름 ${map.size}명 넣음 (이 컴퓨터에서만)` : '쪽지에 학번·이름 넣기 (이 컴퓨터에서만)'),
+          el('p', { class: 'muted small' }, '붙여 넣은 학번·이름은 서버로 보내지 않습니다. 쪽지와 코드 대조표에만 들어가고, 이 창을 닫거나 새로 고치면 사라집니다.'),
+          area, box,
+          el('div', { class: 'row' }, el('button', { onclick: put }, '쪽지에 넣기'),
+            map ? el('button', { class: 'link', onclick: () => { anonNames = null; applyAnonNames(); renderRound(); } }, '지우기') : null)) : null,
+        el('p', { class: 'muted small slip-url' }, '접속 주소(모든 학생 같음): ', url)),
       el('div', { class: 'slips' }, issued.map((c) => el('div', { class: 'slip' },
-        el('div', {}, el('b', {}, d.round.title)), el('div', {}, sName(c)),
-        el('div', { class: 'code' }, c.code), el('div', { class: 'small' }, url)))));
+        el('div', { class: 'slip-text' }, el('div', { class: 'small' }, d.round.title), el('div', { class: 'slip-who' }, who(c)), el('div', { class: 'code' }, c.code)),
+        el('div', { class: 'slip-qr', 'aria-hidden': 'true' })))));
+    // QR은 모든 쪽지가 같다: 한 번만 받아 와 쪽지마다 베껴 넣는다
+    fetch(`${base()}/qr.svg`).then((r) => (r.ok ? r.text() : '')).then((svg) => {
+      const pic = svg ? new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement : null;
+      if (!pic || pic.nodeName !== 'svg') return;
+      for (const slot of card.querySelectorAll('.slip-qr')) slot.replaceChildren(document.importNode(pic, true));
+    }).catch(() => { /* QR 없이도 쪽지는 쓸 수 있다 */ });
+    return card;
   }
 
   /**

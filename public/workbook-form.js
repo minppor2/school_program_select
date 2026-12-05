@@ -70,7 +70,7 @@
 
   /**
    * sheets: [{ name, widths:[글자 수...], freeze:고정할 줄 수, rows:[[값 | {v, s}]...] }]
-   * 값이 숫자면 숫자 칸, 아니면 글자 칸. s 는 STYLE 번호.
+   * 값이 숫자면 숫자 칸, 아니면 글자 칸. s 는 STYLE 번호. { f } 는 수식 칸(= 없이 적는다).
    */
   function buildXlsx(sheets) {
     const sheetXml = (sh) => {
@@ -78,6 +78,7 @@
         const c = cell !== null && typeof cell === 'object' ? cell : { v: cell };
         const ref = `${colName(ci)}${ri + 1}`;
         const s = c.s ? ` s="${c.s}"` : '';
+        if (c.f) return `<c r="${ref}"${s}><f>${esc(c.f)}</f></c>`;
         if (c.v === '' || c.v == null) return c.s ? `<c r="${ref}"${s}/>` : '';
         if (typeof c.v === 'number' && Number.isFinite(c.v)) return `<c r="${ref}"${s}><v>${c.v}</v></c>`;
         return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(c.v)}</t></is></c>`;
@@ -91,7 +92,7 @@
         sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
       ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-      ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}" xmlns:r="${REL}"><bookViews><workbookView activeTab="1"/></bookViews><sheets>` +
+      ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}" xmlns:r="${REL}"><bookViews><workbookView activeTab="${Math.min(1, sheets.length - 1)}"/></bookViews><sheets>` +
         sheets.map((sh, i) => `<sheet name="${esc(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>'],
       ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
@@ -115,6 +116,25 @@
     const programs = (d.programs || []).map((p) => cells([p.name, p.description, p.place, p.target, p.maxCapacity], STYLE.input));
     const limits = (d.limits || []).map((r) => cells([r.grade, r.class, r.number, r.name, r.program], STYLE.input));
     const note = (v) => [{ v, s: STYLE.note }];
+    const programSheet = { name: SHEETS.programs, widths: [20, 36, 24, 12, 12], freeze: 1, rows: [head('프로그램 이름', '설명', '장소·준비물', '배정 인원', '최대 인원'), ...pad(programs, 5, Math.max(12, programs.length + 4), STYLE.input)] };
+    const settingSheet = { name: SHEETS.settings, widths: [14, 34, 52], freeze: 1, rows: [
+      head('항목', '내용', '적는 법'),
+      [{ v: '문의처', s: STYLE.input }, { v: d.contact || '', s: STYLE.text }, { v: '예: 체육부 ○○○ 선생님 (2층 교무실)', s: STYLE.note }],
+      [{ v: '시작 시각', s: STYLE.input }, { v: d.openText || '', s: STYLE.text }, { v: '예: 2026-11-20 18:00 · 그 시각부터 자동으로 열립니다. 비워 두면 ‘접수 시작’을 누른 즉시 열립니다', s: STYLE.note }],
+      [{ v: '마감 시각', s: STYLE.input }, { v: d.deadlineText || '', s: STYLE.text }, { v: '예: 2026-11-20 16:00 · 비워 두면 선생님이 직접 마감합니다', s: STYLE.note }],
+    ] };
+    // 코드만 쓰는 모집: 이름·학년·반을 적는 시트를 아예 넣지 않는다(서버에 올라가지 않으므로 헷갈리지 않게)
+    if (d.anon) return buildXlsx([
+      { name: SHEETS.guide, widths: [92], rows: [
+        note(`${d.title || '찜콩'} — 엑셀 양식 (코드만 쓰는 모집)`),
+        note('① [프로그램] 시트에 프로그램 이름을 적습니다. 배정 인원을 비워 두면 인원에 맞춰 고르게 나눕니다.'),
+        note('② [설정] 시트는 필요할 때만 적습니다.'),
+        note('③ 저장한 뒤 교사 화면에서 “양식 올리기”를 누르면 한 번에 적용됩니다.'),
+        note('학생 이름·학번은 이 양식에 적지 않습니다. 코드를 발급한 뒤 받는 [코드 대조표] 엑셀에 적어 선생님 컴퓨터에만 두세요.'),
+        note('시트 이름과 각 시트의 첫 줄(초록색 제목)은 바꾸지 마세요. 줄은 얼마든지 늘려도 됩니다.'),
+      ] },
+      programSheet, settingSheet,
+    ]);
     return buildXlsx([
       { name: SHEETS.guide, widths: [92], rows: [
         note(`${d.title || '찜콩'} — 엑셀 양식`),
@@ -125,15 +145,47 @@
         note('시트 이름과 각 시트의 첫 줄(초록색 제목)은 바꾸지 마세요. 줄은 얼마든지 늘려도 됩니다.'),
       ] },
       { name: SHEETS.roster, widths: [8, 8, 8, 18], freeze: 1, rows: [head('학년', '반', '번호', '이름'), ...pad(students, 4, Math.max(40, students.length + 10), STYLE.input)] },
-      { name: SHEETS.programs, widths: [20, 36, 24, 12, 12], freeze: 1, rows: [head('프로그램 이름', '설명', '장소·준비물', '배정 인원', '최대 인원'), ...pad(programs, 5, Math.max(12, programs.length + 4), STYLE.input)] },
-      { name: SHEETS.settings, widths: [14, 34, 52], freeze: 1, rows: [
-        head('항목', '내용', '적는 법'),
-        [{ v: '문의처', s: STYLE.input }, { v: d.contact || '', s: STYLE.text }, { v: '예: 체육부 ○○○ 선생님 (2층 교무실)', s: STYLE.note }],
-        [{ v: '시작 시각', s: STYLE.input }, { v: d.openText || '', s: STYLE.text }, { v: '예: 2026-11-20 18:00 · 그 시각부터 자동으로 열립니다. 비워 두면 ‘접수 시작’을 누른 즉시 열립니다', s: STYLE.note }],
-        [{ v: '마감 시각', s: STYLE.input }, { v: d.deadlineText || '', s: STYLE.text }, { v: '예: 2026-11-20 16:00 · 비워 두면 선생님이 직접 마감합니다', s: STYLE.note }],
-      ] },
+      programSheet, settingSheet,
       { name: SHEETS.limits, widths: [8, 8, 8, 18, 26], freeze: 1, rows: [head('학년', '반', '번호', '이름', '참여할 수 없는 프로그램'), ...pad(limits, 5, Math.max(8, limits.length + 4), STYLE.input)] },
     ]);
+  }
+
+  /**
+   * 코드만 쓰는 모집의 대조표. 선생님 컴퓨터에만 두는 파일이다(서버에는 번호만 있다).
+   * data: { title, codes:[{ number, code, sid, name }] }
+   * [코드 대조표] 번호·신청코드·학번·이름·배정 프로그램(수식) / [결과 붙여넣기] 결과 엑셀을 통째로 붙이는 곳
+   */
+  const MATCH_SHEETS = { guide: '쓰는 방법', table: '코드 대조표', paste: '결과 붙여넣기' };
+  function buildCodeSheet(data) {
+    const d = data || {};
+    const head = (...names) => names.map((v) => ({ v, s: STYLE.head }));
+    const note = (v) => [{ v, s: STYLE.note }];
+    const codes = (d.codes || []).slice().sort((x, y) => x.number - y.number);
+    return buildXlsx([
+      { name: MATCH_SHEETS.guide, widths: [96], rows: [
+        note(`${d.title || '찜콩'} — 코드 대조표 (선생님 컴퓨터에만 두는 파일)`),
+        note('① [코드 대조표] 시트의 학번·이름 칸에 번호마다 학생을 적습니다. 이 파일은 찜콩에 올리지 않습니다.'),
+        note('② 학생에게는 코드 쪽지만 나눠 줍니다.'),
+        note('③ 배정이 끝나면 찜콩 결과 화면에서 「결과 엑셀」을 내려받아, 그 표 전체를 복사해 [결과 붙여넣기] 시트의 A1 칸에 붙입니다.'),
+        note('④ [코드 대조표] 시트의 「배정 프로그램」 칸이 번호에 맞춰 저절로 채워집니다.'),
+        note('신청코드는 다시 볼 수 없으니 이 파일을 잃어버리지 마세요. 잃어버리면 그 학생의 코드를 새로 발급해야 합니다.'),
+      ] },
+      { name: MATCH_SHEETS.table, widths: [8, 16, 12, 16, 28], freeze: 1, rows: [
+        head('번호', '신청코드', '학번', '이름', '배정 프로그램'),
+        ...codes.map((c, i) => [{ v: c.number, s: STYLE.input }, { v: c.code || '', s: STYLE.text }, { v: c.sid || '', s: STYLE.text }, { v: c.name || '', s: STYLE.text },
+          { f: `IFERROR(VLOOKUP(A${i + 2},'${MATCH_SHEETS.paste}'!A:B,2,FALSE),"")`, s: STYLE.input }]),
+      ] },
+      { name: MATCH_SHEETS.paste, widths: [8, 28], freeze: 1, rows: [head('번호', '배정 프로그램')] },
+    ]);
+  }
+  /** 결과 엑셀: 번호와 배정 프로그램만. 통째로 복사해 대조표의 [결과 붙여넣기] 시트에 붙인다. rows:[{ number, program }] */
+  function buildResultSheet(data) {
+    const d = data || {};
+    const rows = (d.rows || []).slice().sort((x, y) => x.number - y.number);
+    return buildXlsx([{ name: '배정 결과', widths: [8, 28], freeze: 1, rows: [
+      [{ v: '번호', s: STYLE.head }, { v: '배정 프로그램', s: STYLE.head }],
+      ...rows.map((r) => [{ v: r.number, s: STYLE.input }, { v: r.program || '미배정', s: STYLE.text }]),
+    ] }]);
   }
 
   // ───────── 올린 양식 읽기 ─────────
@@ -302,5 +354,5 @@
     return { roster, programs, settings: st.settings, limits: limitSheet ? lm.limits : null, errors, notes };
   }
 
-  return { SHEETS, buildXlsx, buildTemplate, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
+  return { SHEETS, MATCH_SHEETS, buildXlsx, buildTemplate, buildCodeSheet, buildResultSheet, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
 });

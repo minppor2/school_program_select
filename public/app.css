@@ -274,6 +274,14 @@ dialog::backdrop { background: rgba(20, 40, 35, 0.4); }
 .slips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .slip { background: var(--brand-tint); border-radius: 14px; padding: 12px; font-size: 0.82rem; break-inside: avoid; }
 .slip .code { font-family: ui-monospace, Consolas, monospace; font-size: 1.25rem; font-weight: 700; letter-spacing: 0.08em; margin: 2px 0; }
+.slip { display: flex; align-items: center; gap: 10px; }
+.slip-text { flex: 1; min-width: 0; }
+.slip-who { font-weight: 650; overflow-wrap: anywhere; }
+.slip-qr { flex: none; width: 72px; height: 72px; background: #fff; border-radius: 6px; }
+.slip-qr svg { display: block; width: 100%; height: 100%; }
+.slip-names { margin: 10px 0; }
+.slip-names summary { cursor: pointer; font-weight: 650; }
+.slip-url { margin: 8px 0 12px; overflow-wrap: anywhere; }
 
 /* ── 넓은 화면 ── */
 @media (min-width: 700px) {
@@ -332,7 +340,8 @@ table.grouped tr.group td b { color: var(--ink); }
   body.printing-area main > *:not(.print-area) { display: none !important; }
   .card { border: 0; box-shadow: none; padding: 0; }
   .slips { grid-template-columns: repeat(3, 1fr); gap: 0; }
-  .slip { border: 1px dashed #777; border-radius: 0; background: none; }
+  .slip { border: 1px dashed #777; border-radius: 0; background: none; padding: 8pt; }
+  .slip-qr { width: 22mm; height: 22mm; border-radius: 0; }
 }
 
 /* 자유학기 묶음: 학생 시간대 목록, 교사 묶음 카드 */
@@ -632,3 +641,6 @@ body.stage-on .card { border: 0; }
 
 /* 입력 칸 바로 아래 짧은 안내 */
 .field-hint { margin: 6px 0 0; }
+
+/* 인쇄: 화면 옆 "학생 화면 미리보기" 자리만큼 비워 둔 여백이 종이에도 남아 쪽지·명단이 좁아지지 않게 (맨 아래에 두어야 위 규칙을 이긴다) */
+@media print { main, main.wide, body.previewing main { max-width: none; margin: 0; padding: 0; } }

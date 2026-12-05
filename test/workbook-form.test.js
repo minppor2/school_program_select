@@ -130,3 +130,33 @@ test('서버: 양식 한 번에 적용 — 전부 반영되거나, 하나라도 
     app.server.close();
   }
 });
+
+test('코드만 쓰는 모집의 양식: 이름·학년·반을 적는 시트가 없고, 프로그램만 읽힌다', async () => {
+  const bytes = W.buildTemplate({ anon: true, title: '스포츠클럽', students: [{ grade: 0, class: 0, number: 1, name: '' }], programs: [{ name: '축구', description: '', place: '', target: 1, maxCapacity: null }] });
+  const rows = await R.bufferToRows(toBuffer(bytes));
+  assert.deepEqual(rows.filter((r) => r[0] === R.SHEET_MARK).map((r) => r[1]), ['작성 방법', '프로그램', '설정']);
+  assert.ok(!rows.some((r) => r.includes('이름') || r.includes('학년')));
+  const f = W.readForm(rows, 1);
+  assert.equal(f.roster, null);
+  assert.equal(f.limits, null);
+  assert.deepEqual(f.programs.map((p) => p.name), ['축구']);
+  assert.deepEqual(f.errors, []);
+});
+
+test('코드 대조표와 결과 엑셀: 번호로 이어지고, 결과를 붙이면 배정 프로그램 수식이 찾는다', async () => {
+  const sheet = W.buildCodeSheet({ title: '스포츠클럽', codes: [{ number: 2, code: '3U3H-R3YX', sid: '', name: '' }, { number: 1, code: 'VJVD-KPWM', sid: '10101', name: '김 & 하늘' }] });
+  const rows = await R.bufferToRows(toBuffer(sheet));
+  assert.deepEqual(rows.filter((r) => r[0] === R.SHEET_MARK).map((r) => r[1]), ['쓰는 방법', '코드 대조표', '결과 붙여넣기']);
+  const at = rows.findIndex((r) => r[1] === '코드 대조표');
+  assert.deepEqual(rows[at + 1].slice(0, 5), ['번호', '신청코드', '학번', '이름', '배정 프로그램']);
+  assert.deepEqual(rows[at + 2].slice(0, 4).map(String), ['1', 'VJVD-KPWM', '10101', '김 & 하늘']); // 번호 순으로 정렬
+  assert.deepEqual(rows[at + 3].slice(0, 2).map(String), ['2', '3U3H-R3YX']);
+  const xml = Buffer.from(sheet).toString('utf8');
+  assert.match(xml, /<f>IFERROR\(VLOOKUP\(A2,'결과 붙여넣기'!A:B,2,FALSE\),&quot;&quot;\)<\/f>/);
+  assert.match(xml, /<f>IFERROR\(VLOOKUP\(A3,/);
+
+  const result = W.buildResultSheet({ rows: [{ number: 2, program: '' }, { number: 1, program: '축구' }] });
+  const rr = await R.bufferToRows(toBuffer(result));
+  assert.deepEqual(rr.filter((r) => r[0] !== R.SHEET_MARK).map((r) => r.slice(0, 2).map(String)), [['번호', '배정 프로그램'], ['1', '축구'], ['2', '미배정']]);
+  assert.match(Buffer.from(result).toString('utf8'), /activeTab="0"/); // 시트가 하나뿐인 파일
+});
