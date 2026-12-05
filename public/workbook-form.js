@@ -78,7 +78,7 @@
         const c = cell !== null && typeof cell === 'object' ? cell : { v: cell };
         const ref = `${colName(ci)}${ri + 1}`;
         const s = c.s ? ` s="${c.s}"` : '';
-        if (c.f) return `<c r="${ref}"${s}><f>${esc(c.f)}</f></c>`;
+        if (c.f) return typeof c.v === 'number' && Number.isFinite(c.v) ? `<c r="${ref}"${s}><f>${esc(c.f)}</f><v>${c.v}</v></c>` : c.v ? `<c r="${ref}"${s} t="str"><f>${esc(c.f)}</f><v>${esc(c.v)}</v></c>` : `<c r="${ref}"${s}><f>${esc(c.f)}</f></c>`;
         if (c.v === '' || c.v == null) return c.s ? `<c r="${ref}"${s}/>` : '';
         if (typeof c.v === 'number' && Number.isFinite(c.v)) return `<c r="${ref}"${s}><v>${c.v}</v></c>`;
         return `<c r="${ref}"${s} t="inlineStr"><is><t xml:space="preserve">${esc(c.v)}</t></is></c>`;
@@ -93,7 +93,7 @@
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>'],
       ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
       ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}" xmlns:r="${REL}"><bookViews><workbookView activeTab="${Math.min(1, sheets.length - 1)}"/></bookViews><sheets>` +
-        sheets.map((sh, i) => `<sheet name="${esc(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>'],
+        sheets.map((sh, i) => `<sheet name="${esc(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets><calcPr fullCalcOnLoad="1"/></workbook>'],
       ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
         sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
         `<Relationship Id="rId${sheets.length + 1}" Type="${REL}/styles" Target="styles.xml"/></Relationships>`],
@@ -178,12 +178,94 @@
       { name: MATCH_SHEETS.paste, widths: [8, 28], freeze: 1, rows: [head('번호', '배정 프로그램')] },
     ]);
   }
+  /**
+   * 학생 대조표(학교 공통 코드). 선생님 컴퓨터에만 두는 파일 하나로 세 가지를 한다.
+   *  ① 학년·반·번호·이름을 적어 찜콩에 올린다(브라우저가 이름을 떼고 학번만 보낸다)
+   *  ② 발급한 코드가 [코드 붙여넣기] 시트에 들어 있어 이름 옆에 코드가 뜬다(수식)
+   *  ③ 결과를 [결과 붙여넣기] 시트에 붙이면 이름 옆에 배정 프로그램이 뜬다(수식)
+   * data: { title, codes:[{ grade, class, number, name, code }], results:[{ grade, class, number, program }], resultTitle }
+   * 학번 = 학년·반(2자리)·번호(2자리)
+   */
+  const studentNo = (x) => x.grade * 10000 + x.class * 100 + x.number;
+  const MATCH_CODES = '코드 붙여넣기';
+  function buildSchoolCodeSheet(data) {
+    const d = data || {};
+    const head = (...names) => names.map((v) => ({ v, s: STYLE.head }));
+    const note = (v) => [{ v, s: STYLE.note }];
+    const list = (d.codes || []).slice().sort((x, y) => studentNo(x) - studentNo(y));
+    const withCode = list.filter((c) => c.code);
+    const results = (d.results || []).slice().sort((x, y) => studentNo(x) - studentNo(y));
+    const codeOf = new Map(withCode.map((c) => [studentNo(c), c.code]));
+    const resultOf = new Map(results.map((r) => [studentNo(r), r.program || '미배정']));
+    // 숫자로 붙였든 글자로 붙였든 학번이 맞으면 찾는다
+    const look = (r, sheet) => `IF(E${r}="","",IFERROR(VLOOKUP(E${r},'${sheet}'!A:B,2,FALSE),IFERROR(VLOOKUP(E${r}&"",'${sheet}'!A:B,2,FALSE),"")))`;
+    const line = (c, r) => {
+      const no = c ? studentNo(c) : null;
+      return [
+        { v: c ? c.grade : '', s: STYLE.input }, { v: c ? c.class : '', s: STYLE.input }, { v: c ? c.number : '', s: STYLE.input }, { v: c ? c.name || '' : '', s: STYLE.text },
+        { f: `IF(OR(A${r}="",B${r}="",C${r}=""),"",A${r}*10000+B${r}*100+C${r})`, v: no, s: STYLE.input },
+        { f: look(r, MATCH_CODES), v: no ? codeOf.get(no) || '' : '', s: STYLE.input },
+        { f: look(r, MATCH_SHEETS.paste), v: no ? resultOf.get(no) || '' : '', s: STYLE.input },
+      ];
+    };
+    const total = Math.max(list.length + 30, 60);
+    return buildXlsx([
+      { name: MATCH_SHEETS.guide, widths: [100], rows: [
+        note(`${d.title || '찜콩'} — 학생 대조표 (선생님 컴퓨터에만 두는 파일)`),
+        note('① [코드 대조표] 시트에 학년·반·번호·이름을 적습니다(명렬표에서 복사해 붙여도 됩니다). 학번은 저절로 계산됩니다.'),
+        note('② 찜콩 → 학교 설정 → 「명단 올리기」에서 이 파일을 고릅니다. 이름은 선생님 컴퓨터에서 떼어 내고 학년·반·번호만 찜콩에 올라갑니다.'),
+        note('③ 코드를 발급한 뒤 「대조표 저장」을 누르면 코드가 채워진 이 파일을 다시 받습니다. 받은 파일을 바탕화면에 두고 계속 씁니다.'),
+        note('④ 배정이 끝나면 결과 화면에서 「대조표에 결과 넣어 받기」를 누르거나, 「결과 엑셀」의 표를 복사해 [결과 붙여넣기] 시트 A1 칸에 붙입니다. 이름 옆 「배정 프로그램」이 채워집니다.'),
+        note('학생이 코드를 잃어버리면 학교 설정에서 그 학생만 다시 발급하고, [코드 붙여넣기] 시트에서 그 학번의 코드를 고쳐 적습니다(「대조표 저장」을 다시 받아도 됩니다).'),
+        note('이 파일에는 이름과 코드가 함께 있습니다. 메신저·공유 폴더·찜콩 문의에 올리지 말고 선생님 컴퓨터에만 두세요. 다 쓴 뒤에는 지웁니다.'),
+        note('시트 이름과 첫 줄(초록색 제목)은 바꾸지 마세요.'),
+      ] },
+      { name: MATCH_SHEETS.table, widths: [7, 7, 7, 16, 10, 16, 28], freeze: 1, rows: [
+        head('학년', '반', '번호', '이름', '학번', '신청코드', d.resultTitle ? `배정 프로그램 (${d.resultTitle})` : '배정 프로그램'),
+        ...Array.from({ length: total }, (_, i) => line(list[i], i + 2)),
+      ] },
+      { name: MATCH_CODES, widths: [10, 16], freeze: 1, rows: [head('학번', '신청코드'), ...withCode.map((c) => [{ v: studentNo(c), s: STYLE.input }, { v: c.code, s: STYLE.text }])] },
+      { name: MATCH_SHEETS.paste, widths: [10, 28], freeze: 1, rows: [head('학번', '배정 프로그램'), ...results.map((r) => [{ v: studentNo(r), s: STYLE.input }, { v: r.program || '미배정', s: STYLE.text }])] },
+    ]);
+  }
+  /**
+   * 대조표(또는 그냥 명렬표)를 이 컴퓨터에서 읽는다. 서버로 보내지 않는다.
+   * 돌려주는 값: { match, students:[{grade,class,number,name}], codes: Map('학년-반-번호' → 코드) } · 대조표가 아니면 match=false
+   */
+  function readSchoolCodeSheet(rows) {
+    const sheets = splitSheets(rows);
+    const table = sheets.find((x) => x.name === MATCH_SHEETS.table);
+    const at = table ? table.rows.findIndex((r) => ['학년', '반', '번호', '이름'].every((h) => r.map(clean).includes(h))) : -1;
+    if (at < 0) return { match: false, students: [], codes: new Map() };
+    const headRow = table.rows[at].map(clean);
+    const col = (h) => headRow.indexOf(h);
+    const num = (v) => { const t = clean(v).replace(/\.0+$/, ''); return /^\d{1,3}$/.test(t) ? Number(t) : null; };
+    const isCode = (v) => /^[A-Z0-9]{4}-?[A-Z0-9]{4}$/i.test(clean(v));
+    const fmt = (v) => { const t = clean(v).toUpperCase().replace('-', ''); return t.slice(0, 4) + '-' + t.slice(4); };
+    const students = [], codes = new Map(), seen = new Set();
+    for (const r of table.rows.slice(at + 1)) {
+      const g = num(r[col('학년')]), c = num(r[col('반')]), n = num(r[col('번호')]);
+      if (!g || !c || !n || seen.has(`${g}-${c}-${n}`)) continue;
+      seen.add(`${g}-${c}-${n}`);
+      students.push({ grade: g, class: c, number: n, name: clean(r[col('이름')]).slice(0, 40) });
+      if (col('신청코드') >= 0 && isCode(r[col('신청코드')])) codes.set(`${g}-${c}-${n}`, fmt(r[col('신청코드')])); // 엑셀이 계산해 둔 값(옛 대조표는 값 그대로)
+    }
+    const paste = sheets.find((x) => x.name === MATCH_CODES);
+    for (const r of paste ? paste.rows : []) { // 코드 시트가 있으면 이쪽이 원본이다
+      const no = Number(clean(r[0]).replace(/\.0+$/, ''));
+      if (!Number.isInteger(no) || no < 10101 || !isCode(r[1])) continue;
+      const k = `${Math.floor(no / 10000)}-${Math.floor(no / 100) % 100}-${no % 100}`;
+      if (seen.has(k)) codes.set(k, fmt(r[1]));
+    }
+    return { match: true, students, codes };
+  }
   /** 결과 엑셀: 번호와 배정 프로그램만. 통째로 복사해 대조표의 [결과 붙여넣기] 시트에 붙인다. rows:[{ number, program }] */
   function buildResultSheet(data) {
     const d = data || {};
+    const keyName = d.keyName || '번호';
     const rows = (d.rows || []).slice().sort((x, y) => x.number - y.number);
     return buildXlsx([{ name: '배정 결과', widths: [8, 28], freeze: 1, rows: [
-      [{ v: '번호', s: STYLE.head }, { v: '배정 프로그램', s: STYLE.head }],
+      [{ v: keyName, s: STYLE.head }, { v: '배정 프로그램', s: STYLE.head }],
       ...rows.map((r) => [{ v: r.number, s: STYLE.input }, { v: r.program || '미배정', s: STYLE.text }]),
     ] }]);
   }
@@ -354,5 +436,5 @@
     return { roster, programs, settings: st.settings, limits: limitSheet ? lm.limits : null, errors, notes };
   }
 
-  return { SHEETS, MATCH_SHEETS, buildXlsx, buildTemplate, buildCodeSheet, buildResultSheet, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
+  return { SHEETS, MATCH_SHEETS, MATCH_CODES, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
 });

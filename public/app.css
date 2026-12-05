@@ -280,6 +280,8 @@ dialog::backdrop { background: rgba(20, 40, 35, 0.4); }
 .slip-qr { flex: none; width: 72px; height: 72px; background: #fff; border-radius: 6px; }
 .slip-qr svg { display: block; width: 100%; height: 100%; }
 .slip-names { margin: 10px 0; }
+.slip-class h3 { margin: 14px 0 6px; font-size: 1rem; }
+@media print { .slip-class { break-before: page; page-break-before: always; } .slip-class:first-of-type { break-before: auto; page-break-before: auto; } .slip-class h3 { margin: 0 0 6pt; font-size: 12pt; } }
 .slip-names summary { cursor: pointer; font-weight: 650; }
 .slip-url { margin: 8px 0 12px; overflow-wrap: anywhere; }
 
@@ -337,7 +339,7 @@ table.grouped tr.group td b { color: var(--ink); }
   .print-page th, .print-page td, .print-page tr:last-child td { border: 1px solid #333; padding: 5pt 8pt; color: #000; }
   body { font-size: 12pt; background: #fff; }
   .no-print, .appbar, .actionbar, .actionbar-space { display: none !important; }
-  body.printing-area main > *:not(.print-area) { display: none !important; }
+  body.printing-area > *:not(.print-root) { display: none !important; }
   .card { border: 0; box-shadow: none; padding: 0; }
   .slips { grid-template-columns: repeat(3, 1fr); gap: 0; }
   .slip { border: 1px dashed #777; border-radius: 0; background: none; padding: 8pt; }
@@ -394,6 +396,8 @@ button.pick:disabled .left { color: var(--muted); }
 .tt-how.picked { color: var(--brand-press); }
 /* 미리보기가 열려 있고 화면이 넓지 않으면 본문을 왼쪽으로 비켜 준다 */
 @media (min-width: 700px) and (max-width: 1299px) { body.previewing main { margin-left: 8px; margin-right: 330px; } }
+/* 1300~1579px(흔한 노트북 1366·1440·1536): 가운데 두면 오른쪽 미리보기가 내용을 가린다. 미리보기 자리만큼 비운다 */
+@media (min-width: 1300px) and (max-width: 1579px) { body.previewing main { margin-left: auto; margin-right: 340px; } }
 /* 미리보기 접기: 제목 줄만 남긴다 */
 .preview-dock.collapsed { width: auto; padding: 8px 8px 8px 16px; border-radius: 99px; }
 .preview-dock.collapsed .phone, .preview-dock.collapsed .preview-tabs { display: none; }
@@ -644,3 +648,54 @@ body.stage-on .card { border: 0; }
 
 /* 인쇄: 화면 옆 "학생 화면 미리보기" 자리만큼 비워 둔 여백이 종이에도 남아 쪽지·명단이 좁아지지 않게 (맨 아래에 두어야 위 규칙을 이긴다) */
 @media print { main, main.wide, body.previewing main { max-width: none; margin: 0; padding: 0; } }
+
+/* 학교 설정: PC에서는 넓게 쓰고 카드를 두 칸으로 놓아 한 화면에 보이게 */
+main.wide:has(.school-page) { max-width: 1180px; }
+.school-cols > .card { margin-top: 10px; }
+@media (min-width: 1000px) {
+  .school-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .school-cols > .card { margin: 10px 0 0; }
+  .school-cols > .card:only-child { grid-column: 1 / -1; }
+  .school-page .slips { grid-template-columns: repeat(4, 1fr); }
+}
+/* 발급한 쪽지: 화면에서는 상자 안에서만 굴려 보고(화면이 길어지지 않게), 인쇄할 때는 모두 나온다 */
+@media screen { .slip-scroll { max-height: 330px; overflow-y: auto; padding-right: 4px; } }
+
+/* 인쇄할 부분만 베껴 둔 자리: 화면에는 안 보이고 종이에만 나온다 */
+.print-root, .cut-note { display: none; }
+@media print {
+  body.printing-area .print-root { display: block; }
+  .print-root .card { border: 0; box-shadow: none; padding: 0; margin: 0; background: none; }
+  .print-root .slip-scroll { max-height: none; overflow: visible; }
+  /* 흑백 프린터에 맞춘 쪽지: 바탕색 없이 검은 글자, 점선 절취선이 겹치지 않게 한 줄로 */
+  .cut-note { display: block; margin: 0 0 4pt; font-size: 9pt; color: #000; }
+  .print-root .slips { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; border-top: 1px dashed #000; border-left: 1px dashed #000; }
+  .print-root .slip { border: 0; border-right: 1px dashed #000; border-bottom: 1px dashed #000; border-radius: 0; background: none; color: #000; padding: 9pt 8pt; break-inside: avoid; page-break-inside: avoid; }
+  .print-root .slip .small, .print-root .slip-who, .print-root .slip .code { color: #000; }
+  .print-root .slip .code { font-size: 15pt; }
+  .print-root .slip-qr { width: 21mm; height: 21mm; border-radius: 0; background: none; }
+  .print-root h3 { color: #000; }
+}
+/* 준비 카드: 큰 단추는 왼쪽, 준비 확인 목록은 오른쪽에 세로로 */
+.next-todo { margin: 0 0 10px; color: var(--rose); font-weight: 600; }
+.next-side h3 { margin: 0 0 8px; font-size: 0.9rem; color: var(--muted); font-weight: 650; }
+.next-side ul.checks { display: grid; gap: 6px; margin: 0; }
+.next-side ul.checks li { padding: 0 0 0 26px; background: none; border-radius: 0; font-size: 0.88rem; font-weight: 550; }
+.next-side ul.checks li::before { left: 0; top: 1px; }
+.next-side ul.checks li.no { background: none; }
+.next-side { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+@media (min-width: 900px) {
+  .next-grid { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 22px; align-items: start; }
+  .next-side { margin: 0; padding: 0 0 0 20px; border-top: 0; border-left: 1px solid var(--line); }
+}
+.other-roster { margin-top: 10px; }
+.other-roster > summary { cursor: pointer; color: var(--muted); font-size: 0.92rem; padding: 6px 2px; }
+
+/* 내 컴퓨터의 대조표 상태 줄 */
+.match-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 10px 0 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font-size: 0.9rem; }
+.match-bar .match-on { font-weight: 650; color: var(--mint-ink, inherit); }
+.card > .match-bar { margin: 0 0 12px; }
+
+/* 모집 명부: 대상 고르기 · 쪽지 인쇄 · 기기 고정을 한 줄에 */
+.target-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+.target-row label.inline { margin: 0 0 0 4px; }

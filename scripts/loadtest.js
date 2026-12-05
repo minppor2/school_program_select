@@ -92,7 +92,7 @@ function prefsFor(i, programs) {
 
 async function main() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sps-load-'));
-  const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'start.js')], { env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), HOST: '127.0.0.1', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const server = spawn(process.execPath, [path.join(__dirname, '..', 'src', 'start.js')], { env: { ...process.env, DATA_DIR: dir, PORT: String(PORT), HOST: '127.0.0.1', CODE_ONLY: '0', TRUST_PROXY: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
     server.stdout.on('data', (b) => String(b).includes('교사용 화면') && resolve());
     server.on('exit', (c) => reject(new Error('server exited ' + c)));

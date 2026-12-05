@@ -95,8 +95,8 @@ test('미제출 포함 배정이 실패하면(정원 문제 등) 미제출 처�
     await t('PUT', `${R}/auth`, { authMode: 'NAME' });
     await t('POST', `${R}/open`, {});
     await t('POST', `${R}/close`, {});
-    // 마감 뒤 누군가 DB 의 정원을 깨뜨린 상황을 흉내 낸다(합계 ≠ 학생 수)
-    app.db.run('UPDATE programs SET target = 5 WHERE round_id = ? AND name = ?', id, '축구');
+    // 마감 뒤 누군가 DB 의 정원을 깨뜨린 상황을 흉내 낸다(학생이 자리보다 많아 맞출 수 없다)
+    app.db.run('INSERT INTO students (school_id, round_id, grade, class, number, name) SELECT school_id, round_id, 1, 1, 3, name FROM students WHERE round_id = ? LIMIT 1', id);
     const failed = await t('POST', `${R}/allocate`, { includeUnsubmitted: true });
     assert.equal(failed.status, 422);
     assert.equal(app.db.get('SELECT COUNT(*) AS n FROM applications').n, 0);

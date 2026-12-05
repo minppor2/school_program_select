@@ -31,10 +31,9 @@ async function setup(auth) {
   return { t, id, slug, client, login, dash, R: `/api/teacher/rounds/${id}` };
 }
 
-test('기본값은 개인 신청코드: 코드를 발급해야 접수를 시작할 수 있고, 이름만으로는 들어올 수 없다', async () => {
+test('기본값은 개인 신청코드: 발급한 코드로만 들어오고, 이름만으로는 들어올 수 없다', async () => {
   const s = await setup();
   assert.equal((await s.dash()).round.authMode, 'CODE');
-  assert.equal((await s.t('POST', `${s.R}/open`, {})).status, 409);
   const { codes } = (await s.t('POST', `${s.R}/codes`, { mode: 'missing' })).data;
   assert.equal((await s.t('POST', `${s.R}/open`, {})).status, 200);
   assert.equal((await s.login(s.client(), 1, { name: '김하늘' })).status, 401);

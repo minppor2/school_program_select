@@ -160,3 +160,127 @@ test('코드 대조표와 결과 엑셀: 번호로 이어지고, 결과를 붙�
   assert.deepEqual(rr.filter((r) => r[0] !== R.SHEET_MARK).map((r) => r.slice(0, 2).map(String)), [['번호', '배정 프로그램'], ['1', '축구'], ['2', '미배정']]);
   assert.match(Buffer.from(result).toString('utf8'), /activeTab="0"/); // 시트가 하나뿐인 파일
 });
+
+test('학생 대조표: 한 파일로 명단 올리기·코드·결과를 잇고, 다시 읽으면 이름과 코드가 그대로 나온다', async () => {
+  const book = W.buildSchoolCodeSheet({ title: '가상중', resultTitle: '동아리',
+    codes: [{ grade: 1, class: 2, number: 3, name: '이 <바다>', code: '3U3H-R3YX' }, { grade: 1, class: 1, number: 1, name: '김하늘', code: 'VJVD-KPWM' }, { grade: 2, class: 10, number: 21, name: '', code: '' }],
+    results: [{ grade: 1, class: 1, number: 1, program: '축구부' }, { grade: 1, class: 2, number: 3, program: '' }] });
+  const rows = await R.bufferToRows(toBuffer(book));
+  const names = rows.filter((r) => r[0] === R.SHEET_MARK).map((r) => r[1]);
+  assert.deepEqual(names, ['쓰는 방법', '코드 대조표', '코드 붙여넣기', '결과 붙여넣기']);
+  const at = rows.findIndex((r) => r[1] === '코드 대조표');
+  assert.deepEqual(rows[at + 1], ['학년', '반', '번호', '이름', '학번', '신청코드', '배정 프로그램 (동아리)']);
+  // 학번 순서, 수식 칸에는 미리 계산한 값이 들어 있다(엑셀을 거치지 않고 바로 읽어도 보인다)
+  assert.deepEqual(rows[at + 2].map(String), ['1', '1', '1', '김하늘', '10101', 'VJVD-KPWM', '축구부']);
+  assert.deepEqual(rows[at + 3].map(String), ['1', '2', '3', '이 <바다>', '10203', '3U3H-R3YX', '미배정']);
+  assert.deepEqual(rows[at + 4].slice(0, 5).map(String), ['2', '10', '21', '', '21021']);
+  const xml = Buffer.from(book).toString('utf8');
+  assert.match(xml, /<f>IF\(OR\(A2=&quot;&quot;,B2=&quot;&quot;,C2=&quot;&quot;\),&quot;&quot;,A2\*10000\+B2\*100\+C2\)<\/f><v>10101<\/v>/);
+  assert.match(xml, /VLOOKUP\(E2,'코드 붙여넣기'!A:B,2,FALSE\)/);
+  assert.match(xml, /VLOOKUP\(E2&amp;&quot;&quot;,'결과 붙여넣기'!A:B,2,FALSE\)/); // 글자로 붙여도 찾는다
+  assert.match(xml, /<calcPr fullCalcOnLoad="1"\/>/); // 엑셀이 열 때 다시 계산한다
+  assert.ok((xml.match(/<f>IF\(OR\(A/g) || []).length >= 60); // 빈 줄에도 수식이 있어 학생을 더 적을 수 있다
+
+  const m = W.readSchoolCodeSheet(rows);
+  assert.equal(m.match, true);
+  assert.deepEqual(m.students, [{ grade: 1, class: 1, number: 1, name: '김하늘' }, { grade: 1, class: 2, number: 3, name: '이 <바다>' }, { grade: 2, class: 10, number: 21, name: '' }]);
+  assert.deepEqual([...m.codes], [['1-1-1', 'VJVD-KPWM'], ['1-2-3', '3U3H-R3YX']]);
+  // 선생님이 [코드 붙여넣기] 시트에서 코드를 고쳐 적었으면 그쪽을 따른다(이름 칸의 계산값이 옛것이어도)
+  const edited = rows.map((r) => (String(r[0]) === '10101' && r[1] === 'VJVD-KPWM' ? ['10101', 'aaaabbbb'] : r));
+  assert.equal(W.readSchoolCodeSheet(edited).codes.get('1-1-1'), 'AAAA-BBBB');
+
+  // 빈 양식: 학생이 없고, 대조표가 아닌 파일(그냥 명렬표·프로그램 양식)은 대조표로 보지 않는다
+  const blank = W.readSchoolCodeSheet(await R.bufferToRows(toBuffer(W.buildSchoolCodeSheet({}))));
+  assert.deepEqual([blank.match, blank.students.length, blank.codes.size], [true, 0, 0]);
+  assert.equal(W.readSchoolCodeSheet([['학년', '반', '번호', '이름'], ['1', '1', '1', '김하늘']]).match, false);
+  assert.equal(W.readSchoolCodeSheet(await R.bufferToRows(toBuffer(W.buildTemplate({ anon: true })))).match, false);
+  assert.equal(W.readSchoolCodeSheet(await R.bufferToRows(toBuffer(W.buildCodeSheet({ codes: [{ number: 1, code: 'VJVD-KPWM' }] })))).match, false); // 모집별 번호 대조표
+});
+
+// ── 대조표의 수식을 직접 계산해 본다(엑셀 없이): 파일에 적힌 수식 글자를 읽어 IF·OR·IFERROR·VLOOKUP 을 그대로 푼다 ──
+function openBook(u8) {
+  const xml = Buffer.from(u8).toString('utf8'); // 압축하지 않은 묶음이라 XML 이 그대로 들어 있다
+  const un = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  const names = [...xml.matchAll(/<sheet name="([^"]*)"/g)].map((m) => un(m[1]));
+  const sheets = new Map();
+  [...xml.matchAll(/<worksheet[\s\S]*?<\/worksheet>/g)].forEach((m, i) => {
+    const cells = new Map();
+    for (const c of m[0].matchAll(/<c r="([A-Z]+\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const body = c[3] || '', f = /<f>([\s\S]*?)<\/f>/.exec(body), v = /<v>([\s\S]*?)<\/v>/.exec(body), t = /<t[^>]*>([\s\S]*?)<\/t>/.exec(body);
+      cells.set(c[1], f ? { f: un(f[1]), cached: v ? un(v[1]) : '' } : { v: t ? un(t[1]) : v ? Number(v[1]) : '' });
+    }
+    sheets.set(names[i], cells);
+  });
+  const NA = new Error('#N/A');
+  const calc = (sheet, ref, depth = 0) => {
+    const cell = sheets.get(sheet).get(ref);
+    if (!cell) return '';
+    if (!cell.f) return cell.v;
+    if (depth > 20) throw new Error('순환');
+    const src = cell.f; let p = 0;
+    const peek = () => src[p], eat = (ch) => { if (src[p] !== ch) throw new Error(`수식 ${src} 의 ${p}번째: ${ch} 가 와야 한다`); p++; };
+    const skipExpr = () => { let d = 0, q = false; for (; p < src.length; p++) { const ch = src[p]; if (ch === '"') q = !q; else if (!q && ch === '(') d++; else if (!q && ch === ')') { if (!d) return; d--; } else if (!q && ch === ',' && !d) return; } };
+    const prim = () => {
+      if (peek() === '"') { let s = ''; p++; while (src[p] !== '"') s += src[p++]; p++; return s; }
+      if (peek() === '(') { p++; const v = expr(); eat(')'); return v; }
+      if (peek() === "'") { const m = /^'([^']+)'!([A-Z]+):([A-Z]+)/.exec(src.slice(p)); p += m[0].length; return { range: m[1], from: m[2], to: m[3] }; }
+      let m = /^\d+/.exec(src.slice(p)); if (m) { p += m[0].length; return Number(m[0]); }
+      m = /^(IFERROR|IF|OR|VLOOKUP|FALSE)\b/.exec(src.slice(p));
+      if (m) {
+        p += m[0].length;
+        if (m[1] === 'FALSE') return false;
+        eat('(');
+        if (m[1] === 'IF') { const c = expr(); eat(','); let out; if (c) { out = expr(); eat(','); skipExpr(); } else { skipExpr(); eat(','); out = expr(); } eat(')'); return out; }
+        if (m[1] === 'IFERROR') { const at = p; let out; try { out = expr(); eat(','); skipExpr(); } catch (e) { if (e !== NA) throw e; p = at; skipExpr(); eat(','); out = expr(); } eat(')'); return out; }
+        if (m[1] === 'OR') { let any = false; for (;;) { if (expr()) any = true; if (peek() === ',') p++; else break; } eat(')'); return any; }
+        const key = expr(); eat(','); const r = expr(); eat(','); const col = expr(); eat(','); expr(); eat(')'); // VLOOKUP: 숫자와 글자는 서로 다른 값으로 본다(엑셀과 같게)
+        const table = sheets.get(r.range);
+        for (const [cref, c] of table) { if (cref.replace(/\d+/, '') !== r.from) continue; if (c.v === key) return (table.get(String.fromCharCode(r.from.charCodeAt(0) + col - 1) + cref.replace(/\D+/, '')) || { v: '' }).v; }
+        throw NA;
+      }
+      m = /^[A-Z]+\d+/.exec(src.slice(p)); if (m) { p += m[0].length; return calc(sheet, m[0], depth + 1); }
+      throw new Error(`수식 ${src} 의 ${p}번째를 읽지 못했다`);
+    };
+    const num = (v) => (v === '' ? 0 : Number(v));
+    const mul = () => { let v = prim(); while (peek() === '*') { p++; v = num(v) * num(prim()); } return v; };
+    const add = () => { let v = mul(); while (peek() === '+') { p++; v = num(v) + num(mul()); } return v; };
+    const cat = () => { let v = add(); while (peek() === '&') { p++; v = String(v) + String(add()); } return v; };
+    const expr = () => { const v = cat(); if (peek() === '=') { p++; return v === cat(); } return v; };
+    const out = expr();
+    if (p !== src.length) throw new Error(`수식 ${src} 이 ${p}번째에서 끝나지 않았다`);
+    return out;
+  };
+  return { sheets, calc, set: (sheet, ref, v) => sheets.get(sheet).set(ref, { v }), cached: (sheet, ref) => (sheets.get(sheet).get(ref) || {}).cached };
+}
+
+test('학생 대조표의 수식: 적힌 수식을 그대로 계산하면 학번·코드·배정 프로그램이 이름 옆에 맞게 나온다', () => {
+  // ① 빈 양식에 선생님이 명단을 적는다 → 학번이 계산되고, 코드·결과는 아직 빈칸
+  const blank = openBook(W.buildSchoolCodeSheet({ title: '가상중' }));
+  const T = '코드 대조표';
+  [[1, 1, 1, '김하늘'], [1, 2, 3, '이바다'], [2, 10, 21, '박구름']].forEach(([g, c, n, name], i) => { blank.set(T, `A${i + 2}`, g); blank.set(T, `B${i + 2}`, c); blank.set(T, `C${i + 2}`, n); blank.set(T, `D${i + 2}`, name); });
+  assert.deepEqual([2, 3, 4, 5].map((r) => blank.calc(T, `E${r}`)), [10101, 10203, 21021, '']); // 안 적은 줄은 빈칸
+  assert.deepEqual([2, 3, 5].map((r) => [blank.calc(T, `F${r}`), blank.calc(T, `G${r}`)]), [['', ''], ['', ''], ['', '']]);
+  // ② [코드 붙여넣기]에 코드를 붙인다(한 줄은 학번이 글자로 붙었다고 치고)
+  blank.set('코드 붙여넣기', 'A2', 10203); blank.set('코드 붙여넣기', 'B2', '3U3H-R3YX');
+  blank.set('코드 붙여넣기', 'A3', '10101'); blank.set('코드 붙여넣기', 'B3', 'VJVD-KPWM');
+  assert.deepEqual([2, 3, 4].map((r) => blank.calc(T, `F${r}`)), ['VJVD-KPWM', '3U3H-R3YX', '']);
+  // ③ [결과 붙여넣기]에 결과 엑셀을 붙인다 → 이름 옆에 프로그램
+  [[21021, '코딩부'], [10101, '축구부'], [10203, '미배정']].forEach(([no, prog], i) => { blank.set('결과 붙여넣기', `A${i + 2}`, no); blank.set('결과 붙여넣기', `B${i + 2}`, prog); });
+  assert.deepEqual([2, 3, 4].map((r) => [blank.calc(T, `D${r}`), blank.calc(T, `G${r}`)]), [['김하늘', '축구부'], ['이바다', '미배정'], ['박구름', '코딩부']]);
+  // 다른 모집의 결과로 바꿔 붙이면 그 모집으로 바뀐다
+  blank.set('결과 붙여넣기', 'B3', '밴드부');
+  assert.equal(blank.calc(T, 'G2'), '밴드부');
+
+  // ④ 찜콩이 채워서 내려 준 대조표: 수식을 계산한 값 = 파일에 미리 적어 둔 값 = 넣은 자료
+  const codes = [], results = [];
+  for (let c = 1; c <= 4; c++) for (let n = 1; n <= 25; n++) { codes.push({ grade: 1, class: c, number: n, name: `학생${c}-${n}`, code: `C${c}${String(n).padStart(2, '0')}-TEST`.slice(0, 9) }); results.push({ grade: 1, class: c, number: n, program: n % 7 ? `동아리${n % 10}` : '' }); }
+  const book = openBook(W.buildSchoolCodeSheet({ codes, results }));
+  codes.forEach((s, i) => {
+    const r = i + 2;
+    assert.equal(book.calc(T, `E${r}`), W.studentNo(s));
+    assert.equal(book.calc(T, `F${r}`), s.code);
+    assert.equal(book.calc(T, `G${r}`), results[i].program || '미배정');
+    assert.deepEqual([book.cached(T, `E${r}`), book.cached(T, `F${r}`), book.cached(T, `G${r}`)], [String(W.studentNo(s)), s.code, results[i].program || '미배정']);
+  });
+  assert.equal(book.calc(T, `F${codes.length + 2}`), ''); // 명단 아래 빈 줄
+});

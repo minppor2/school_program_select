@@ -55,8 +55,8 @@ test('코드만: 학생은 코드만으로 들어와 신청하고, 틀린 코드
   try {
     await t('PUT', `${R}/auth`, { authMode: 'ANON', count: 4 });
     await t('PUT', `${R}/programs`, { programs: [{ name: '축구', description: '', place: '', target: 2 }, { name: '탁구', description: '', place: '', target: 2 }] });
-    // 코드를 발급하기 전에는 접수를 시작할 수 없다
-    assert.notEqual((await t('POST', `${R}/open`, {})).status, 200);
+    // 준비 확인은 명부·프로그램만 본다(코드 발급 여부는 넣지 않는다)
+    assert.ok(!(await t('GET', R)).data.openChecks.some((c) => /코드/.test(c.text)));
     const { data: { codes } } = await t('POST', `${R}/codes`, { mode: 'missing' });
     assert.equal(codes.length, 4);
     assert.ok(codes.every((c) => c.name === '' && c.grade === 0 && /^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(c.code)));
