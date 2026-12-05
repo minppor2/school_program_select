@@ -626,3 +626,6 @@ body.stage-on .card { border: 0; }
 .dept-cell { display: flex; gap: 8px; align-items: center; }
 .dept-cell input { min-width: 0; width: 9em; flex: 1; }
 .dept-cell button { flex: none; }
+
+/* 접수 중: 「접수 마감」 아래 「마감하고 바로 배정」 */
+.card.next button.big + button.big { margin-top: 10px; }

@@ -126,16 +126,17 @@ function createApp(opts = {}) {
 
   /** 결과를 발표하고 정한 날수가 지난 모집을 지운다(딸린 명부·신청·결과·문의도 함께). 한 시간에 한 번만 살핀다 */
   let purgedOldAt = 0;
+  const deleteDays = autoDeleteDays || 30; // 모집마다 켜고 끌 수 있다. 서버에 날수를 정하지 않았으면 30일
+  const autoDeleteOn = (round) => (round.auto_delete === null || round.auto_delete === undefined ? autoDeleteDays > 0 : !!round.auto_delete);
   const purgeOld = (force) => {
-    if (!autoDeleteDays) return 0;
     if (!force && now().getTime() - purgedOldAt < 3600000) return 0;
     purgedOldAt = now().getTime();
-    const before = new Date(now().getTime() - autoDeleteDays * 86400000).toISOString();
-    const old = db.all("SELECT r.id, r.school_id, r.status FROM rounds r JOIN runs u ON u.round_id = r.id WHERE r.status = 'PUBLISHED' AND u.published_at IS NOT NULL AND u.published_at <= ?", before);
+    const before = new Date(now().getTime() - deleteDays * 86400000).toISOString();
+    const old = db.all("SELECT DISTINCT r.id, r.school_id, r.status, r.auto_delete FROM rounds r JOIN runs u ON u.round_id = r.id WHERE r.status = 'PUBLISHED' AND u.published_at IS NOT NULL AND u.published_at <= ?", before).filter(autoDeleteOn);
     for (const r of old) db.tx(() => {
       db.run('DELETE FROM inquiries WHERE round_id = ? AND school_id = ?', r.id, r.school_id);
       db.run('DELETE FROM rounds WHERE id = ?', r.id);
-      audit(r.school_id, r.id, 'system', 'ROUND_AUTO_DELETED', `결과 발표 후 ${autoDeleteDays}일`);
+      audit(r.school_id, r.id, 'system', 'ROUND_AUTO_DELETED', `결과 발표 후 ${deleteDays}일`);
     });
     return old.length;
   };
@@ -764,6 +765,7 @@ function createApp(opts = {}) {
         allowNoPref: !!round.allow_no_pref, status: round.status, deadlinePassed: !!round.deadline_at && iso() >= round.deadline_at,
         authMode: round.auth_mode, deviceLock: !!round.device_lock, entryPin: round.auth_mode === 'PIN' ? round.entry_pin : null,
         viewUntil: round.view_until, viewEnded: viewEnded(round), notice: round.notice || '',
+        autoDelete: autoDeleteOn(round), autoDeleteDays: deleteDays,
         groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
       },
       // 겹치지 않게 걸어 둔 모집과, 그 때문에 지금 빠지는 조합(학생×프로그램) 수
@@ -788,6 +790,16 @@ function createApp(opts = {}) {
       paused: round.status === 'PREP' && !!round.lottery_seed, // 접수를 시작했다가 준비로 돌아온 상태
       run: run ? { id: run.id, algorithm: run.algorithm, createdAt: run.created_at, publishedAt: run.published_at, verification: JSON.parse(run.verification) } : null,
     };
+  });
+
+  // 결과 발표 뒤 자동 삭제를 모집마다 켜고 끈다(어느 단계에서나). 누가 바꿨는지 기록한다
+  route('PUT', '/api/teacher/rounds/:id/auto-delete', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    if (typeof ctx.body.on !== 'boolean') throw bad('켜기 또는 끄기를 골라 주세요.');
+    db.run('UPDATE rounds SET auto_delete = ? WHERE id = ?', ctx.body.on ? 1 : 0, round.id);
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_AUTO_DELETE_SET', ctx.body.on ? `켬(결과 발표 후 ${deleteDays}일)` : '끔');
+    return { ok: true, autoDelete: ctx.body.on, autoDeleteDays: deleteDays };
   });
 
   route('PUT', '/api/teacher/rounds/:id/settings', (ctx) => {

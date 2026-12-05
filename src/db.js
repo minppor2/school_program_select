@@ -206,6 +206,7 @@ function openDb(path) {
   addColumn('inquiries', 'teacher_id', 'INTEGER'); // 미리보기에서 보낸 시험 문의의 주인
   addColumn('schools', 'invite_hash', 'TEXT'); // 학교 초대 코드(원문은 저장하지 않는다)
   addColumn('schools', 'invite_at', 'TEXT');
+  addColumn('rounds', 'auto_delete', 'INTEGER'); // 결과 발표 뒤 자동 삭제: 1 켬 · 0 끔 · 비어 있으면 서버 기본값(AUTO_DELETE_DAYS 가 있으면 켬)
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS schools_invite ON schools(invite_hash) WHERE invite_hash IS NOT NULL');
   // 주인이 없는 예전 모집·묶음은 그 학교를 처음 만든 선생님 것으로 둔다
   db.exec('UPDATE rounds SET owner_id = (SELECT MIN(id) FROM teachers WHERE teachers.school_id = rounds.school_id) WHERE owner_id IS NULL');

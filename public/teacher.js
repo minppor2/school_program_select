@@ -903,6 +903,14 @@
       await ask('접수 중인 시간대를 모두 마감할까요?\n미제출 학생이 있어도 마감됩니다. 마감 뒤에도 다시 열 수 있습니다.', '모두 마감');
       await each(only('OPEN'), (r) => api('POST', url(r, 'close'), {}));
     }) }, '모두 마감'));
+    if (has('OPEN') && !has('PREP', 'REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
+      await ask(`모든 시간대를 마감하고 바로 배정할까요?\n${fcfs ? '학생이 잡은 자리는 그대로 확정하고, 자리를 못 잡은 시간대는 남은 자리에 무작위로 채웁니다.' : '신청한 학생은 지망 순서대로 먼저 배정하고, 고르지 않은 학생은 남은 자리에 무작위로 배정합니다.'}\n‘공개’ 전에는 학생에게 보이지 않고, ‘배정 취소’로 되돌릴 수 있습니다.`, '마감하고 배정');
+      await each(only('OPEN'), (r) => api('POST', url(r, 'close'), {}));
+      if (fcfs) {
+        const res = await api('POST', `/api/teacher/groups/${key}/allocate`, {});
+        if (res.forced) await tell(`조건을 풀어 배정한 학생이 ${res.forced}명 있습니다\n겹치지 않는 자리가 없어 그렇게 되었습니다. 각 시간대의 검토 화면에서 확인해 주세요.`);
+      } else await each(list.filter((r) => r.status === 'OPEN' || r.status === 'CLOSED'), (r) => api('POST', url(r, 'allocate'), { includeUnsubmitted: true }));
+    }) }, '미선택 학생 무작위 배정'));
     if (fcfs && !has('PREP', 'OPEN') && has('CLOSED')) buttons.push(el('button', { class: 'primary', onclick: run(async () => {
       await ask('배정할까요?\n학생이 잡은 자리는 그대로 확정합니다.\n자리를 못 잡은 시간대는 남은 자리에 무작위로 채웁니다(같은 영역에서 같은 프로그램은 겹치지 않게).\n‘공개’ 전에는 학생에게 보이지 않습니다.', '배정하기');
       const res = await api('POST', `/api/teacher/groups/${key}/allocate`, {});
@@ -1042,13 +1050,30 @@
     ]));
     if (st === 'OPEN') parts.push(openNext(), statsCard(), pendingCard(), qrCard(), noticeCard(), preassignCard());
     if (st === 'CLOSED') parts.push(closedNext(), statsCard(), pendingCard());
-    if (st === 'PUBLISHED' && teacher.autoDeleteDays && d.run && d.run.publishedAt) {
-      const gone = new Date(new Date(d.run.publishedAt).getTime() + teacher.autoDeleteDays * 86400000);
-      parts.push(el('div', { class: 'banner warn' }, `이 모집은 ${gone.getMonth() + 1}월 ${gone.getDate()}일쯤 서버에서 자동으로 지워집니다(결과 발표 후 ${teacher.autoDeleteDays}일). 그 전에 명단을 내려받아 두세요.`));
-    }
     if (st === 'REVIEW' || st === 'PUBLISHED') parts.push(reviewNext(), resultCards(), attendanceCard());
-    parts.push(deleteLink());
+    parts.push(autoDeleteCard(), deleteLink());
     mount(root, parts);
+  }
+
+  /** 자동 삭제: 결과를 발표하고 정한 날수가 지나면 이 모집을 서버에서 지운다. 모집마다 켜고 끈다. */
+  function autoDeleteCard() {
+    const box = msgBox();
+    const r = d.round, days = r.autoDeleteDays;
+    const cb = el('input', { type: 'checkbox', checked: r.autoDelete });
+    cb.onchange = action(box, async () => {
+      const on = cb.checked;
+      try { await api('PUT', `${base()}/auto-delete`, { on }); } catch (e) { cb.checked = !on; throw e; }
+      await refresh();
+    });
+    const published = r.status === 'PUBLISHED' && d.run && d.run.publishedAt;
+    let note;
+    if (!r.autoDelete) note = el('p', { class: 'muted' }, '꺼져 있습니다. 이 모집은 직접 지울 때까지 서버에 남습니다.');
+    else if (published) {
+      const gone = new Date(new Date(d.run.publishedAt).getTime() + days * 86400000);
+      note = el('div', { class: 'banner warn' }, `${gone.getMonth() + 1}월 ${gone.getDate()}일쯤 명부·신청·배정 결과가 서버에서 지워집니다. 그 전에 명단을 내려받아 두세요.`);
+    } else note = el('p', { class: 'muted' }, `켜져 있습니다. 결과를 발표하고 ${days}일이 지나면 명부·신청·배정 결과가 서버에서 지워집니다.`);
+    return el('section', { class: 'card no-print' },
+      el('label', { class: 'inline' }, cb, `결과 발표 ${days}일 뒤 자동 삭제`), note, box);
   }
 
   /** 모집 삭제: 맨 아래에 작게 둔다. 지우면 명부·신청·배정 결과가 모두 없어진다. */
@@ -1553,6 +1578,16 @@
         await ask(miss ? `미제출 ${miss}명이 있습니다.\n마감 후에도 선생님이 대신 입력할 수 있습니다. 마감할까요?` : '접수를 마감할까요?');
         await api('POST', `${base()}/close`, {}); await refresh();
       }) }, '접수 마감'),
+      // 한 번에: 접수를 마감하고 곧바로 배정한다. 고르지 않은 학생은 남은 자리에 무작위로 들어간다(공개 전에는 학생에게 보이지 않는다)
+      d.round.fcfs && !d.round.solo ? null : el('button', { class: 'big', onclick: action(box, async () => {
+        await ask(`접수를 마감하고 바로 배정할까요?\n${miss ? `아직 고르지 않은 ${miss}명은 남은 자리에 무작위로 배정합니다.` : '모든 학생이 신청했습니다.'}\n${d.round.fcfs ? '학생이 잡은 자리는 그대로 확정합니다.' : '신청한 학생은 지망 순서대로 먼저 배정합니다.'}\n‘공개’ 전에는 학생에게 보이지 않고, ‘배정 취소’로 되돌릴 수 있습니다.`, '마감하고 배정');
+        await api('POST', `${base()}/close`, {});
+        try {
+          if (d.round.fcfs) await api('POST', `/api/teacher/groups/${d.round.groupKey}/allocate`, {});
+          else await api('POST', `${base()}/allocate`, { includeUnsubmitted: true });
+        } catch (e) { await refresh(); throw e; }
+        await refresh();
+      }) }, miss ? `미선택 ${miss}명 무작위 배정 (마감하고 바로 배정)` : '마감하고 바로 배정'),
       // 접수를 멈추지 않고 마감 시각만 바꾼다(연장·당기기). 비우면 직접 마감할 때까지 받는다.
       el('label', { for: 'openDeadline' }, '마감 시각 바꾸기 · 선택'),
       el('div', { class: 'row' }, el('div', { class: 'grow' }, deadline),
@@ -1879,7 +1914,7 @@
       }, { raw: true, allowEmpty: true, title: '종이 동의서 받은 학생', okLabel: '저장', help: '보호자가 서명한 동의서를 받은 학생을 체크합니다. 체크를 풀면 종이 동의 기록이 지워집니다.',
         preselected: consent.records.filter((r) => r.kind === 'PAPER' && r.agreed).map(kOf), note: (x) => statusOf(x) }).catch((e) => box.replaceChildren(fail(e))) }, '종이 동의서 받은 학생 체크')) : null);
     const staff = teacher.admin ? await teachersCard(box) : el('div', { class: 'banner info' }, '학교 명단·동의·처리방침 같은 학교 전체 설정은 관리자 선생님만 바꿀 수 있습니다. 내 모집은 내가(같은 부서 선생님과 함께) 관리합니다.');
-    const locked = teacher.codeOnly ? el('div', { class: 'banner info' }, `이 서버는 학생 이름을 저장하지 않도록 잠겨 있습니다. 모집마다 번호와 코드만 만들고, 이름은 선생님 컴퓨터에서만 맞춥니다.${teacher.autoDeleteDays ? ` 결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다.` : ''}`) : null;
+    const locked = teacher.codeOnly ? el('div', { class: 'banner info' }, `이 서버는 학생 이름을 저장하지 않도록 잠겨 있습니다. 모집마다 번호와 코드만 만들고, 이름은 선생님 컴퓨터에서만 맞춥니다.${teacher.autoDeleteDays ? ` 결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다(모집 화면 아래에서 모집마다 끌 수 있습니다).` : ''}`) : null;
     mount(root, topBar(true), el('div', { class: 'title-row' }, el('h1', {}, '학교 설정')), box, locked, staff, teacher.codeOnly ? null : rosterBox, teacher.codeOnly ? null : consentCard, notice, record, account);
   }
 

@@ -99,3 +99,57 @@ test('자동 삭제: 결과 발표 후 정한 날수가 지난 모집만 지워�
     assert.equal(app.db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ROUND_AUTO_DELETED'").n, 1);
   } finally { close(); }
 });
+
+test('자동 삭제를 모집마다 켜고 끈다: 끈 모집은 남고, 서버에 날수를 정하지 않아도 켠 모집은 30일 뒤 지워진다', async () => {
+  let clock = new Date('2026-03-02T00:00:00Z');
+  const { app, t, session, close } = await setup({ now: () => clock });
+  try {
+    const make = async (title) => {
+      const { data: { id } } = await t('POST', '/api/teacher/rounds', { title, year: 2026 });
+      const R = `/api/teacher/rounds/${id}`;
+      await t('PUT', `${R}/auth`, { authMode: 'ANON', count: 2 });
+      await t('PUT', `${R}/programs`, { programs: [{ name: '축구', target: 1 }, { name: '탁구', target: 1 }] });
+      const { data: { codes } } = await t('POST', `${R}/codes`, { mode: 'missing' });
+      await t('POST', `${R}/open`, {});
+      const d = (await t('GET', R)).data, slug = d.joinUrl.split('/r/')[1];
+      for (let i = 0; i < 2; i++) { const s = session(); await s('POST', '/api/student/login', { slug, code: codes[i].code }); await s('POST', '/api/student/application', { prefs: [d.programs[i].id, null, null], requestId: `each-del-${id}-${i}-aaaa`, baseVersion: 0 }); }
+      await t('POST', `${R}/close`, {});
+      await t('POST', `${R}/allocate`, {});
+      assert.equal((await t('POST', `${R}/publish`, { runId: (await t('GET', R)).data.run.id })).status, 200);
+      return { id, R };
+    };
+    const on = await make('켠 모집'), off = await make('끈 모집'), dflt = await make('그대로 둔 모집');
+    // 서버에 날수를 정하지 않았으면 기본은 꺼짐, 날수는 30일
+    const before = (await t('GET', on.R)).data.round;
+    assert.equal(before.autoDelete, false);
+    assert.equal(before.autoDeleteDays, 30);
+    assert.equal((await t('PUT', `${on.R}/auto-delete`, { on: 'yes' })).status, 400);
+    assert.equal((await t('PUT', `${on.R}/auto-delete`, { on: true })).status, 200);
+    assert.equal((await t('PUT', `${off.R}/auto-delete`, { on: true })).status, 200);
+    assert.equal((await t('PUT', `${off.R}/auto-delete`, { on: false })).status, 200);
+    assert.equal((await t('GET', on.R)).data.round.autoDelete, true);
+    // 다른 학교 선생님은 바꿀 수 없다
+    const other = session();
+    await other('POST', '/api/teacher/signup', { schoolName: '다른가상중', name: '남', loginId: 'otherteacher', password: 'virtual-pass-2026' });
+    assert.equal((await other('PUT', `${on.R}/auto-delete`, { on: false })).status, 404);
+    assert.equal((await session()('PUT', `${on.R}/auto-delete`, { on: false })).status, 401);
+
+    clock = new Date('2026-04-02T00:00:00Z'); // 31일 뒤
+    assert.equal(app.purgeOld(true), 1);
+    const ids = app.db.all('SELECT id FROM rounds').map((r) => r.id);
+    assert.deepEqual(ids.sort(), [off.id, dflt.id].sort());
+    assert.equal(app.db.get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'ROUND_AUTO_DELETE_SET'").n, 3);
+  } finally { close(); }
+});
+
+test('서버에 자동 삭제 날수를 정해 두면 기본은 켜짐이고, 끈 모집만 남는다', async () => {
+  const { app, t, close } = await setup({ codeOnly: true, autoDeleteDays: 30 });
+  try {
+    const { data: { id } } = await t('POST', '/api/teacher/rounds', { title: '동아리', year: 2026 });
+    const R = `/api/teacher/rounds/${id}`;
+    assert.equal((await t('GET', R)).data.round.autoDelete, true);
+    assert.equal((await t('PUT', `${R}/auto-delete`, { on: false })).status, 200);
+    assert.equal((await t('GET', R)).data.round.autoDelete, false);
+    assert.equal(app.db.get('SELECT auto_delete FROM rounds WHERE id = ?', id).auto_delete, 0);
+  } finally { close(); }
+});
