@@ -141,7 +141,8 @@
     const again = (m) => () => renderAuth(codeRequired, m);
     const form = el('form', { onsubmit: (ev) => { ev.preventDefault(); } },
       isJoin ? [field('inviteCode', '학교 초대 코드', 'text', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX', class: 'recovery-input' }), field('name', '이름')]
-        : isSignup ? [field('schoolName', '학교'), field('name', '이름'), codeRequired ? field('signupCode', '개설 코드') : null] : null,
+        : isSignup ? [field('schoolName', '학교'), field('name', '이름'), codeRequired ? [field('signupCode', '개설 코드', 'text', { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: '찜콩을 올린 분이 정한 코드 그대로' }),
+          el('p', { class: 'muted small field-hint' }, '글자 수는 정해져 있지 않습니다. 찜콩을 올릴 때 정한 값(SIGNUP_CODE)을 띄어쓰기·대소문자까지 똑같이 넣으세요.')] : null] : null,
       field('loginId', '아이디', 'text', { autocomplete: 'username', autocapitalize: 'off', spellcheck: 'false' }),
       isRecover ? field('recoveryCode', '복구 코드', 'text', { autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false', placeholder: 'XXXX-XXXX-XXXX-XXXX', class: 'recovery-input' }) : null,
       isSignup || isRecover

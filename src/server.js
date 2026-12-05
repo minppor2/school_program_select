@@ -651,6 +651,9 @@ function createApp(opts = {}) {
       throw new HttpError(401, 'BAD_RECOVERY', '아이디 또는 복구 코드가 맞지 않습니다.');
     }
     fails.delete(key);
+    // 복구 코드로 본인임을 확인했으니, 그 전에 비밀번호를 틀려 걸린 로그인 잠금도 푼다(안 풀면 새 비밀번호로도 5분간 못 들어간다)
+    fails.delete('tlogin:' + loginId.toLowerCase());
+    fails.delete('tlogin:' + loginId.toLowerCase() + ':' + ip);
     const recoveryCode = db.tx(() => {
       setPassword(t.id, password);
       audit(t.school_id, null, `teacher:${t.id}`, 'PASSWORD_RECOVERED');

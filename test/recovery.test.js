@@ -109,3 +109,24 @@ test('서버 PC 초기화 명령: 임시 비밀번호로 바꾸고 열린 화면
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('비밀번호를 여러 번 틀려 잠긴 뒤 복구하면, 새 비밀번호로 바로 로그인된다(남의 잠금은 그대로)', async () => {
+  const { client, stop } = await setup();
+  try {
+    const code = (await client()('POST', '/api/teacher/signup', { schoolName: '가상중', name: '김교사', loginId: 'locked1', password: 'password-1234' })).data.recoveryCode;
+    await client()('POST', '/api/teacher/signup', { schoolName: '가상중2', name: '이교사', loginId: 'locked2', password: 'password-5678' });
+    const anon = client();
+    for (let i = 0; i < 10; i++) {
+      await anon('POST', '/api/teacher/login', { loginId: 'locked1', password: 'wrong-pass-' + i });
+      await anon('POST', '/api/teacher/login', { loginId: 'locked2', password: 'wrong-pass-' + i });
+    }
+    assert.equal((await anon('POST', '/api/teacher/login', { loginId: 'locked1', password: 'password-1234' })).status, 429);
+    assert.equal((await anon('POST', '/api/teacher/recover', { loginId: 'locked1', recoveryCode: code, newPassword: 'new-pass-9876' })).status, 200);
+    assert.equal((await client()('POST', '/api/teacher/login', { loginId: 'locked1', password: 'new-pass-9876' })).status, 200);
+    // 복구하지 않은 다른 아이디의 잠금은 풀리지 않는다
+    assert.equal((await client()('POST', '/api/teacher/login', { loginId: 'locked2', password: 'password-5678' })).status, 429);
+    // 틀린 복구 코드로는 잠금이 풀리지 않는다
+    assert.equal((await anon('POST', '/api/teacher/recover', { loginId: 'locked2', recoveryCode: 'AAAA-AAAA-AAAA-AAAA', newPassword: 'new-pass-9876' })).status, 401);
+    assert.equal((await client()('POST', '/api/teacher/login', { loginId: 'locked2', password: 'password-5678' })).status, 429);
+  } finally { await stop(); }
+});

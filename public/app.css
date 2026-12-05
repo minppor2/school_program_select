@@ -629,3 +629,6 @@ body.stage-on .card { border: 0; }
 
 /* 접수 중: 「접수 마감」 아래 「마감하고 바로 배정」 */
 .card.next button.big + button.big { margin-top: 10px; }
+
+/* 입력 칸 바로 아래 짧은 안내 */
+.field-hint { margin: 6px 0 0; }
