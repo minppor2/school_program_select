@@ -28,6 +28,8 @@ const app = createApp({
   signupCode: process.env.SIGNUP_CODE || '',
   secureCookie: process.env.SECURE_COOKIE === '1',
   trustProxy: process.env.TRUST_PROXY === '1', // 터널·프록시 뒤에서만 켠다(실제 접속자 주소로 잠금·상한을 센다)
+  codeOnly: process.env.CODE_ONLY === '1', // 이름 저장 잠금: 코드만 쓰는 모집만 허용(학교 밖 서버에 올릴 때)
+  autoDeleteDays: process.env.AUTO_DELETE_DAYS || 0, // 결과 발표 후 이 날수가 지난 모집은 자동으로 지운다
   clientIpHeader: process.env.CLIENT_IP_HEADER || '', // 프록시가 실제 주소를 넣어 주는 머리말 이름(예: Fly-Client-IP). 정하면 그 머리말만 믿는다
   tls,
 });
@@ -43,6 +45,10 @@ app.server.listen({ port, host: process.env.HOST || '0.0.0.0', backlog: 4096 }, 
   }
   console.log(`데이터 위치: ${dataDir}`);
   if (baseUrl) console.log(`QR에 넣는 주소: ${baseUrl}`);
+  if (process.env.CODE_ONLY === '1') console.log('이름 저장 잠금: 켜짐(코드만 쓰는 모집만 만들 수 있습니다)');
+  if (Number(process.env.AUTO_DELETE_DAYS) > 0) console.log(`자동 삭제: 결과 발표 후 ${Math.floor(Number(process.env.AUTO_DELETE_DAYS))}일`);
+  // 들어오는 사람이 없어도 한 시간마다 지울 것을 살핀다
+  setInterval(() => { try { app.purgeOld(); } catch (e) { console.error('[자동 삭제 실패]', e.message); } }, 3600000).unref();
   // 실제 학생 정보로 쓰기 전에 볼 것
   if (!tls && process.env.SECURE_COOKIE !== '1') console.log('[주의] 암호화되지 않은 연결(http)입니다. 실제 학생 정보로 쓸 때는 HTTPS 로 여세요(TLS_CERT·TLS_KEY).');
   if (!process.env.SIGNUP_CODE) console.log('[주의] 누구나 학교 공간을 만들 수 있습니다. SIGNUP_CODE 로 개설 확인 코드를 정하세요.');

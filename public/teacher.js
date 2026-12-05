@@ -629,7 +629,7 @@
             el('button', { class: 'gray', onclick: () => window.open('/api/teacher/school/qr.svg', '_blank', 'noopener') }, '크게 보기')))) : null,
       el('section', { class: 'card' }, el('h2', {}, '새 모집'),
         el('div', { class: 'row' }, el('div', { class: 'grow' }, title), el('div', {}, target), el('div', {}, year)),
-        el('label', { class: 'inline' }, free, '자유학기'),
+        teacher.codeOnly ? null : el('label', { class: 'inline' }, free, '자유학기'),
         freeBox,
         el('p', {}, el('button', { class: 'primary', onclick: action(box, async () => {
           if (free.checked) {
@@ -1033,7 +1033,7 @@
     if (issued) parts.push(codesCard());
     if (st === 'PREP' && d.round.configured) parts.push(el('div', { class: 'banner info' }, '명부·프로그램·설정은 묶음 화면에서 고칩니다'), rosterViewCard(), restrictionsCard());
     else if (st === 'PREP') parts.push(prepNext(), modeCard(), bundleCard(), ...tabs([
-      { id: 'roster', label: '명부', done: d.students.length > 0, node: plain(d.round.authMode === 'ANON' ? anonRosterCard() : rosterCard()) },
+      { id: 'roster', label: '명부', done: d.students.length > 0, node: plain(d.round.authMode === 'ANON' || teacher.codeOnly ? anonRosterCard() : rosterCard()) },
       { id: 'programs', label: '프로그램', done: d.programs.length > 0, node: plain(programsCard()) },
       { id: 'auth', label: '입장', done: true, node: el('div', {}, plain(authCard()), ['CODE', 'ANON'].includes(d.round.authMode) ? plain(codesIssueCard()) : null) },
       { id: 'time', label: '시각', done: true, node: plain(settingsCard()) },
@@ -1042,6 +1042,10 @@
     ]));
     if (st === 'OPEN') parts.push(openNext(), statsCard(), pendingCard(), qrCard(), noticeCard(), preassignCard());
     if (st === 'CLOSED') parts.push(closedNext(), statsCard(), pendingCard());
+    if (st === 'PUBLISHED' && teacher.autoDeleteDays && d.run && d.run.publishedAt) {
+      const gone = new Date(new Date(d.run.publishedAt).getTime() + teacher.autoDeleteDays * 86400000);
+      parts.push(el('div', { class: 'banner warn' }, `이 모집은 ${gone.getMonth() + 1}월 ${gone.getDate()}일쯤 서버에서 자동으로 지워집니다(결과 발표 후 ${teacher.autoDeleteDays}일). 그 전에 명단을 내려받아 두세요.`));
+    }
     if (st === 'REVIEW' || st === 'PUBLISHED') parts.push(reviewNext(), resultCards(), attendanceCard());
     parts.push(deleteLink());
     mount(root, parts);
@@ -1391,6 +1395,7 @@
       ...(d.round.groupKey ? [] : [['ANON', '코드만 · 이름 없는 명단', '서버에 이름·학번을 두지 않습니다. 번호와 코드만 만들고, 누구의 번호인지는 선생님만 따로 적어 둡니다']]),
       ...(r.solo ? [['OPEN', '누구나 체험', '명단 없이, 들어오는 사람이 학번·이름을 정해 들어옵니다. 자리 수만큼 차면 마감. 연수·시연용']] : []),
     ];
+    if (teacher.codeOnly) MODES.splice(0, MODES.length, ...MODES.filter((m) => m[0] === 'ANON')); // 이름 저장 잠금: 코드만
     const save = (extra) => action(box, async () => {
       const mode = (card.querySelector('input[name=authMode]:checked') || {}).value;
       if (mode === 'ANON') {
@@ -1874,7 +1879,8 @@
       }, { raw: true, allowEmpty: true, title: '종이 동의서 받은 학생', okLabel: '저장', help: '보호자가 서명한 동의서를 받은 학생을 체크합니다. 체크를 풀면 종이 동의 기록이 지워집니다.',
         preselected: consent.records.filter((r) => r.kind === 'PAPER' && r.agreed).map(kOf), note: (x) => statusOf(x) }).catch((e) => box.replaceChildren(fail(e))) }, '종이 동의서 받은 학생 체크')) : null);
     const staff = teacher.admin ? await teachersCard(box) : el('div', { class: 'banner info' }, '학교 명단·동의·처리방침 같은 학교 전체 설정은 관리자 선생님만 바꿀 수 있습니다. 내 모집은 내가(같은 부서 선생님과 함께) 관리합니다.');
-    mount(root, topBar(true), el('div', { class: 'title-row' }, el('h1', {}, '학교 설정')), box, staff, rosterBox, consentCard, notice, record, account);
+    const locked = teacher.codeOnly ? el('div', { class: 'banner info' }, `이 서버는 학생 이름을 저장하지 않도록 잠겨 있습니다. 모집마다 번호와 코드만 만들고, 이름은 선생님 컴퓨터에서만 맞춥니다.${teacher.autoDeleteDays ? ` 결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다.` : ''}`) : null;
+    mount(root, topBar(true), el('div', { class: 'title-row' }, el('h1', {}, '학교 설정')), box, locked, staff, teacher.codeOnly ? null : rosterBox, teacher.codeOnly ? null : consentCard, notice, record, account);
   }
 
   /** 관리자: 초대 코드 만들기, 선생님 목록, 부서 정하기(같은 부서끼리 모집을 함께 본다), 내보내기 */

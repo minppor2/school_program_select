@@ -25,3 +25,9 @@ services:
         value: "1"
       - key: TRUST_PROXY
         value: "1"
+      # 이름 저장 잠금: 학교 밖 서버이므로 학생 이름·학년·반을 저장하지 않는다(코드만 쓰는 모집만)
+      - key: CODE_ONLY
+        value: "1"
+      # 결과를 발표하고 30일이 지난 모집은 서버에서 자동으로 지운다
+      - key: AUTO_DELETE_DAYS
+        value: "30"

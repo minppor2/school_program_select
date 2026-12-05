@@ -11,6 +11,10 @@ primary_region = "nrt"
   DATA_DIR = "/data"
   SECURE_COOKIE = "1"
   TRUST_PROXY = "1"
+  # 이름 저장 잠금: 학교 밖 서버이므로 학생 이름을 저장하지 않는다(코드만 쓰는 모집만)
+  CODE_ONLY = "1"
+  # 결과를 발표하고 30일이 지난 모집은 자동으로 지운다
+  AUTO_DELETE_DAYS = "30"
   # Fly.io 는 실제 접속자 주소를 이 머리말에 넣어 준다. 이것만 믿어 주소를 속일 수 없게 한다
   CLIENT_IP_HEADER = "Fly-Client-IP"
 
