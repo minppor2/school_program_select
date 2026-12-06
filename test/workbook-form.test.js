@@ -167,7 +167,20 @@ test('학생 대조표: 한 파일로 명단 올리기·코드·결과를 잇고
     results: [{ grade: 1, class: 1, number: 1, program: '축구부' }, { grade: 1, class: 2, number: 3, program: '' }] });
   const rows = await R.bufferToRows(toBuffer(book));
   const names = rows.filter((r) => r[0] === R.SHEET_MARK).map((r) => r[1]);
-  assert.deepEqual(names, ['쓰는 방법', '코드 대조표', '코드 붙여넣기', '결과 붙여넣기']);
+  assert.deepEqual(names, ['쓰는 방법', '코드 대조표', '코드 붙여넣기', '결과 붙여넣기', '출석부']);
+  // 출석부: 프로그램마다 제목 → 줄머리 → 학생(연번·학번·이름) → 손으로 적을 빈 줄 3개, 프로그램 사이에서 쪽을 나눈다
+  const att = rows.slice(rows.findIndex((r) => r[1] === '출석부') + 1);
+  assert.equal(att[0][0], '축구부 출석부');
+  assert.equal(att[1][0], '동아리 · 1명 · 지도교사:');
+  assert.deepEqual(att[2].slice(0, 4).concat(att[2].slice(-1)), ['연번', '학번', '이름', '/', '비고']);
+  assert.deepEqual(att[3].slice(0, 3).map(String), ['1', '10101', '김하늘']);
+  assert.equal(att[7][0], '미배정 출석부');
+  assert.deepEqual(att[10].slice(0, 3).map(String), ['1', '10203', '이 <바다>']);
+  const raw = Buffer.from(book).toString('utf8');
+  assert.match(raw, /<rowBreaks count="1" manualBreakCount="1"><brk id="7" max="16383" man="1"\/><\/rowBreaks>/);
+  assert.match(raw, /<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"\/>/);
+  // 결과가 없으면 출석부 시트도 없다
+  assert.ok(!(await R.bufferToRows(toBuffer(W.buildSchoolCodeSheet({ codes: [{ grade: 1, class: 1, number: 1, name: '김하늘', code: '' }] })))).some((r) => r[1] === '출석부'));
   const at = rows.findIndex((r) => r[1] === '코드 대조표');
   assert.deepEqual(rows[at + 1], ['학년', '반', '번호', '이름', '학번', '신청코드', '배정 프로그램 (동아리)']);
   // 학번 순서, 수식 칸에는 미리 계산한 값이 들어 있다(엑셀을 거치지 않고 바로 읽어도 보인다)

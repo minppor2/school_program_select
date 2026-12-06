@@ -443,7 +443,7 @@
         el('button', { type: 'button', 'data-tab': value, onclick: () => { preview.tab = value; if (preview.rebuild) preview.rebuild(); } }, label)));
       preview.dock = el('aside', { class: 'preview-dock no-print', 'aria-label': '학생 화면 미리보기' },
         // 접었다 펼 수 있다. 접어 둔 상태는 이 브라우저에 기억해 다음에도 그대로 둔다
-        el('div', { class: 'preview-head' }, el('b', { class: 'grow' }, '학생 화면 미리보기'),
+        el('div', { class: 'preview-head' }, el('b', { class: 'grow' }, '학생 화면 미리보기', el('span', { class: 'muted small' }, ' · 연습용')),
           (preview.toggle = el('button', { class: 'mini gray', onclick: () => {
             preview.collapsed = !preview.collapsed;
             try { localStorage.setItem('previewCollapsed', preview.collapsed ? '1' : ''); } catch (e) { /* 기억하지 못해도 동작은 한다 */ }
@@ -1178,6 +1178,10 @@
       el('button', { class: 'primary big', disabled: !ready, onclick: action(box, async () => {
         // 누를 때 한 번 더 확인: 명부·프로그램·시각
         const r = d.round, now = new Date();
+        const booked = !!r.openAt && new Date(r.openAt) > now;
+        // 시작을 막는 것(자리 부족 등)은 창을 띄우기 전에 바로 알려 준다. 시각은 아래 창에서 다룬다
+        const stop = d.openChecks.slice(2).filter((c) => !c.ok && !/마감 시각|시작 시각/.test(c.text));
+        if (stop.length) throw new Error(stop.map((c) => c.text).join('\n'));
         const pastDeadline = !!r.deadlineAt && new Date(r.deadlineAt) <= now;
         const wrongOrder = !!r.openAt && !!r.deadlineAt && new Date(r.openAt) >= new Date(r.deadlineAt);
         const lines = [
@@ -1271,6 +1275,15 @@
     const deadline = el('input', { type: 'datetime-local', value: toLocalInput(r.deadlineAt), id: 'sDeadline' });
     const openAt = el('input', { type: 'datetime-local', value: toLocalInput(r.openAt), id: 'sOpen' });
     const noPref = el('input', { type: 'checkbox', checked: r.allowNoPref });
+    const put = async () => {
+      const next = { contact: contact.value, deadlineAt: fromLocalInput(deadline.value), openAt: fromLocalInput(openAt.value), allowNoPref: noPref.checked };
+      await api('PUT', `${base()}/settings`, { title: r.title, year: r.year, ...next });
+      Object.assign(d.round, next); // 「접수 시작」 창이 방금 정한 시각을 보게 한다
+    };
+    // 칸을 고치면 바로 저장하고, 칸에서 나오면 화면을 다시 그린다(예약 단추·머리글)
+    let dirty = false;
+    const auto = async () => { try { await put(); dirty = true; box.replaceChildren(el('p', { class: 'muted small' }, '저장했습니다')); } catch (e) { box.replaceChildren(fail(e)); } }; // 칸을 잠그지 않는다(고치는 중에 초점을 잃지 않게)
+    for (const i of [deadline, openAt, noPref, contact]) { i.addEventListener('change', auto); i.addEventListener('blur', () => { if (dirty) { dirty = false; setTimeout(() => { if (!document.activeElement || !['sDeadline', 'sOpen', 'sContact'].includes(document.activeElement.id)) refresh(); }, 150); } }); }
     return el('details', { class: 'card' }, el('summary', {}, `시작·마감 시각 · 문의처${r.deadlineAt ? ` · 마감 ${fmtShort(r.deadlineAt)}` : ''}`),
       el('label', { for: 'sContact' }, '문의처'), contact,
       // 시작을 예약해 두면 퇴근 뒤에도 그 시각에 자동으로 열리고, 마감 시각에 자동으로 닫힌다
@@ -1279,10 +1292,7 @@
         el('div', { class: 'grow' }, el('label', { for: 'sDeadline' }, '마감 시각 · 선택'), deadline)),
       el('label', { class: 'inline' }, noPref, '미제출자 ‘희망 없음’ 처리 허용'),
       box,
-      el('p', {}, el('button', { onclick: action(box, async () => {
-        await api('PUT', `${base()}/settings`, { title: r.title, year: r.year, contact: contact.value, deadlineAt: fromLocalInput(deadline.value), openAt: fromLocalInput(openAt.value), allowNoPref: noPref.checked });
-        await refresh();
-      }) }, '저장')));
+      el('p', {}, el('button', { onclick: action(box, async () => { await put(); await refresh(); }) }, '저장')));
   }
 
   function rosterCard(custom) {
@@ -1477,7 +1487,7 @@
   // ───────── 코드만 쓰는 모집: 이름은 이 컴퓨터 안에서만 ─────────
   let anonNames = null; // { roundId, map: 번호 → 이름 }. 서버로 보내지 않고, 창을 닫으면 사라진다
   function applyAnonNames() {
-    if (d && d.round.authMode === 'SCHOOL' && d.students.every((x) => !x.serverName)) { for (const x of d.students) { if (x.serverName === undefined) x.serverName = x.name; x.name = x.serverName || schoolNames.get(`${x.grade}-${x.class}-${x.number}`) || ''; } return; }
+    if (d && d.round.authMode !== 'ANON' && (teacher.codeOnly || d.round.authMode === 'SCHOOL')) { for (const x of d.students) x.name = ''; return; } // 이름은 화면에 띄우지 않는다(엑셀 대조표에서만 맞춘다)
     if (!d || d.round.authMode !== 'ANON') return;
     const map = anonNames && anonNames.roundId === d.round.id ? anonNames.map : null;
     for (const s of d.students) s.name = (map && map.get(s.number)) || '';
@@ -1555,7 +1565,7 @@
         schoolCodes = new Map(m.codes);
         for (const c of schoolIssued || []) if (c.fresh) schoolCodes.set(sKey(c), c.code); // 방금 새로 발급한 코드는 파일의 옛 코드보다 앞선다
         await after();
-        tell(`이름 ${schoolNames.size}명 · 코드 ${schoolCodes.size}명을 읽었습니다.\n이 창에서만 쓰고 서버로 보내지 않습니다.`);
+        tell(`대조표를 읽었습니다 · 코드 ${schoolCodes.size}명\n이름은 화면에 띄우지 않고 엑셀을 만들 때만 씁니다. 서버로 보내지 않습니다.`);
       } catch (e) { if (e && e.message) tell(e.message); }
     });
     file.addEventListener('cancel', () => file.remove());
@@ -1566,7 +1576,7 @@
     const on = schoolNames.size > 0; // 이름을 알고 있다 = 대조표(명단)를 이 창에서 읽었다
     const only = !on && schoolCodes.size; // 방금 발급한 코드만 아는 상태
     return el('div', { class: 'match-bar no-print' },
-      el('span', { class: on ? 'match-on' : 'muted' }, on ? `내 컴퓨터의 대조표 열림 · 이름 ${schoolNames.size}명 · 코드 ${schoolCodes.size}명` : only ? `방금 발급한 코드 ${schoolCodes.size}명만 알고 있습니다 · 가지고 있는 대조표를 열면 한 파일로 합칩니다` : short ? '대조표를 열면 이름이 보이고, 코드를 새로 만들지 않고 쪽지를 뽑습니다' : '이름은 서버에 없습니다 · 내 컴퓨터의 대조표를 열면 이 창에서만 이름이 보입니다'),
+      el('span', { class: on ? 'match-on' : 'muted' }, on ? `내 컴퓨터의 대조표 열림 · 코드 ${schoolCodes.size}명` : only ? `방금 발급한 코드 ${schoolCodes.size}명만 알고 있습니다 · 가지고 있는 대조표를 열면 한 파일로 합칩니다` : short ? '대조표를 열면 코드를 새로 만들지 않고 쪽지를 뽑습니다' : '이름은 화면에 나오지 않습니다 · 대조표는 쪽지와 결과 엑셀을 만들 때만 엽니다'),
       el('span', { class: 'grow' }),
       el('button', { class: on ? 'gray mini' : 'mini', onclick: () => openMatchFile(after) }, on ? '다른 파일 열기' : '대조표 열기'),
       on || only ? el('button', { class: 'link', onclick: () => { schoolNames = new Map(); schoolCodes = new Map(); after(); } }, '비우기') : null);
@@ -1641,15 +1651,14 @@
     const results = d.students.map((x) => ({ grade: x.grade, class: x.class, number: x.number, program: x.result ? pName(x.result.programId) : '' }));
     const done = d.students.some((x) => x.result);
     const plain = () => downloadBlob(`${d.round.title}_결과(대조표에_붙이기).xlsx`, xlsxBlob(WorkbookForm.buildResultSheet({ keyName: '학번', rows: results.map((x) => ({ number: WorkbookForm.studentNo(x), program: x.program })) })));
-    const merged = () => downloadBlob(`${d.round.title}_이름_넣은_결과(대조표).xlsx`, matchBook(d.students, { results, resultTitle: d.round.title }));
+    const merged = () => downloadBlob(`${d.round.title}_결과_출석부(대조표).xlsx`, matchBook(d.students, { results, resultTitle: d.round.title, programs: d.programs.map((p) => p.name) }));
     const again = () => renderRound();
-    return el('section', { class: 'card no-print' }, el('h2', {}, '이름과 합치기 · 선생님 컴퓨터에서'),
+    return el('section', { class: 'card no-print' }, el('h2', {}, '이름 넣은 결과 · 출석부 (엑셀)'),
       matchBar(again),
       done ? el('div', { class: 'row' },
-        el('button', { class: schoolNames.size ? 'primary' : '', disabled: !schoolNames.size, onclick: merged }, '대조표에 결과 넣어 받기'),
+        el('button', { class: schoolNames.size ? 'primary' : '', disabled: !schoolNames.size, onclick: merged }, '결과·출석부 엑셀 받기'),
         el('button', { class: schoolNames.size ? 'gray' : 'primary', onclick: plain }, '결과 엑셀(학번·프로그램)')) : el('p', { class: 'muted small' }, '배정이 끝나면 여기서 이름을 넣은 결과 파일을 받습니다.'),
-      done ? el('p', { class: 'muted small' }, schoolNames.size ? '대조표의 이름 옆에 이 모집의 배정 프로그램을 넣은 엑셀을 이 컴퓨터에서 만듭니다. 서버로는 아무것도 보내지 않습니다.'
-        : '대조표를 열면 이름을 넣은 결과 파일을 바로 받습니다. 열지 않고 「결과 엑셀」의 표를 복사해 대조표의 [결과 붙여넣기] 시트 A1 칸에 붙여도 이름 옆에 채워집니다.') : null);
+      done ? el('p', { class: 'muted small' }, schoolNames.size ? '이름 옆 배정 프로그램과 프로그램별 출석부가 든 엑셀을 이 컴퓨터에서 만듭니다.' : '대조표를 열면 이름과 출석부가 든 엑셀을 받습니다.') : null);
   }
   /** 학교 설정: 전교생 코드 발급 · 고른 학생만 쪽지 · 전입생 */
   function schoolCodesCard(students) {
@@ -1662,7 +1671,7 @@
       show((await api('POST', '/api/teacher/school/codes', { mode })).codes, true); await renderSchool();
     });
     const some = () => pickFromSchool(async (chosen) => { try { await makeSlips(chosen, 'school'); await renderSchool(); } catch (e) { if (e && e.message) box.replaceChildren(fail(e)); } },
-      { raw: true, title: '쪽지를 뽑을 학생', okLabel: '쪽지 만들기', help: '반을 통째로 체크하거나 학번·이름으로 찾아 고릅니다.',
+      { raw: true, title: '쪽지를 뽑을 학생', okLabel: '쪽지 만들기', help: '반을 통째로 체크하거나 학번으로 찾아 고릅니다.',
         note: (x) => (!x.hasCode ? '미발급 → 새로 발급' : schoolCodes.has(sKey(x)) ? '' : '코드 모름 → 새로 발급') }).catch((e) => box.replaceChildren(fail(e)));
     const one = el('input', { type: 'text', inputmode: 'numeric', placeholder: '학번 (예: 10203 또는 1-2-3)', 'aria-label': '전입생 학번', autocomplete: 'off' });
     const readNo = () => {
@@ -1676,7 +1685,12 @@
       const known = students.find((x) => sKey(x) === sKey(k));
       if (known) { if (known.hasCode) await ask(`${k.grade}학년 ${k.class}반 ${k.number}번의 코드를 새로 만듭니다.\n예전 코드는 쓸 수 없게 됩니다. 계속할까요?`, '다시 발급'); }
       else await ask(`${k.grade}학년 ${k.class}반 ${k.number}번은 등록되지 않은 학번입니다.\n전입생으로 추가하고 코드를 발급할까요?`, '추가하고 발급');
-      show((await api('POST', '/api/teacher/school/codes', { mode: 'one', ...k, create: !known })).codes, true); await renderSchool();
+      show((await api('POST', '/api/teacher/school/codes', { mode: 'one', ...k, create: !known })).codes, true);
+      // 진행 중인 모집의 명부에도 넣을지 묻는다(이미 들어 있는 모집은 빼고)
+      const j = await api('POST', '/api/teacher/school/students/join-rounds', { ...k, dry: true });
+      if (j.rounds.length) { try { await ask(`진행 중인 모집 ${j.rounds.length}개의 명부에도 넣을까요?\n${j.rounds.join(', ')}`, '넣기'); await api('POST', '/api/teacher/school/students/join-rounds', k); } catch (e) { if (!(e instanceof Cancel)) throw e; } }
+      await renderSchool();
+      if (j.later.length) tell(`배정이 끝난 모집에는 그 모집의 명단에서 「전입생 추가」로 넣어 주세요\n${j.later.join(', ')}`);
     });
     return el('section', { class: 'card no-print' }, el('h2', {}, `학생 코드 · ${have}/${students.length}`),
       el('p', { class: 'muted' }, '학생마다 코드를 한 번 발급하면 모집이 달라도 같은 코드로 들어옵니다. 학생은 학번과 코드를 넣습니다. 코드 원문은 서버에 남지 않으니 발급하면 바로 「대조표 저장」을 눌러 두세요.'),
@@ -1690,7 +1704,6 @@
   }
   /** 쪽지(반별, 공통 QR) + 대조표 저장 */
   function schoolSlipsCard(schoolUrl, students, after = () => renderSchool().catch((e) => tell(e.message))) {
-    const nameOf = (c) => schoolNames.get(sKey(c)) || c.name || '';
     const fresh = schoolIssued.filter((c) => c.fresh).length;
     const unknown = students.filter((x) => x.hasCode && !schoolCodes.has(sKey(x))).length; // 코드는 있는데 이 창이 모르는 학생
     const classes = new Map();
@@ -1706,7 +1719,7 @@
         schoolUrl ? el('p', { class: 'muted small slip-url' }, '접속 주소(모든 학생 같음): ', schoolUrl) : null),
       el('div', { class: 'slip-scroll' }, [...classes].map(([k, list]) => el('div', { class: 'slip-class' }, el('h3', {}, `${k} · ${list.length}명`), el('p', { class: 'cut-note' }, '✂ 점선을 따라 잘라 한 명씩 나눠 주세요'),
         el('div', { class: 'slips' }, list.map((c) => el('div', { class: 'slip' },
-          el('div', { class: 'slip-text' }, el('div', { class: 'small' }, teacher.schoolName), el('div', { class: 'slip-who' }, `${c.grade}학년 ${c.class}반 ${c.number}번 ${nameOf(c)}`.trim()), el('div', { class: 'code' }, c.code)),
+          el('div', { class: 'slip-text' }, el('div', { class: 'small' }, teacher.schoolName), el('div', { class: 'slip-who' }, `${c.grade}학년 ${c.class}반 ${c.number}번`), el('div', { class: 'code' }, c.code)),
           el('div', { class: 'slip-qr', 'aria-hidden': 'true' }))))))));
     fetch('/api/teacher/school/qr.svg').then((r) => (r.ok ? r.text() : '')).then((svg) => {
       const pic = svg ? new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement : null;
@@ -1892,7 +1905,7 @@
     const miss = unresolved();
     const done = d.students.filter((s) => s.app);
     const pName = (id) => (d.programs.find((p) => p.id === id) || {}).name || '?';
-    const rowOf = (s) => el('tr', {}, el('td', {}, sNo(s)), el('td', {}, s.name),
+    const rowOf = (s) => el('tr', {}, el('td', {}, sNo(s)), teacher.codeOnly ? null : el('td', {}, s.name),
       el('td', {}, s.app ? (s.app.kind === 'SUBMITTED' ? s.app.prefs.map(pName).join(' → ') : String(s.app.note || '').startsWith('미제출') ? '미제출 → 남은 자리' : '희망 없음') + (s.app.enteredBy ? ` · ${s.app.enteredBy}` : '') : '미제출'),
       el('td', { class: 'no-print' }, el('div', { class: 'row' },
         el('button', { class: 'mini', onclick: () => proxyDialog(s) }, s.app ? '수정' : '대신 입력'),
@@ -1906,7 +1919,7 @@
           await ask(`${sName(s)} 학생의 기기 고정을 풀까요?\n다음에 처음 들어오는 기기가 새로 고정됩니다. 신청 내용은 그대로입니다.`);
           await api('POST', `${base()}/students/${s.id}/device-reset`, {}); await refresh();
         }) }, s.blockedAt ? '다른 기기 시도 · 풀기' : '기기 풀기') : null)));
-    const table = (list) => el('div', { class: 'table-wrap' }, el('table', { class: 'cards' }, el('thead', {}, el('tr', {}, ['학번', '이름', '신청', ''].map((h) => el('th', {}, h)))), el('tbody', {}, list.map(rowOf))));
+    const table = (list) => el('div', { class: 'table-wrap' }, el('table', { class: 'cards' }, el('thead', {}, el('tr', {}, ['학번', '이름', '신청', ''].filter((h) => !teacher.codeOnly || h !== '이름').map((h) => el('th', {}, h)))), el('tbody', {}, list.map(rowOf))));
     return el('section', { class: 'card' }, el('h2', {}, `미제출 ${miss.length}명`), box,
       miss.length ? table(miss) : null,
       el('details', {}, el('summary', {}, `제출 ${done.length}명`), done.length ? table(done) : null));
@@ -2033,13 +2046,14 @@
     const sel = el('select', { 'aria-label': '배정 프로그램' }, d.programs.map((p) => el('option', { value: String(p.id) }, seatLabel(p))));
     const close = () => { dlg.close(); dlg.remove(); };
     const dlg = el('dialog', {}, el('h2', {}, '전입생 추가'),
-      el('div', { class: 'three' }, grade, cls, number), name,
+      el('div', { class: 'three' }, grade, cls, number), teacher.codeOnly ? null : name,
       el('label', {}, '배정 프로그램'), sel, box,
       el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '취소'),
         el('button', { class: 'primary grow', onclick: action(box, async () => {
-          await api('POST', `${base()}/transfer-in`, { grade: Number(grade.value), class: Number(cls.value), number: Number(number.value), name: name.value, programId: Number(sel.value) });
+          const r = await api('POST', `${base()}/transfer-in`, { grade: Number(grade.value), class: Number(cls.value), number: Number(number.value), name: name.value, programId: Number(sel.value) });
           close();
           await refresh();
+          if (r.needCode) tell('명단에 넣었습니다\n이 학생은 아직 코드가 없습니다. 학교 설정의 전입생 칸에 학번을 적어 코드를 발급해 주세요.');
         }) }, '추가')));
     document.body.append(dlg);
     dlg.showModal();
@@ -2064,11 +2078,11 @@
       filter.replaceChildren(el('option', { value: '' }, listBy === 'class' ? '모든 반' : '모든 프로그램'), ...(listBy === 'class'
         ? classes.map((c) => el('option', { value: c.key }, `${c.grade}학년 ${c.class}반`))
         : d.programs.map((p) => el('option', { value: String(p.id) }, `${p.name} · ${counts.get(p.id)}/${p.target}`))));
-      head.replaceChildren(...(listBy === 'class' ? ['번호', '이름', '프로그램', '단계', ''] : ['학번', '이름', '단계', '']).map((h) => el('th', {}, h)));
+      head.replaceChildren(...(listBy === 'class' ? ['번호', '이름', '프로그램', '단계', ''] : ['학번', '이름', '단계', '']).filter((h) => !teacher.codeOnly || h !== '이름').map((h) => el('th', {}, h)));
     };
     const drawRows = () => {
       const f = filter.value;
-      const cols = listBy === 'class' ? 5 : 4;
+      const cols = (listBy === 'class' ? 5 : 4) - (teacher.codeOnly ? 1 : 0);
       // 이름이나 학번(1-2-3 또는 10203)으로 찾는다
       const q = find.value.trim();
       const hit = (s) => !q || s.name.includes(q) || `${s.grade}-${s.class}-${s.number}`.includes(q) || `${s.grade}${String(s.class).padStart(2, '0')}${String(s.number).padStart(2, '0')}`.includes(q);
@@ -2079,10 +2093,10 @@
       body.replaceChildren(...groups.filter((g) => !q || g.list.length).flatMap((g) => [
         el('tr', { class: 'group' }, el('td', { colspan: String(cols) }, el('b', {}, g.name), ` · ${g.list.length}명`)),
         ...g.list.map((s) => listBy === 'class'
-          ? el('tr', {}, el('td', {}, String(s.number)), el('td', {}, s.name), el('td', {}, pName(s.result.programId)), el('td', {}, STAGE[s.result.stage]), change(s))
-          : el('tr', {}, el('td', {}, sNo(s)), el('td', {}, s.name), el('td', {}, STAGE[s.result.stage]), change(s)))]));
+          ? el('tr', {}, el('td', {}, String(s.number)), teacher.codeOnly ? null : el('td', {}, s.name), el('td', {}, pName(s.result.programId)), el('td', {}, STAGE[s.result.stage]), change(s))
+          : el('tr', {}, el('td', {}, sNo(s)), teacher.codeOnly ? null : el('td', {}, s.name), el('td', {}, STAGE[s.result.stage]), change(s)))]));
     };
-    const find = el('input', { type: 'search', placeholder: '이름·학번 찾기', 'aria-label': '학생 찾기', 'data-view': '1', oninput: () => drawRows() });
+    const find = el('input', { type: 'search', placeholder: teacher.codeOnly ? '학번 찾기' : '이름·학번 찾기', 'aria-label': '학생 찾기', 'data-view': '1', oninput: () => drawRows() });
     drawFilter(); drawRows();
     return [
       el('section', { class: 'card plain' }, el('div', { class: 'stats' }, Object.entries(STAGE).map(([k, label]) => el('div', { class: 'stat' }, el('b', { 'data-count': stages[k] }, stages[k]), label)))),
@@ -2110,7 +2124,7 @@
       return api('PUT', '/api/teacher/school/numbers', { students: rows.map((x) => ({ grade: x.grade, class: x.class, number: x.number })) });
     };
     const rosterBox = rosterCard({ school: true, title: `${teacher.codeOnly ? '전교생 학번' : '학교 명단'} · ${students.length}명`, count: students.length, save: teacher.codeOnly ? saveNumbers : (csv) => api('PUT', '/api/teacher/school/roster', { csv }), done: () => renderSchool(), onMatch: (m) => { for (const [k, v] of m.codes) schoolCodes.set(k, v); } });
-    if (teacher.codeOnly) rosterBox.querySelector('h2').after(el('div', { class: 'banner info' }, '「대조표 양식 받기」로 받은 엑셀에 학년·반·번호·이름을 적어 올립니다(가지고 있는 명렬표를 그대로 올려도 됩니다). 이름은 이 컴퓨터에서 떼어 내고 학년·반·번호만 서버로 보냅니다. 떼어 낸 이름은 쪽지와 대조표에만 쓰고, 이 창을 닫으면 사라집니다.'));
+    if (teacher.codeOnly) rosterBox.querySelector('h2').after(el('div', { class: 'banner info' }, '「대조표 양식 받기」로 받은 엑셀에 학년·반·번호·이름을 적어 올립니다(가지고 있는 명렬표를 그대로 올려도 됩니다). 이름은 이 컴퓨터에서 떼어 내고 학년·반·번호만 서버로 보냅니다. 떼어 낸 이름은 대조표(엑셀)를 만들 때만 쓰고, 이 창을 닫으면 사라집니다.'));
     rosterBox.querySelector('h2').after(el('p', { class: 'muted small' }, students.length
       ? [...byGrade].sort((a, b) => a[0] - b[0]).map(([g, n]) => `${g}학년 ${n}명`).join(' · ')
       : teacher.codeOnly ? '학기 초에 전교생 학번을 한 번 등록하고 코드를 발급해 두면, 모집마다 대상 학생만 골라 씁니다.' : '학기 초에 전교생 명단을 한 번 넣어 두면, 모집마다 대상 학생만 골라 씁니다.'));
@@ -2222,7 +2236,7 @@
   async function pickFromSchool(onPick, opts = {}) {
     const { students } = opts.students ? { students: opts.students } : await api('GET', '/api/teacher/school/roster'); // opts.students: 이 모집의 명부처럼 정해 준 목록에서 고른다
     if (!students.length) throw new Error(opts.students ? '명부가 비어 있습니다. 명부에서 학생을 먼저 골라 주세요.' : '학교 명단이 비어 있습니다. 위쪽 "학교 설정"에서 먼저 명단을 넣어 주세요.');
-    for (const x of students) if (!x.name) x.name = schoolNames.get(`${x.grade}-${x.class}-${x.number}`) || '';
+    if (teacher.codeOnly) for (const x of students) x.name = ''; // 이름은 화면에 띄우지 않는다
     const key = (x) => `${x.grade}-${x.class}-${x.number}`;
     const known = new Set(students.map(key));
     const picked = new Set((opts.preselected || []).filter((k) => known.has(k))); // 전에 골라 둔 학생은 체크된 채로 연다
@@ -2237,7 +2251,7 @@
     const grades = [...new Set(students.map((x) => x.grade))].sort((a, b) => a - b);
     const classesOf = (g) => [...new Set(students.filter((x) => x.grade === g).map((x) => x.class))].sort((a, b) => a - b);
     const inClass = (g, c) => students.filter((x) => x.grade === g && x.class === c).sort((a, b) => a.number - b.number);
-    const find = el('input', { type: 'search', placeholder: '이름·학번 찾기', 'aria-label': '학생 찾기' });
+    const find = el('input', { type: 'search', placeholder: teacher.codeOnly ? '학번 찾기' : '이름·학번 찾기', 'aria-label': '학생 찾기' });
     const list = el('div', { class: 'tree' });
     const count = el('b', {}, '0명');
     const hit = (x) => { const v = find.value.trim(); return !v || x.name.includes(v) || key(x).includes(v) || `${x.grade}${String(x.class).padStart(2, '0')}${String(x.number).padStart(2, '0')}`.includes(v); };

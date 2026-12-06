@@ -860,7 +860,10 @@ function createApp(opts = {}) {
     const mode = ctx.body.mode;
     if (!['LOTTERY', 'FCFS', 'RANKED'].includes(mode)) throw bad('신청 방식을 골라 주세요.');
     const ranked = mode === 'RANKED' ? 1 : 0; // 선착순 · 1~3지망
-    if (mode !== 'LOTTERY' && round.auth_mode === 'ANON') throw bad('코드만 쓰는 모집은 희망 조사(추첨) 방식에서만 쓸 수 있습니다. 입장 방법을 먼저 바꿔 주세요.');
+    if (mode !== 'LOTTERY' && round.auth_mode === 'ANON') {
+      if (!codeOnly || db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', round.id).n) throw bad('코드만 쓰는 모집은 희망 조사(추첨) 방식에서만 쓸 수 있습니다. 입장 방법을 먼저 바꿔 주세요.');
+      db.run("UPDATE rounds SET auth_mode = 'SCHOOL' WHERE id = ?", round.id); round.auth_mode = 'SCHOOL'; // 아직 명부가 없는 새 모집: 학교 코드 방식으로 맞춘다
+    }
     if ((mode !== 'LOTTERY') === isFcfs(round)) {
       // 선착순끼리(하나 누르기 ↔ 1~3지망)는 받은 신청의 모양이 같아 그대로 둔다
       db.run('UPDATE rounds SET fcfs_ranked = ? WHERE id = ?', mode === 'LOTTERY' ? 0 : ranked, round.id);
@@ -1696,7 +1699,7 @@ function createApp(opts = {}) {
     const counts = new Map();
     for (const r of res) counts.set(r.program_id, (counts.get(r.program_id) || 0) + 1);
     const fcfsRound = isFcfs(round);
-    const fit = new Map((fcfsRound ? null : fitTargets(round.id, students.length) || []).map((p) => [p.id, p.target]));
+    const fit = new Map((fcfsRound ? [] : fitTargets(round.id, students.length) || []).map((p) => [p.id, p.target]));
     const off = programsOf(round.id).filter((p) => (fcfsRound ? (counts.get(p.id) || 0) > p.target : (counts.get(p.id) || 0) !== (fit.has(p.id) ? fit.get(p.id) : p.target))).length;
     const banned = new Set(restrictionsOf(round.id).map((r) => `${r.student_id}|${r.program_id}`));
     const violations = res.filter((r) => banned.has(`${r.student_id}|${r.program_id}`)).length;
@@ -1748,17 +1751,23 @@ function createApp(opts = {}) {
   // 전입: 명단에 더하고 고른 프로그램에 바로 배정한다
   route('POST', '/api/teacher/rounds/:id/transfer-in', (ctx) => {
     const { t, round, run } = resultTarget(ctx);
-    if (round.auth_mode === 'ANON' || codeOnly) throw bad('코드만 쓰는 모집은 전입 학생을 이름으로 추가할 수 없습니다.', 'ANON_ROUND');
+    if (round.auth_mode === 'ANON') throw bad('번호만 쓰는 모집은 전입 학생을 추가할 수 없습니다.', 'ANON_ROUND');
     const g = Number(ctx.body.grade), c = Number(ctx.body.class), n = Number(ctx.body.number);
     if (![g, c, n].every((v) => Number.isInteger(v) && v > 0 && v < 1000)) throw bad('학년·반·번호를 숫자로 적어 주세요.');
-    const name = text(ctx.body.name, 40, '이름', true);
+    const name = codeOnly || round.auth_mode === 'SCHOOL' ? '' : text(ctx.body.name, 40, '이름', true); // 이름 저장 잠금: 학번만
     return db.tx(() => {
       if (db.get('SELECT 1 AS x FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', round.id, g, c, n)) throw new HttpError(409, 'DUPLICATE', `${g}학년 ${c}반 ${n}번은 이미 명단에 있습니다.`);
       const p = programIn(round, ctx.body.programId);
       const sid = db.run('INSERT INTO students (school_id, round_id, grade, class, number, name) VALUES (?,?,?,?,?,?)', t.school_id, round.id, g, c, n, name).lastInsertRowid;
       db.run("INSERT INTO results (run_id, student_id, program_id, stage, trail) VALUES (?,?,?,'R',?)", run.id, sid, p.id, JSON.stringify({ trail: [], manual: true, transferIn: true }));
       afterManual(t, round, run, `transfer-in ${g}-${c}-${n} → program:${p.id}`);
-      return { ok: true, id: sid };
+      let needCode = false; // 학교 코드 모집: 학교 학번에도 올려 두고, 코드가 없으면 알려 준다
+      if (round.auth_mode === 'SCHOOL') {
+        let x = schoolStudent(t.school_id, g, c, n);
+        if (!x) { db.run('INSERT INTO school_students (school_id, grade, class, number, name) VALUES (?,?,?,?,?)', t.school_id, g, c, n, ''); x = schoolStudent(t.school_id, g, c, n); }
+        needCode = !x.code_hash;
+      }
+      return { ok: true, id: sid, needCode };
     });
   });
 
@@ -2035,6 +2044,24 @@ function createApp(opts = {}) {
       const merged = mergeRoster(t.school_id, round.id, [...picked.values()]);
       audit(t.school_id, round.id, `teacher:${t.id}`, 'SCHOOL_TARGETS', `${picked.size}명 (추가 ${merged.added} · 삭제 ${merged.removed})`);
       return { ok: true, count: picked.size, ...merged, reset: reconcileApplications(t, round.id) };
+    });
+  });
+  // 전입생을 진행 중인 모집(준비·접수 중·마감)의 명부에도 넣는다. dry: 어디에 들어갈지만 알려 준다
+  route('POST', '/api/teacher/school/students/join-rounds', (ctx) => {
+    const t = needTeacher(ctx);
+    const k = studentKey(ctx.body);
+    if (!schoolStudent(t.school_id, k.grade, k.class, k.number)) throw new HttpError(404, 'NOT_FOUND', '등록되지 않은 학번입니다.');
+    const mine = db.all("SELECT * FROM rounds WHERE school_id = ? AND auth_mode = 'SCHOOL' ORDER BY id", t.school_id)
+      .filter((r) => owns(t, r) && (!r.grade || r.grade === k.grade) && !db.get('SELECT 1 AS x FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', r.id, k.grade, k.class, k.number));
+    const now = mine.filter((r) => ['PREP', 'OPEN', 'CLOSED'].includes(r.status));
+    const out = { rounds: now.map((r) => r.title), later: mine.filter((r) => ['REVIEW', 'PUBLISHED'].includes(r.status)).map((r) => r.title) };
+    if (ctx.body.dry === true) return out;
+    return db.tx(() => {
+      for (const r of now) {
+        db.run('INSERT INTO students (school_id, round_id, grade, class, number, name) VALUES (?,?,?,?,?,?)', t.school_id, r.id, k.grade, k.class, k.number, '');
+        audit(t.school_id, r.id, `teacher:${t.id}`, 'STUDENT_JOINED', `${k.grade}-${k.class}-${k.number}`);
+      }
+      return { ok: true, ...out };
     });
   });
   route('POST', '/api/teacher/school/roster/clear', (ctx) => {

@@ -52,20 +52,24 @@
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const colName = (i) => { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
   // 셀 모양 번호: 0 기본, 1 제목 줄, 2 입력 칸, 3 안내 글, 4 입력 칸(글자로 취급 — 엑셀이 날짜·숫자로 바꾸지 않게)
-  const STYLE = { head: 1, input: 2, note: 3, text: 4 };
+  const STYLE = { head: 1, input: 2, note: 3, text: 4, box: 5, boxText: 6, boxHead: 7, title: 8 };
   const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const border = '<border><left style="thin"><color rgb="FFD5DEDB"/></left><right style="thin"><color rgb="FFD5DEDB"/></right><top style="thin"><color rgb="FFD5DEDB"/></top><bottom style="thin"><color rgb="FFD5DEDB"/></bottom><diagonal/></border>';
   const STYLES_XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${NS}">` +
-    '<fonts count="3"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font><font><sz val="10"/><color rgb="FF5F6B6D"/><name val="맑은 고딕"/></font></fonts>' +
-    '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0A9F76"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF0FAF6"/><bgColor indexed="64"/></patternFill></fill></fills>' +
-    `<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${border}</borders>` +
+    '<fonts count="5"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="맑은 고딕"/></font><font><sz val="10"/><color rgb="FF5F6B6D"/><name val="맑은 고딕"/></font><font><b/><sz val="14"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts>' +
+    '<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0A9F76"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF0FAF6"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEDED"/><bgColor indexed="64"/></patternFill></fill></fills>' +
+    `<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>${border}<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders>` +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<cellXfs count="9"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>' +
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
-    '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/></cellXfs>' +
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1"/>' +
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' + // 출석부 칸
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>' + // 출석부 이름
+    '<xf numFmtId="0" fontId="4" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' + // 출석부 제목 줄
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>' +
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   /**
@@ -74,7 +78,8 @@
    */
   function buildXlsx(sheets) {
     const sheetXml = (sh) => {
-      const rows = sh.rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((cell, ci) => {
+      const ht = sh.rowHeight ? ` ht="${sh.rowHeight}" customHeight="1"` : '';
+      const rows = sh.rows.map((r, ri) => `<row r="${ri + 1}"${ht}>` + r.map((cell, ci) => {
         const c = cell !== null && typeof cell === 'object' ? cell : { v: cell };
         const ref = `${colName(ci)}${ri + 1}`;
         const s = c.s ? ` s="${c.s}"` : '';
@@ -85,7 +90,11 @@
       }).join('') + '</row>').join('');
       const pane = sh.freeze ? `<pane ySplit="${sh.freeze}" topLeftCell="A${sh.freeze + 1}" activePane="bottomLeft" state="frozen"/>` : '';
       const cols = sh.widths ? '<cols>' + sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
-      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}"><sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${rows}</sheetData></worksheet>`;
+      // 인쇄용 시트: A4 세로, 너비에 맞추고, 정해 둔 줄 뒤에서 쪽을 나눈다
+      const fit = sh.print ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '';
+      const page = sh.print ? '<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' : '';
+      const breaks = sh.breaks && sh.breaks.length ? `<rowBreaks count="${sh.breaks.length}" manualBreakCount="${sh.breaks.length}">${sh.breaks.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '';
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}">${fit}<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${rows}</sheetData>${page}${breaks}</worksheet>`;
     };
     const entries = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
@@ -155,7 +164,7 @@
    * data: { title, codes:[{ number, code, sid, name }] }
    * [코드 대조표] 번호·신청코드·학번·이름·배정 프로그램(수식) / [결과 붙여넣기] 결과 엑셀을 통째로 붙이는 곳
    */
-  const MATCH_SHEETS = { guide: '쓰는 방법', table: '코드 대조표', paste: '결과 붙여넣기' };
+  const MATCH_SHEETS = { guide: '쓰는 방법', table: '코드 대조표', paste: '결과 붙여넣기', attendance: '출석부' };
   function buildCodeSheet(data) {
     const d = data || {};
     const head = (...names) => names.map((v) => ({ v, s: STYLE.head }));
@@ -209,6 +218,23 @@
       ];
     };
     const total = Math.max(list.length + 30, 60);
+    // 출석부: 프로그램마다 한 장(연번·학번·이름·날짜 칸). 결과를 넣어 만들 때만 생긴다
+    const DAYS = 12, WIDE = DAYS + 4;
+    const nameOf = new Map(list.map((c) => [studentNo(c), c.name || '']));
+    const groups = new Map((d.programs || []).map((p) => [p, []]));
+    for (const r of results) { const p = r.program || '미배정'; if (!groups.has(p)) groups.set(p, []); groups.get(p).push(r); }
+    const sheetRows = [], breaks = [];
+    for (const [program, members] of groups) {
+      if (!members.length) continue;
+      if (sheetRows.length) breaks.push(sheetRows.length);
+      sheetRows.push([{ v: `${program} 출석부`, s: STYLE.title }]);
+      sheetRows.push([{ v: `${d.resultTitle || ''} · ${members.length}명 · 지도교사:`.replace(/^ · /, '') }]);
+      sheetRows.push(['연번', '학번', '이름', ...Array.from({ length: DAYS }, () => '/'), '비고'].map((v) => ({ v, s: STYLE.boxHead })));
+      const lines = members.map((r, i) => [i + 1, studentNo(r), nameOf.get(studentNo(r)) || '']);
+      for (let i = 0; i < 3; i++) lines.push([members.length + i + 1, '', '']); // 전입생을 손으로 적을 빈 줄
+      for (const [n, no, name] of lines) sheetRows.push([{ v: n, s: STYLE.box }, { v: no, s: STYLE.box }, { v: name, s: STYLE.boxText }, ...Array.from({ length: WIDE - 3 }, () => ({ v: '', s: STYLE.box }))]);
+    }
+    const attendance = sheetRows.length ? [{ name: MATCH_SHEETS.attendance, widths: [5, 8, 12, ...Array.from({ length: DAYS }, () => 4.3), 8], rowHeight: 21, print: true, breaks, rows: sheetRows }] : [];
     return buildXlsx([
       { name: MATCH_SHEETS.guide, widths: [100], rows: [
         note(`${d.title || '찜콩'} — 학생 대조표 (선생님 컴퓨터에만 두는 파일)`),
@@ -216,6 +242,7 @@
         note('② 찜콩 → 학교 설정 → 「명단 올리기」에서 이 파일을 고릅니다. 이름은 선생님 컴퓨터에서 떼어 내고 학년·반·번호만 찜콩에 올라갑니다.'),
         note('③ 코드를 발급한 뒤 「대조표 저장」을 누르면 코드가 채워진 이 파일을 다시 받습니다. 받은 파일을 바탕화면에 두고 계속 씁니다.'),
         note('④ 배정이 끝나면 결과 화면에서 「대조표에 결과 넣어 받기」를 누르거나, 「결과 엑셀」의 표를 복사해 [결과 붙여넣기] 시트 A1 칸에 붙입니다. 이름 옆 「배정 프로그램」이 채워집니다.'),
+        note('⑤ 찜콩에서 결과를 넣어 받은 파일에는 [출석부] 시트가 있습니다. 프로그램마다 한 장씩 나뉘어 있어 그대로 인쇄해 씁니다.'),
         note('학생이 코드를 잃어버리면 학교 설정에서 그 학생만 다시 발급하고, [코드 붙여넣기] 시트에서 그 학번의 코드를 고쳐 적습니다(「대조표 저장」을 다시 받아도 됩니다).'),
         note('이 파일에는 이름과 코드가 함께 있습니다. 메신저·공유 폴더·찜콩 문의에 올리지 말고 선생님 컴퓨터에만 두세요. 다 쓴 뒤에는 지웁니다.'),
         note('시트 이름과 첫 줄(초록색 제목)은 바꾸지 마세요.'),
@@ -226,6 +253,7 @@
       ] },
       { name: MATCH_CODES, widths: [10, 16], freeze: 1, rows: [head('학번', '신청코드'), ...withCode.map((c) => [{ v: studentNo(c), s: STYLE.input }, { v: c.code, s: STYLE.text }])] },
       { name: MATCH_SHEETS.paste, widths: [10, 28], freeze: 1, rows: [head('학번', '배정 프로그램'), ...results.map((r) => [{ v: studentNo(r), s: STYLE.input }, { v: r.program || '미배정', s: STYLE.text }])] },
+      ...attendance,
     ]);
   }
   /**

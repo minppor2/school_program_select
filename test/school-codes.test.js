@@ -212,3 +212,58 @@ test('추첨 모집: 자리(배정 인원 합계)가 학생보다 많아도 접�
     assert.equal((await t('POST', `/api/teacher/rounds/${id2}/open`, {})).status, 200);
   } finally { close(); }
 });
+
+test('선착순 모집: 배정 뒤 직접 바꾸기와 전입생(학번만)이 되고, 학교 설정의 전입생은 진행 중인 모집 명부에도 들어간다', async () => {
+  const { t, session, close } = await setup({ codeOnly: true });
+  try {
+    await t('PUT', '/api/teacher/school/numbers', { students: numbers(1, 1, 6) });
+    const codes = (await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes;
+    const id = (await t('POST', '/api/teacher/rounds', { title: '선착순 동아리', year: 2026 })).data.id;
+    const R = `/api/teacher/rounds/${id}`;
+    // 명부를 고르기 전에 선착순을 먼저 골라도 된다
+    assert.equal((await t('PUT', `${R}/mode`, { mode: 'FCFS' })).status, 200);
+    assert.equal((await t('PUT', `${R}/school-students`, { students: numbers(1, 1, 6) })).status, 200);
+    await t('PUT', `${R}/programs`, { programs: ['축구', '밴드'].map((name) => ({ name, description: '', place: '', target: 4, maxCapacity: null })) });
+    let r = (await t('GET', R)).data;
+    assert.equal(r.round.fcfs, true);
+    assert.equal((await t('POST', `${R}/open`, {})).status, 200);
+    // 접수 중에 전입생이 왔다: 학교 설정에서 학번을 더하고 코드를 주면, 이 모집 명부에도 넣을 수 있다
+    const one = await t('POST', '/api/teacher/school/codes', { mode: 'one', grade: 1, class: 1, number: 7, create: true });
+    assert.equal(one.status, 200);
+    assert.deepEqual((await t('POST', '/api/teacher/school/students/join-rounds', { grade: 1, class: 1, number: 7, dry: true })).data, { rounds: ['선착순 동아리'], later: [] });
+    assert.equal((await t('GET', R)).data.students.length, 6); // dry 는 넣지 않는다
+    assert.equal((await t('POST', '/api/teacher/school/students/join-rounds', { grade: 1, class: 1, number: 7 })).status, 200);
+    assert.deepEqual((await t('POST', '/api/teacher/school/students/join-rounds', { grade: 1, class: 1, number: 7, dry: true })).data, { rounds: [], later: [] }); // 이미 들어 있다
+    assert.equal((await t('POST', '/api/teacher/school/students/join-rounds', { grade: 1, class: 9, number: 9 })).status, 404);
+    // 전입생이 자기 코드로 들어와 자리를 잡는다. 한 명 냈으면 제출 1명으로 보인다
+    const slug = r.joinUrl.split('/r/')[1];
+    const s = session();
+    assert.equal((await s('POST', '/api/student/login', { slug, grade: 1, class: 1, number: 7, code: one.data.codes[0].code })).status, 200);
+    assert.equal((await s('POST', `/api/student/group/${r.round.groupKey}/apply`, { picks: [{ slug, programId: r.programs[0].id }], requestId: 'fcfs-test-0001' })).status, 200);
+    r = (await t('GET', R)).data;
+    assert.equal(r.students.length, 7);
+    assert.equal(r.students.filter((x) => x.app).length, 1);
+    assert.ok(r.students.every((x) => x.name === '')); // 서버에 이름이 없다
+    await t('POST', `${R}/close`, {});
+    assert.equal((await t('GET', R)).data.students.filter((x) => x.app).length, 1); // 마감 뒤에도 그대로
+    assert.equal((await t('POST', `/api/teacher/groups/${r.round.groupKey}/allocate`, {})).status, 200);
+    r = (await t('GET', R)).data;
+    // 직접 바꾸기(전에는 500)
+    const a = r.students.find((x) => x.number === 1);
+    const other = r.programs.find((p) => p.id !== a.result.programId).id;
+    assert.equal((await t('PUT', `${R}/students/${a.id}/result`, { programId: other })).status, 200);
+    assert.equal((await t('GET', R)).data.students.find((x) => x.number === 1).result.programId, other);
+    // 배정 뒤 전입생: 이름 없이 학번만. 학교 학번에도 올라가고, 코드가 없다고 알려 준다
+    const tin = await t('POST', `${R}/transfer-in`, { grade: 1, class: 1, number: 8, name: '적어도 저장 안 됨', programId: r.programs[1].id });
+    assert.equal(tin.status, 200);
+    assert.equal(tin.data.needCode, true);
+    r = (await t('GET', R)).data;
+    assert.equal(r.students.find((x) => x.number === 8).name, '');
+    assert.equal(r.students.find((x) => x.number === 8).result.programId, r.programs[1].id);
+    assert.ok((await t('GET', '/api/teacher/school/roster')).data.students.some((x) => x.number === 8 && !x.hasCode));
+    assert.equal((await t('POST', `${R}/publish`, { runId: r.run.id })).status, 200);
+    // 배정이 끝난 모집은 '나중에 그 모집에서' 목록으로만 알려 준다
+    await t('POST', '/api/teacher/school/codes', { mode: 'one', grade: 1, class: 1, number: 9, create: true });
+    assert.deepEqual((await t('POST', '/api/teacher/school/students/join-rounds', { grade: 1, class: 1, number: 9, dry: true })).data, { rounds: [], later: ['선착순 동아리'] });
+  } finally { close(); }
+});
