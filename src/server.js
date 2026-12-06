@@ -123,6 +123,7 @@ function createApp(opts = {}) {
     purgedAt = now().getTime();
     db.run('DELETE FROM teacher_sessions WHERE expires_at <= ?', iso());
     db.run('DELETE FROM student_sessions WHERE expires_at <= ?', iso());
+    db.run('DELETE FROM portal_sessions WHERE expires_at <= ?', iso());
   };
 
   /** 결과를 발표하고 정한 날수가 지난 모집을 지운다(딸린 명부·신청·결과·문의도 함께). 한 시간에 한 번만 살핀다 */
@@ -462,6 +463,7 @@ function createApp(opts = {}) {
     return 'closed';
   }
   const publicRound = (round) => ({
+    codeOnly: round.auth_mode === 'SCHOOL', // 학년·반·번호를 묻지 않고 신청코드만 받는다
     auth: studentAuth(round.auth_mode), // 학생 화면이 어떤 칸을 보여 줄지(입장 번호 자체는 내보내지 않는다)
     slug: round.slug,
     schoolName: db.get('SELECT name FROM schools WHERE id = ?', round.school_id).name,
@@ -1932,6 +1934,7 @@ function createApp(opts = {}) {
       for (const x of list) {
         const code = genCode();
         db.run('UPDATE school_students SET code_hash = ?, code_version = code_version + 1 WHERE id = ?', schoolCodeHash(x.id, code), x.id);
+        db.run('DELETE FROM portal_sessions WHERE school_student_id = ?', x.id);
         db.run("DELETE FROM student_sessions WHERE student_id IN (SELECT st.id FROM students st JOIN rounds r ON r.id = st.round_id WHERE r.school_id = ? AND r.auth_mode = 'SCHOOL' AND st.grade = ? AND st.class = ? AND st.number = ?)", teacher.school_id, x.grade, x.class, x.number);
         out.push({ grade: x.grade, class: x.class, number: x.number, name: x.name, code: code.slice(0, 4) + '-' + code.slice(4) });
       }
@@ -2301,7 +2304,23 @@ function createApp(opts = {}) {
     const show = new Set(['scheduled', 'open', 'published']); // 시작 예정 · 접수 중 · 결과 발표
     const items = [];
     const seen = new Set();
+    const me = portalStudent(ctx.req, school.id); // 신청코드로 들어온 학생(없으면 null)
+    const rowIn = (r) => db.get('SELECT * FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', r.id, me.grade, me.class, me.number);
+    // 들어온 학생에게는 자기가 대상인 모집만 보여 준다. 학교 공통 코드 모집은 명부에 있어야 하고, 다른 방식의 모집은 학년이 맞으면 보인다
+    const mine = (r, rounds) => !me || (r.auth_mode === 'SCHOOL' ? rounds.some((x) => rowIn(x)) : !r.grade || r.grade === me.grade);
+    const extra = (r) => {
+      const st = me && r.auth_mode === 'SCHOOL' ? rowIn(r) : null;
+      if (!st) return {};
+      const app = db.get('SELECT kind, note FROM applications WHERE round_id = ? AND student_id = ?', r.id, st.id);
+      const out = { submitted: !!app && app.note !== UNSUBMITTED_NOTE, result: null };
+      if (r.status === 'PUBLISHED' && r.active_run_id && !viewEnded(r)) {
+        const res = db.get('SELECT p.name, p.place FROM results x JOIN programs p ON p.id = x.program_id WHERE x.run_id = ? AND x.student_id = ?', r.active_run_id, st.id);
+        if (res) out.result = { programName: res.name, place: res.place };
+      }
+      return out;
+    };
     for (const r of db.all('SELECT * FROM rounds WHERE school_id = ? ORDER BY id DESC', school.id)) {
+      if (!mine(r, r.group_key ? groupRounds(r.group_key) : [r])) continue;
       if (r.group_key && !isSolo(r)) {
         // 자유학기 묶음은 한 줄로: 접수 중인 시간대가 있으면 접수 중, 모두 발표됐으면 결과 발표
         if (seen.has(r.group_key)) continue;
@@ -2312,9 +2331,11 @@ function createApp(opts = {}) {
         continue;
       }
       const status = publicStatus(r);
-      if (show.has(status)) items.push({ title: r.title, grade: r.grade, status, url: `/r/${r.slug}`, deadlineAt: r.deadline_at, openAt: r.open_at });
+      if (show.has(status)) items.push({ title: r.title, grade: r.grade, status, url: `/r/${r.slug}`, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) });
     }
-    return { schoolName: school.name, items };
+    return { schoolName: school.name, items,
+      codeLogin: !!db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL LIMIT 1', school.id), // 코드를 나눠 준 학교: 코드로 먼저 들어온다
+      me: me ? { grade: me.grade, class: me.class, number: me.number } : null };
   });
 
   // ── 대리 입력 / 무희망 확인 ──
@@ -2556,7 +2577,7 @@ function createApp(opts = {}) {
       title: rounds[0].group_title,
       schoolName: db.get('SELECT name FROM schools WHERE id = ?', rounds[0].school_id).name,
       contact: rounds[0].contact,
-      mode: rounds[0].group_mode, solo: isSolo(rounds[0]), auth: studentAuth(rounds[0].auth_mode), notice: rounds[0].notice || '', loginSlug: rounds[0].slug,
+      mode: rounds[0].group_mode, solo: isSolo(rounds[0]), auth: studentAuth(rounds[0].auth_mode), codeOnly: rounds[0].auth_mode === 'SCHOOL', notice: rounds[0].notice || '', loginSlug: rounds[0].slug,
       schoolSlug: schoolSlug(rounds[0].school_id),
       student: inGroup ? { grade: s.grade, class: s.class, number: s.number, name: s.name } : null,
       slots: rounds.map((r) => {
@@ -2751,10 +2772,89 @@ function createApp(opts = {}) {
     return { ok: true };
   }
 
+  /** 첫 접속 기기 고정: 이 학번으로 처음 들어온 기기만 계속 쓸 수 있다 */
+  function deviceGate(round, s, req, res) {
+    if (!round.device_lock) return;
+    let device = cookies(req).dv;
+    if (!device || !/^[A-Za-z0-9_-]{20,}$/.test(device)) {
+      device = crypto.randomBytes(24).toString('base64url');
+      setCookie(res, 'dv', device, 180 * 24 * 3600);
+    }
+    const hash = sha256('device:' + device);
+    if (!s.device_hash) db.run('UPDATE students SET device_hash = ? WHERE id = ?', hash, s.id);
+    else if (s.device_hash !== hash) {
+      db.run('UPDATE students SET blocked_at = ? WHERE id = ?', iso(), s.id);
+      throw new HttpError(403, 'DEVICE_LOCKED', '이 코드는 다른 기기에서 이미 접속했습니다. 본인이 아니라면 선생님께 바로 알려 주세요.');
+    }
+  }
+  /** 학교 공통 코드만으로 학생 찾기. 학번을 받지 않으므로 전교생의 확인값과 하나씩 견준다(찾은 뒤에도 끝까지 견줘 걸리는 시간이 같다).
+      틀리면 이 접속한 곳과 학교 전체의 틀린 횟수를 세어, 여러 번 틀리면 5분 잠근다 */
+  function schoolStudentByCode(schoolId, rawCode, req) {
+    const all = db.all('SELECT * FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL', schoolId);
+    const ipKey = `pip:${schoolId}:${clientIp(req)}`;
+    const allKey = `plogin:${schoolId}`;
+    const limit = Math.max(300, 10 * all.length); // 학교 공유기 뒤에서는 전교생이 한 주소로 보인다
+    if (isLocked(ipKey, limit) || isLocked(allKey, limit * 5)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도하거나 선생님께 알려 주세요.');
+    const code = normCode(rawCode).slice(0, 40);
+    let hit = null;
+    for (const x of all) if (crypto.timingSafeEqual(Buffer.from(schoolCodeHash(x.id, code), 'hex'), Buffer.from(x.code_hash, 'hex'))) hit = x;
+    if (!hit || code.length !== CODE_LENGTH) {
+      addFail(ipKey, 5 * 60000);
+      addFail(allKey, 5 * 60000);
+      throw new HttpError(401, 'BAD_LOGIN', '신청코드가 맞지 않습니다.');
+    }
+    return hit;
+  }
+  /** 공통 화면에 코드로 들어와 있는 학생(school_students 줄). 다른 학교의 접속은 쓰지 않는다 */
+  function portalStudent(req, schoolId) {
+    const t = cookies(req).sp;
+    if (!t) return null;
+    const row = db.get('SELECT ss.*, ps.expires_at FROM portal_sessions ps JOIN school_students ss ON ss.id = ps.school_student_id WHERE ps.token_hash = ?', sha256(t));
+    if (!row || row.expires_at <= iso() || !row.code_hash || (schoolId && row.school_id !== schoolId)) return null;
+    return row;
+  }
+  const openPortal = (res, ss) => setCookie(res, 'sp', newSession('portal_sessions', 'school_student_id', ss.id, STUDENT_SESSION_MIN), STUDENT_SESSION_MIN * 60);
+  /** 이 학생(학교 학번)이 이 모집(자유학기 묶음이면 묶음의 시간대 가운데)의 명부에 있는 줄 */
+  function memberRow(round, ss) {
+    const find = (rid) => db.get('SELECT * FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', rid, ss.grade, ss.class, ss.number);
+    let s = find(round.id);
+    if (!s && round.group_key) for (const r of groupRounds(round.group_key)) { s = find(r.id); if (s) break; }
+    return s || null;
+  }
+  /** 모집 화면으로 들여보내기(학교 공통 코드 모집만) */
+  function enterRound(round, ss, req, res) {
+    const s = round.auth_mode === 'SCHOOL' && round.school_id === ss.school_id ? memberRow(round, ss) : null;
+    if (!s) throw new HttpError(403, 'NOT_MEMBER', '이 신청의 대상이 아닙니다. 선생님께 알려 주세요.');
+    deviceGate(db.get('SELECT * FROM rounds WHERE id = ?', s.round_id), s, req, res);
+    setCookie(res, 'st', newSession('student_sessions', 'student_id', s.id, STUDENT_SESSION_MIN), STUDENT_SESSION_MIN * 60);
+    return { ok: true };
+  }
+  // 공통 화면: 신청코드만으로 들어온다(학년·반·번호를 묻지 않는다)
+  route('POST', '/api/student/portal/login', ({ body, req, res }) => {
+    const school = db.get('SELECT * FROM schools WHERE slug = ?', String(body.slug || ''));
+    if (!school) throw new HttpError(401, 'BAD_LOGIN', '신청코드가 맞지 않습니다.');
+    openPortal(res, schoolStudentByCode(school.id, body.code, req));
+    return { ok: true };
+  });
+  // 공통 화면에서 모집을 눌렀을 때: 이미 코드로 들어와 있으면 다시 묻지 않고 그 모집으로 들여보낸다
+  route('POST', '/api/student/enter', ({ body, req, res }) => {
+    const round = db.get('SELECT * FROM rounds WHERE slug = ?', String(body.slug || ''));
+    const ss = round ? portalStudent(req, round.school_id) : null;
+    if (!ss) throw new HttpError(401, 'LOGIN_REQUIRED', '다시 로그인해 주세요.');
+    return enterRound(round, ss, req, res);
+  });
+
   route('POST', '/api/student/login', ({ body, req, res }) => {
     const round = db.get('SELECT * FROM rounds WHERE slug = ?', String(body.slug || ''));
     const mode = round ? round.auth_mode : 'CODE';
     if (round && mode === 'ANON') return anonLogin(round, body, req, res);
+    if (round && mode === 'SCHOOL' && !Number(body.grade) && !Number(body.class) && !Number(body.number)) {
+      // 학번 없이 코드만: 모집 화면으로 바로 온 학생. 공통 화면에도 들어온 것으로 해 둔다
+      const ss = schoolStudentByCode(round.school_id, body.code, req);
+      const out = enterRound(round, ss, req, res);
+      openPortal(res, ss);
+      return out;
+    }
     const generic = new HttpError(401, 'BAD_LOGIN', mode === 'CODE' || mode === 'SCHOOL' ? '학년·반·번호 또는 신청코드가 맞지 않습니다.' : mode === 'PIN' ? '학년·반·번호, 이름 또는 입장 번호가 맞지 않습니다.' : '학년·반·번호 또는 이름이 맞지 않습니다.');
     if (!round) throw generic;
     const g = Number(body.grade), c = Number(body.class), n = Number(body.number);
@@ -2815,6 +2915,9 @@ function createApp(opts = {}) {
     const t = cookies(req).st;
     if (t) db.run('DELETE FROM student_sessions WHERE token_hash = ?', sha256(t));
     setCookie(res, 'st', '', 0);
+    const p = cookies(req).sp; // 공통 화면 접속도 함께 끊는다(같이 쓰는 기기)
+    if (p) db.run('DELETE FROM portal_sessions WHERE token_hash = ?', sha256(p));
+    setCookie(res, 'sp', '', 0);
     return { ok: true };
   });
 

@@ -92,7 +92,7 @@
       const cols = sh.widths ? '<cols>' + sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
       // 인쇄용 시트: A4 세로, 너비에 맞추고, 정해 둔 줄 뒤에서 쪽을 나눈다
       const fit = sh.print ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '';
-      const page = sh.print ? '<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' : '';
+      const page = sh.print ? '<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>' : '';
       const breaks = sh.breaks && sh.breaks.length ? `<rowBreaks count="${sh.breaks.length}" manualBreakCount="${sh.breaks.length}">${sh.breaks.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '';
       return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}">${fit}<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${rows}</sheetData>${page}${breaks}</worksheet>`;
     };
@@ -110,6 +110,22 @@
       ...sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)]),
     ];
     return zipStore(entries);
+  }
+
+  /** 출석부 엑셀: pages = HwpxForm.attendancePages(…) 의 쪽들. 쪽마다 인쇄 쪽을 나눈다. 엑셀에서 고쳐 쓴다 */
+  function buildAttendanceBook(pages) {
+    const rows = [], breaks = [];
+    let wide = 4;
+    for (const pg of pages) {
+      if (rows.length) breaks.push(rows.length);
+      wide = Math.max(wide, pg.head.length);
+      rows.push([{ v: pg.name, s: STYLE.title }]);
+      rows.push([{ v: pg.sub }]);
+      rows.push(pg.head.map((v) => ({ v, s: STYLE.boxHead })));
+      for (const r of pg.rows) rows.push(r.map((v, i) => ({ v: i === 0 ? Number(v) : v, s: i === 2 ? STYLE.boxText : STYLE.box })));
+    }
+    const k = wide - 4;
+    return buildXlsx([{ name: MATCH_SHEETS.attendance, widths: [5, 8, 12, ...Array.from({ length: k }, () => (k > 12 ? 5 : 4.6)), 8], rowHeight: 21, print: true, landscape: k > 12, breaks, rows }]);
   }
 
   /**
@@ -464,5 +480,5 @@
     return { roster, programs, settings: st.settings, limits: limitSheet ? lm.limits : null, errors, notes };
   }
 
-  return { SHEETS, MATCH_SHEETS, MATCH_CODES, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
+  return { SHEETS, MATCH_SHEETS, MATCH_CODES, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, buildAttendanceBook, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
 });

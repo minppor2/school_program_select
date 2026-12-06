@@ -267,3 +267,75 @@ test('선착순 모집: 배정 뒤 직접 바꾸기와 전입생(학번만)이 �
     assert.deepEqual((await t('POST', '/api/teacher/school/students/join-rounds', { grade: 1, class: 1, number: 9, dry: true })).data, { rounds: [], later: ['선착순 동아리'] });
   } finally { close(); }
 });
+
+test('신청코드만으로: 공통 화면에 코드로 들어와 자기 모집만 보고, 다시 묻지 않고 신청하고, 결과도 목록에서 본다', async () => {
+  const { app, t, close } = await setup({ codeOnly: true });
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const jar = () => { // 쿠키를 이름별로 모아 둔다(sp 와 st 를 함께 쓴다)
+    const c = new Map();
+    return async (method, p, body) => {
+      const res = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Cookie: [...c].map(([k, v]) => `${k}=${v}`).join('; ') }, body: body ? JSON.stringify(body) : undefined });
+      for (const x of res.headers.getSetCookie()) { const [k, v] = x.split(';')[0].split('='); if (v) c.set(k, v); else c.delete(k); }
+      const text = await res.text();
+      let data; try { data = JSON.parse(text); } catch { data = text; }
+      return { status: res.status, data };
+    };
+  };
+  try {
+    await t('PUT', '/api/teacher/school/numbers', { students: [...numbers(1, 1, 4), ...numbers(2, 1, 2)] });
+    const codes = (await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes;
+    const mk = async (title, list) => {
+      const id = (await t('POST', '/api/teacher/rounds', { title, year: 2026 })).data.id;
+      const R = `/api/teacher/rounds/${id}`;
+      await t('PUT', `${R}/mode`, { mode: 'FCFS' });
+      await t('PUT', `${R}/school-students`, { students: list });
+      await t('PUT', `${R}/programs`, { programs: ['축구', '밴드'].map((name) => ({ name, description: '', place: '', target: 4, maxCapacity: null })) });
+      assert.equal((await t('POST', `${R}/open`, {})).status, 200);
+      return { R, r: (await t('GET', R)).data };
+    };
+    const one = await mk('1학년 동아리', numbers(1, 1, 4));
+    await mk('2학년 동아리', numbers(2, 1, 2));
+    const school = (await t('GET', '/api/teacher/rounds')).data.schoolUrl.split('/s/')[1];
+    const slug = one.r.joinUrl.split('/r/')[1];
+    const s = jar();
+    // 들어오기 전: 코드를 받는 학교라고만 알려 준다
+    let pub = (await s('GET', `/api/public/schools/${school}`)).data;
+    assert.equal(pub.codeLogin, true);
+    assert.equal(pub.me, null);
+    assert.equal((await s('POST', '/api/student/enter', { slug })).status, 401);
+    // 틀린 코드 · 맞는 코드
+    assert.equal((await s('POST', '/api/student/portal/login', { slug: school, code: 'AAAA-AAAA' })).status, 401);
+    assert.equal((await s('POST', '/api/student/portal/login', { slug: school, code: codeOf(codes, 1, 1, 2) })).status, 200);
+    pub = (await s('GET', `/api/public/schools/${school}`)).data;
+    assert.deepEqual(pub.me, { grade: 1, class: 1, number: 2 });
+    assert.deepEqual(pub.items.map((x) => [x.title, x.status, x.submitted]), [['1학년 동아리', 'open', false]]); // 2학년 모집은 보이지 않는다
+    // 명부에 없는 모집에는 들어가지 못한다
+    const other = (await t('GET', '/api/teacher/rounds')).data.rounds.find((x) => x.title === '2학년 동아리');
+    const otherSlug = (await t('GET', `/api/teacher/rounds/${other.id}`)).data.joinUrl.split('/r/')[1];
+    assert.equal((await s('POST', '/api/student/enter', { slug: otherSlug })).status, 403);
+    // 다시 묻지 않고 들어가 신청한다
+    assert.equal((await s('POST', '/api/student/enter', { slug })).status, 200);
+    assert.equal((await s('POST', `/api/student/group/${one.r.round.groupKey}/apply`, { picks: [{ slug, programId: one.r.programs[0].id }], requestId: 'portal-test-0001' })).status, 200);
+    assert.equal((await s('GET', `/api/public/schools/${school}`)).data.items[0].submitted, true);
+    // 모집 화면으로 바로 온 학생: 학번 없이 코드만
+    const d = jar();
+    assert.equal((await d('GET', `/api/public/rounds/${slug}`)).data.round.codeOnly, true);
+    assert.equal((await d('POST', '/api/student/login', { slug, code: codeOf(codes, 2, 1, 1) })).status, 403); // 코드는 맞지만 대상이 아니다
+    assert.equal((await d('POST', '/api/student/login', { slug, code: codeOf(codes, 1, 1, 3) })).status, 200);
+    assert.deepEqual((await d('GET', '/api/student/me')).data.student, { grade: 1, class: 1, number: 3, name: '' });
+    assert.deepEqual((await d('GET', `/api/public/schools/${school}`)).data.me, { grade: 1, class: 1, number: 3 }); // 공통 화면에도 들어와 있다
+    // 발표 뒤: 목록에서 바로 결과를 본다
+    await t('POST', `${one.R}/close`, {});
+    await t('POST', `/api/teacher/groups/${one.r.round.groupKey}/allocate`, {});
+    assert.equal((await t('POST', `${one.R}/publish`, { runId: (await t('GET', one.R)).data.run.id })).status, 200);
+    const item = (await s('GET', `/api/public/schools/${school}`)).data.items[0];
+    assert.equal(item.status, 'published');
+    assert.equal(item.result.programName, '축구');
+    // 나가면 둘 다 끊긴다. 코드를 다시 발급하면 이전 접속도 끊긴다
+    await s('POST', '/api/student/logout', {});
+    assert.equal((await s('GET', `/api/public/schools/${school}`)).data.me, null);
+    await t('POST', '/api/teacher/school/codes', { mode: 'one', grade: 1, class: 1, number: 3 });
+    assert.equal((await d('GET', `/api/public/schools/${school}`)).data.me, null);
+    assert.equal((await d('GET', '/api/student/me')).status, 401);
+  } finally { close(); }
+});

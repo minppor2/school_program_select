@@ -1139,7 +1139,21 @@
         el('tbody', {}, list.map((s) => el('tr', {}, el('td', {}, String(s.number)), el('td', {}, s.name))))))));
   }
   function rosterViewCard() {
-    return el('section', { class: 'card' }, el('h2', {}, `① 명부 · ${d.students.length}명`), rosterList());
+    if (d.students.some((x) => x.name)) return el('section', { class: 'card' }, el('h2', {}, `① 명부 · ${d.students.length}명`), rosterList());
+    const byClass = new Map();
+    for (const x of [...d.students].sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number)) {
+      const k = `${x.grade}학년 ${x.class}반`;
+      if (!byClass.has(k)) byClass.set(k, []);
+      byClass.get(k).push(x.number);
+    }
+    const ranges = (nums) => { // [1,2,3,5,7,8] → 1~3, 5, 7~8
+      const out = [];
+      for (let i = 0; i < nums.length; i++) { let j = i; while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++; out.push(j > i ? `${nums[i]}~${nums[j]}` : String(nums[i])); i = j; }
+      return out.join(', ');
+    };
+    return el('section', { class: 'card' }, el('h2', {}, `① 명부 · ${d.students.length}명`),
+      el('div', { class: 'table-wrap scroll-box' }, el('table', { class: 'roster-nums' }, el('tbody', {}, [...byClass].map(([name, nums]) =>
+        el('tr', {}, el('th', {}, name), el('td', { class: 'num' }, `${nums.length}명`), el('td', {}, ranges(nums) + '번')))))));
   }
 
   // ───────── 준비 ─────────
@@ -1653,12 +1667,12 @@
     const plain = () => downloadBlob(`${d.round.title}_결과(대조표에_붙이기).xlsx`, xlsxBlob(WorkbookForm.buildResultSheet({ keyName: '학번', rows: results.map((x) => ({ number: WorkbookForm.studentNo(x), program: x.program })) })));
     const merged = () => downloadBlob(`${d.round.title}_결과_출석부(대조표).xlsx`, matchBook(d.students, { results, resultTitle: d.round.title, programs: d.programs.map((p) => p.name) }));
     const again = () => renderRound();
-    return el('section', { class: 'card no-print' }, el('h2', {}, '이름 넣은 결과 · 출석부 (엑셀)'),
+    return el('section', { class: 'card no-print' }, el('h2', {}, '이름 넣은 결과 (엑셀)'),
       matchBar(again),
       done ? el('div', { class: 'row' },
-        el('button', { class: schoolNames.size ? 'primary' : '', disabled: !schoolNames.size, onclick: merged }, '결과·출석부 엑셀 받기'),
+        el('button', { class: schoolNames.size ? 'primary' : '', disabled: !schoolNames.size, onclick: merged }, '이름 넣은 결과 엑셀'),
         el('button', { class: schoolNames.size ? 'gray' : 'primary', onclick: plain }, '결과 엑셀(학번·프로그램)')) : el('p', { class: 'muted small' }, '배정이 끝나면 여기서 이름을 넣은 결과 파일을 받습니다.'),
-      done ? el('p', { class: 'muted small' }, schoolNames.size ? '이름 옆 배정 프로그램과 프로그램별 출석부가 든 엑셀을 이 컴퓨터에서 만듭니다.' : '대조표를 열면 이름과 출석부가 든 엑셀을 받습니다.') : null);
+      done ? el('p', { class: 'muted small' }, schoolNames.size ? '이름은 이 컴퓨터에서만 넣습니다 · 아래 출석부에도 이름이 들어갑니다' : '대조표를 열면 결과와 출석부에 이름이 들어갑니다') : null);
   }
   /** 학교 설정: 전교생 코드 발급 · 고른 학생만 쪽지 · 전입생 */
   function schoolCodesCard(students) {
@@ -2104,7 +2118,7 @@
       d.round.authMode === 'SCHOOL' ? schoolResultCard() : null,
       el('section', { class: 'card' }, el('h2', {}, '명단'), tabs, filter,
         el('div', { class: 'row' }, el('div', { class: 'grow' }, find), d.round.authMode === 'ANON' ? null : el('button', { class: 'gray no-print', onclick: () => transferIn() }, '전입생 추가')),
-        el('div', { class: 'table-wrap' }, el('table', { class: 'grouped' }, el('thead', {}, head), body)))];
+        el('div', { class: 'table-wrap scroll-box' }, el('table', { class: 'grouped' }, el('thead', {}, head), body)))];
   }
   let listBy = 'class'; // 명단 묶어 보기: 반별 | 프로그램별
 
@@ -2355,14 +2369,34 @@
       dates.value = Array.from({ length: n }, (_, i) => { const x = new Date(d0.getTime() + i * 7 * 86400000); return `${x.getMonth() + 1}/${x.getDate()}`; }).join(', ');
     };
     const url = (fmt) => `${base()}/attendance?` + new URLSearchParams({ sessions: sessions.value || '17', blank: blank.value || '0', teacher: who.value, dates: dates.value.split(/[,\n]+/).map((x) => x.trim()).join(','), ...(prog.value ? { program: prog.value } : {}), ...(fmt === 'csv' ? { format: 'csv' } : {}) });
+    // 한글·엑셀은 이 컴퓨터에서 만든다. 이름은 서버에 있으면 그것을, 없으면(이름 잠금) 열어 둔 대조표의 것을 넣는다
+    const local = !d.students.some((x) => x.name); // 서버에 이름이 없다
+    const pages = () => HwpxForm.attendancePages(model());
+    const model = () => ({
+      title: d.round.title, teacher: who.value.trim(), sessions: Number(sessions.value) || 17, blankRows: Math.min(10, Math.max(0, Number(blank.value) || 0)),
+      dates: dates.value.split(/[,\n]+/).map((x) => x.trim()).filter(Boolean),
+      groups: d.programs.filter((p) => !prog.value || String(p.id) === prog.value).map((p) => ({ name: p.name, place: p.place,
+        students: d.students.filter((x) => x.result && x.result.programId === p.id).sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number)
+          .map((x) => ({ no: WorkbookForm.studentNo(x), name: x.name || schoolNames.get(sKey(x)) || '' })) })) });
+    const file = (ext) => `${d.round.title}_출석부${prog.value ? '_' + prog.selectedOptions[0].textContent : ''}.${ext}`;
+    // PDF: 이름이 서버에 없으면 인쇄 창에서 「PDF로 저장」(이름이 서버를 거치지 않는다)
+    const printOut = () => {
+      const sheet = el('div', { class: 'print-root att-print' }, pages().map((pg) => el('div', { class: 'print-page' }, el('h3', {}, pg.name), el('p', {}, pg.sub),
+        el('table', {}, el('thead', {}, el('tr', {}, pg.head.map((h) => el('th', {}, h)))), el('tbody', {}, pg.rows.map((r) => el('tr', {}, r.map((v) => el('td', {}, v)))))))));
+      document.body.append(sheet);
+      document.body.classList.add('printing-area');
+      try { window.print(); } finally { document.body.classList.remove('printing-area'); sheet.remove(); }
+    };
     return el('section', { class: 'card no-print' }, el('h2', {}, '출석부'),
       el('div', { class: 'row' },
         el('label', { class: 'grow' }, '시수 ', sessions), el('label', { class: 'grow' }, '빈 줄 ', blank), el('div', { class: 'grow' }, prog)),
       dates,
       el('div', { class: 'row' }, el('span', { class: 'muted small' }, '매주 같은 요일로 채우기'), start, el('button', { class: 'mini gray', onclick: fillWeekly }, '채우기'), el('div', { class: 'grow' }, who)),
       el('div', { class: 'row' },
-        el('button', { class: 'primary grow', onclick: () => { location.href = url('pdf'); } }, '출석부 PDF'),
-        el('button', { class: 'gray', onclick: () => { location.href = url('csv'); } }, '엑셀(CSV)')));
+        el('button', { class: 'primary grow', onclick: () => { if (local) printOut(); else location.href = url('pdf'); } }, local ? 'PDF · 인쇄' : 'PDF'),
+        el('button', { class: 'grow', onclick: () => downloadBlob(file('hwpx'), new Blob([HwpxForm.buildAttendanceHwpx(model())], { type: 'application/hwp+zip' })) }, '한글(hwpx)'),
+        el('button', { class: 'grow', onclick: () => downloadBlob(file('xlsx'), xlsxBlob(WorkbookForm.buildAttendanceBook(pages()))) }, '엑셀')),
+      local ? el('p', { class: 'muted small' }, schoolNames.size ? '이름 포함 · 대조표 열림' : '학번만 · 위에서 대조표를 열면 이름이 들어갑니다') : null);
   }
 
   // ───────── 파일 · 인쇄 ─────────

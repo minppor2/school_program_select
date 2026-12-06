@@ -8,6 +8,7 @@
   const framed = window.top !== window.self;
   const LABEL = { scheduled: '시작 예정', open: '신청 중', published: '결과 발표' };
   const gradeName = (g) => (g ? `${g}학년` : '전교생');
+  const fail = (e) => el('div', { class: 'banner bad', role: 'alert' }, e.message);
   let school = null;
   let grade = 0; // 고른 학년(0 = 전체 보기)
   try { grade = Number(localStorage.getItem('portal-grade')) || 0; } catch (e) { /* 기억하지 못해도 된다 */ }
@@ -24,7 +25,30 @@
       schoolName ? el('p', { class: 'front-sub' }, schoolName) : null);
   }
 
+  // 코드를 나눠 준 학교: 신청코드 하나로 먼저 들어온다(학년·반·번호를 묻지 않는다)
+  function drawLogin() {
+    const code = el('input', { type: 'text', class: 'code-input', id: 'code', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', maxlength: '9', placeholder: 'XXXX-XXXX', enterkeyhint: 'go' });
+    const btn = el('button', { class: 'primary big', type: 'submit' }, '시작');
+    const msg = el('div', {});
+    mount(root, head(school.schoolName),
+      el('section', { class: 'card' }, el('form', { autocomplete: 'off', onsubmit: async (ev) => {
+        ev.preventDefault();
+        btn.disabled = true;
+        try {
+          await api('POST', '/api/student/portal/login', { slug, code: code.value });
+          await start();
+        } catch (e) { msg.replaceChildren(fail(e)); btn.disabled = false; }
+      } }, el('label', { for: 'code' }, '신청코드'), code, msg, btn)));
+    setTimeout(() => code.focus(), 0);
+  }
+  async function logout() {
+    try { await api('POST', '/api/student/logout', {}); } catch (e) { /* 화면은 어쨌든 비운다 */ }
+    start();
+  }
+
   function draw() {
+    if (school.codeLogin && !school.me && !framed) return drawLogin();
+    if (school.me) grade = 0; // 들어온 학생에게는 자기 모집만 온다
     const grades = [...new Set(school.items.map((it) => it.grade).filter(Boolean))].sort((a, b) => a - b);
     if (grade && !grades.includes(grade)) grade = 0;
     // 내 학년 모집과 전교생 대상 모집을 함께 보여 준다
@@ -33,7 +57,7 @@
       const inner = [
         el('div', { class: 'grow' }, el('b', {}, it.title),
           el('span', {}, [gradeName(it.grade), it.status === 'open' && it.deadlineAt ? `마감 ${fmtShort(it.deadlineAt)}` : it.status === 'scheduled' && it.openAt ? `${fmtShort(it.openAt)} 시작` : null].filter(Boolean).join(' · '))),
-        el('span', { class: 'state ' + (it.status === 'published' ? 'ok' : it.status === 'open' ? 'todo' : '') }, LABEL[it.status])];
+        el('span', { class: 'state ' + (it.status === 'published' || it.submitted ? 'ok' : it.status === 'open' ? 'todo' : '') }, it.result ? it.result.programName : it.status === 'open' && it.submitted ? '신청 완료' : LABEL[it.status])];
       return framed
         ? el('button', { type: 'button', class: 'prog row slot as-link', onclick: () => { location.href = '/preview/student?url=' + encodeURIComponent(it.url); } }, inner) // 미리보기: 틀 안에서 그 모집의 화면으로
         : el('a', { class: 'prog row slot', href: it.url }, inner);
@@ -48,10 +72,11 @@
     const done = mine.filter((it) => it.status === 'published');
     mount(root,
       head(school.schoolName),
-      grades.length ? el('div', { class: 'seg grades', role: 'group', 'aria-label': '학년 고르기' }, pick(0), grades.map(pick)) : null,
+      school.me ? el('div', { class: 'portal-me' }, el('b', {}, `${school.me.grade}학년 ${school.me.class}반 ${school.me.number}번`), el('button', { type: 'button', class: 'mini gray', onclick: logout }, '나가기'))
+        : grades.length ? el('div', { class: 'seg grades', role: 'group', 'aria-label': '학년 고르기' }, pick(0), grades.map(pick)) : null,
       open.length ? el('section', { class: 'card' }, el('h2', {}, '신청'), open.map(row)) : null,
       done.length ? el('section', { class: 'card' }, el('h2', {}, '배정 결과'), done.map(row)) : null,
-      mine.length ? null : el('div', { class: 'banner info' }, grade ? `${gradeName(grade)} 대상으로 신청을 받거나 결과를 발표한 모집이 없습니다` : '지금 신청을 받거나 결과를 발표한 모집이 없습니다'));
+      mine.length ? null : el('div', { class: 'banner info' }, grade ? `${gradeName(grade)} 대상으로 신청을 받거나 결과를 발표한 모집이 없습니다` : school.me ? '지금 열린 신청이나 발표된 결과가 없습니다' : '지금 신청을 받거나 결과를 발표한 모집이 없습니다'));
   }
 
   async function start() {

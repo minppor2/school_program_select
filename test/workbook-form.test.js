@@ -297,3 +297,30 @@ test('학생 대조표의 수식: 적힌 수식을 그대로 계산하면 학번
   });
   assert.equal(book.calc(T, `F${codes.length + 2}`), ''); // 명단 아래 빈 줄
 });
+
+test('출석부: 엑셀·한글이 같은 쪽 내용을 쓰고, 시수가 많으면 20칸씩 쪽을 나눈다', async () => {
+  const H = require('../public/hwpx-form');
+  const m = { title: '동아리', teacher: '담당', sessions: 25, blankRows: 2, dates: ['3/10', '3/17'], groups: [
+    { name: '축구 <A&B>', place: '운동장', students: [{ no: '10101', name: '김하늘' }, { no: '10102', name: '' }] },
+    { name: '밴드', place: '', students: [{ no: '10103', name: '이바다' }] }] };
+  const pages = H.attendancePages(m);
+  assert.deepEqual(pages.map((p) => [p.name, p.head.length, p.rows.length]), [['축구 <A&B> 출석부 (1~20회)', 24, 4], ['축구 <A&B> 출석부 (21~25회)', 9, 4], ['밴드 출석부 (1~20회)', 24, 3], ['밴드 출석부 (21~25회)', 9, 3]]);
+  assert.equal(pages[0].sub, '동아리 · 운동장 · 2명 · 지도교사: 담당');
+  assert.deepEqual(pages[0].head.slice(0, 5), ['연번', '학번', '이름', '3/10', '3/17']);
+  assert.deepEqual(pages[0].rows[0].slice(0, 3), ['1', '10101', '김하늘']);
+  // 엑셀: 한 시트, 쪽 나눔 3번, 칸이 많아 가로
+  const book = W.buildAttendanceBook(pages);
+  const rows = await R.bufferToRows(toBuffer(book));
+  assert.ok(rows.some((r) => r[0] === '밴드 출석부 (21~25회)'));
+  const raw = Buffer.from(book).toString('utf8');
+  assert.match(raw, /<rowBreaks count="3"/);
+  assert.match(raw, /orientation="landscape"/);
+  // 한글: mimetype 이 맨 앞, 특수문자는 안전하게, 둘째 쪽부터 쪽 나눔
+  const hwpx = Buffer.from(H.buildAttendanceHwpx(m));
+  assert.equal(hwpx.toString('latin1', 30, 38), 'mimetype');
+  const text = hwpx.toString('utf8');
+  assert.ok(text.includes('축구 &lt;A&amp;B&gt; 출석부 (1~20회)'));
+  assert.ok(!text.includes('<A&B>'));
+  assert.equal(text.split('pageBreak="1"').length - 1, 3);
+  assert.ok(text.includes('김하늘'));
+});

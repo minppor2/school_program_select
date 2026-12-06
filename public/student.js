@@ -130,6 +130,16 @@
       } catch (e) {
         if (e.status !== 401) throw e;
       }
+      // 공통 화면에 코드로 이미 들어와 있으면 다시 묻지 않는다
+      if (info.round.codeOnly) {
+        try {
+          await api('POST', '/api/student/enter', { slug });
+          me = await api('GET', '/api/student/me');
+          return renderMain();
+        } catch (e) {
+          if (e.status !== 401) return mount(root, appbar(info.round), fail(e));
+        }
+      }
       renderLogin(info.round);
     } catch (e) {
       mount(root, el('div', { class: 'hero' }, el('h1', {}, '찜콩')), fail(e));
@@ -167,6 +177,7 @@
     };
     f.name = el('input', { type: 'text', id: 'name', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', placeholder: '이름', enterkeyhint: round.auth === 'PIN' ? 'next' : 'go' });
     f.pin = el('input', { type: 'text', class: 'code-input', id: 'pin', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', maxlength: '4', placeholder: '0000', enterkeyhint: 'go' });
+    const only = !!round.codeOnly && !PREVIEW; // 학교 공통 코드: 학년·반·번호 없이 코드만
     const btn = el('button', { class: 'primary big', type: 'submit' }, '시작');
     const msg = el('div', {});
     const form = el('form', { autocomplete: 'off', onsubmit: async (ev) => {
@@ -180,7 +191,7 @@
           draft = null; pending = null;
           return renderMain();
         } // 미리보기: 적은 학생으로 들어간다
-        await api('POST', '/api/student/login', { slug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), code: f.code.value, name: f.name.value, pin: f.pin.value });
+        await api('POST', '/api/student/login', only ? { slug, code: f.code.value } : { slug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), code: f.code.value, name: f.name.value, pin: f.pin.value });
         me = await api('GET', '/api/student/me');
         draft = null;
         renderMain();
@@ -189,7 +200,7 @@
         btn.disabled = false;
       }
     } },
-      round.auth === 'ANON' ? null : el('div', { class: 'three' }, f.grade, f.cls, f.number),
+      round.auth === 'ANON' || only ? null : el('div', { class: 'three' }, f.grade, f.cls, f.number),
       // 입장 방법은 모집마다 다르다: 개인 신청코드 / 이름 / 이름 + 입장 번호
       round.auth === 'CODE' || round.auth === 'ANON' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, '이름'), f.name],
       round.auth === 'PIN' ? [el('label', { for: 'pin' }, '입장 번호'), f.pin] : null,

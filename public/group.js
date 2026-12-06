@@ -115,6 +115,16 @@
       } catch (e) {
         if (e.status !== 401) throw e;
       }
+      // 공통 화면에 코드로 이미 들어와 있으면 다시 묻지 않는다
+      if (info.codeOnly) {
+        try {
+          await api('POST', '/api/student/enter', { slug: info.loginSlug });
+          view = await api('GET', `/api/student/group/${encodeURIComponent(key)}`);
+          return renderForm();
+        } catch (e) {
+          if (e.status !== 401) return mount(root, appbar(false), fail(e));
+        }
+      }
       renderLogin();
     } catch (e) {
       mount(root, el('div', { class: 'hero' }, el('h1', {}, '신청하기')), fail(e));
@@ -133,6 +143,7 @@
     const first = (info.slots && info.slots[0]) || (view && view.slots[0]) || { status: 'open' };
     const num = (label, max) => el('input', { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', maxlength: String(max), 'aria-label': label, placeholder: label, enterkeyhint: 'next' });
     const f = { grade: num('학년', 2), cls: num('반', 2), number: num('번호', 3) };
+    const only = !!info.codeOnly && !PREVIEW; // 학교 공통 코드: 학년·반·번호 없이 코드만
     f.code = el('input', { type: 'text', class: 'code-input', id: 'code', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', maxlength: '9', placeholder: 'XXXX-XXXX', enterkeyhint: 'go' });
     f.name = el('input', { type: 'text', id: 'name', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '40', placeholder: '이름', enterkeyhint: info.auth === 'PIN' ? 'next' : 'go' });
     f.pin = el('input', { type: 'text', class: 'code-input', id: 'pin', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', maxlength: '4', placeholder: '0000', enterkeyhint: 'go' });
@@ -149,7 +160,7 @@
           outcomes = []; flash = null; ranks = [null, null, null]; editing = false; repick.clear();
           return renderForm();
         } // 미리보기: 적은 학생으로 들어간다
-        await api('POST', '/api/student/login', { slug: info.loginSlug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), name: f.name.value, code: f.code.value, pin: f.pin.value });
+        await api('POST', '/api/student/login', only ? { slug: info.loginSlug, code: f.code.value } : { slug: info.loginSlug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), name: f.name.value, code: f.code.value, pin: f.pin.value });
         view = await api('GET', `/api/student/group/${encodeURIComponent(key)}`);
         renderForm();
       } catch (e) {
@@ -157,7 +168,7 @@
         btn.disabled = false;
       }
     } },
-      el('div', { class: 'three' }, f.grade, f.cls, f.number),
+      only ? null : el('div', { class: 'three' }, f.grade, f.cls, f.number),
       info.auth === 'CODE' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, info.auth === 'OPEN' ? '이름(별명)' : '이름'), f.name],
       info.auth === 'PIN' ? [el('label', { for: 'pin' }, '입장 번호'), f.pin] : null,
       msg, btn);
