@@ -746,3 +746,47 @@ table.roster-nums td.num { white-space: nowrap; color: var(--muted); width: 1%; 
 .front .demo-go:hover:not(:disabled) { background: rgba(25, 211, 154, 0.12); }
 .demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 12px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--brand); border-radius: 10px; background: var(--brand-tint); font-size: 0.92rem; }
 .demo-bar > span:first-of-type { color: var(--muted); margin-right: auto; }
+
+/* ───── 휴대전화로 보는 선생님 화면(보통 360~430px) ───── */
+@media (max-width: 899px) {
+  /* 학생 화면 미리보기는 넓은 화면에서만(좁은 화면에서는 내용을 가린다) */
+  .preview-dock { display: none !important; }
+}
+@media (max-width: 699px) {
+  html, body { overflow-x: hidden; }
+  main, main.wide { max-width: 100%; }
+  main * { min-width: 0; }
+  /* 머리줄: 학교 이름은 줄이고 단추는 작게 */
+  .appbar { gap: 6px; }
+  .appbar .row { gap: 6px; }
+  .appbar button.mini, .appbar button.inbox-btn, .appbar button.inbox-btn:hover:not(:disabled) { min-height: 36px; padding: 5px 9px; font-size: 0.8rem; }
+  .appbar .inbox-btn::after { content: none; }
+  .appbar-title { font-size: 0.92rem; gap: 8px; }
+  /* 단추 줄: 밀려 나가지 않게 줄을 바꾸고 폭을 나눠 쓴다 */
+  .row { flex-wrap: wrap; }
+  .row > .grow { flex: 1 1 140px; }
+  .card .row > button:not(.mini):not(.link) { flex: 1 1 auto; }
+  .card { padding-left: 16px; padding-right: 16px; }
+  input, select, textarea { max-width: 100%; }
+  /* 단계·탭 줄: 글자가 넘치면 줄이고, 탭은 옆으로 민다 */
+  .steps { font-size: 0.8rem; }
+  .steps.tabs { overflow-x: auto; scrollbar-width: none; }
+  .steps.tabs li button { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+  .stats { gap: 6px; }
+  .stat { padding: 10px 4px; font-size: 0.8rem; }
+  .demo-bar { gap: 8px; }
+  .demo-bar { padding: 8px 12px; font-size: 0.85rem; }
+  .demo-bar > b { flex: 0 0 auto; }
+  .demo-bar > span:first-of-type { flex: 1 1 60%; margin: 0; }
+  .card .row > button.grow { flex: 1 1 0; padding-left: 6px; padding-right: 6px; white-space: nowrap; font-size: 0.92rem; }
+  .demo-bar button { flex: 1 1 40%; }
+  /* 학번·상태·단추 한 줄(이름 없는 명단) */
+  table.cards.slim tr { grid-template-columns: auto 1fr auto; align-items: center; padding: 8px 10px; }
+  table.cards.slim td:nth-child(2) { font-weight: 500; }
+  table.cards.slim td:nth-child(3) { grid-column: auto; margin: 0; font-size: inherit; }
+  table.cards.slim td .row button { flex: 0 0 auto; }
+  .scroll-box { max-height: 58vh; }
+  .url { overflow-wrap: anywhere; }
+  .title-line h1 { font-size: 1.35rem; }
+  table.grouped td, table.grouped th { padding-left: 8px; padding-right: 8px; }
+}

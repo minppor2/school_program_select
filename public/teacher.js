@@ -1077,12 +1077,22 @@
       { id: 'programs', label: '프로그램', done: d.programs.length > 0, node: plain(programsCard()) },
       schoolWay() ? null : { id: 'auth', label: '입장', done: true, node: el('div', {}, plain(authCard()), ['CODE', 'ANON'].includes(d.round.authMode) ? plain(codesIssueCard()) : null) },
       { id: 'time', label: '시각', done: true, node: plain(settingsCard()) },
-      { id: 'qr', label: 'QR', done: true, node: plain(qrCard()) },
+      schoolWay() ? null : { id: 'qr', label: 'QR', done: true, node: plain(qrCard()) },
       { id: 'more', label: '추가', done: true, node: el('section', { class: 'card' }, el('div', { class: 'more-body' }, [noticeCard(), preassignCard(), restrictionsCard(), d.round.fcfs ? null : avoidCard()].filter(Boolean))) },
     ]));
-    if (st === 'OPEN') parts.push(openNext(), statsCard(), pendingCard(), qrCard(), noticeCard(), preassignCard());
+    if (st === 'OPEN') parts.push(openNext(), statsCard(), ...tabs([
+      { id: 'pending', label: `미제출 ${unresolved().length}`, done: true, node: pendingCard() },
+      { id: 'qr', label: 'QR', done: true, node: qrCard() },
+      { id: 'more', label: '안내 · 미리 배정', done: true, node: el('div', {}, [noticeCard(), preassignCard()].filter(Boolean)) },
+    ], { plain: true, key: 'open' + d.round.id }));
     if (st === 'CLOSED') parts.push(closedNext(), statsCard(), pendingCard());
-    if (st === 'REVIEW' || st === 'PUBLISHED') parts.push(reviewNext(), resultCards(), attendanceCard());
+    if (st === 'REVIEW' || st === 'PUBLISHED') {
+      const [stats, anon, school, list] = resultCards();
+      parts.push(reviewNext(), stats, ...tabs([
+        { id: 'list', label: '명단', done: true, node: list },
+        { id: 'files', label: '내려받기 · 출석부', done: true, node: el('div', {}, [anon, school, attendanceCard()].filter(Boolean)) },
+      ], { plain: true, key: 'result' + d.round.id }));
+    }
     parts.push(autoDeleteCard(), deleteLink());
     mount(root, parts);
   }
@@ -1671,13 +1681,6 @@
     const goSchool = () => { location.hash = 'school'; renderSchool().catch((e) => tell(e.message)); };
     const miss = on ? d.students.filter((x) => !x.hasCode) : [];
     const lock = el('input', { type: 'checkbox', checked: !!d.round.deviceLock, onchange: action(box, async () => { await api('PUT', `${base()}/auth`, { authMode: 'SCHOOL', deviceLock: lock.checked }); await refresh(); }) });
-    const run = async () => { await makeSlips(d.students.filter((x) => x.hasCode), d.round.id); renderRound(); };
-    const slips = action(box, async () => {
-      if (schoolCodes.size) return run();
-      await ask('대조표 파일을 열어 주세요\n코드는 서버에 원문이 없어, 내 컴퓨터의 대조표에서 읽어 쪽지를 만듭니다.', '대조표 열기');
-      openMatchFile(run);
-    });
-    const showing = schoolIssued && slipsAt === d.round.id;
     return el('div', {},
       el('section', { class: 'card' }, el('h2', {}, d.students.length ? `명부 · ${d.students.length}명` : '명부'),
         on ? el('p', { class: 'muted' }, [...byClass].map(([k, n]) => `${k.replace('-', '학년 ')}반 ${n}명`).join(' · ')) : null,
@@ -1687,8 +1690,7 @@
         prep ? el('p', {}, el('button', { class: d.students.length ? '' : 'primary', disabled: !d.schoolStudents, onclick: pick }, d.students.length ? '학생 다시 고르기' : '학생 고르기')) : null,
         on ? el('div', { class: 'row target-row' }, el('span', { class: 'muted small' }, '선택'),
           prep ? el('label', { class: 'inline' }, lock, '기기 고정') : null,
-          d.students.some((x) => x.hasCode) ? el('button', { class: 'gray mini', onclick: slips }, '코드 쪽지 인쇄') : null) : null),
-      showing ? el('div', {}, matchBar(() => renderRound(), true), schoolSlipsCard('', d.students, () => renderRound())) : null);
+          el('button', { class: 'link', onclick: goSchool }, '코드 쪽지는 학교 설정에서')) : null));
   }
   /** 결과 화면(학교 코드 모집): 이름은 선생님 컴퓨터의 대조표와 맞춘다 */
   function schoolResultCard() {
@@ -1955,7 +1957,7 @@
       el('td', { class: 'no-print' }, el('div', { class: 'row' },
         el('button', { class: 'mini', onclick: () => proxyDialog(s) }, s.app ? '수정' : '대신 입력'),
         !s.app && d.round.allowNoPref ? el('button', { class: 'mini gray', onclick: () => noPrefDialog(s) }, '희망 없음') : null,
-        ['CODE', 'ANON', 'SCHOOL'].includes(d.round.authMode) ? el('button', { class: 'mini gray', onclick: action(box, async () => {
+        ['CODE', 'ANON'].includes(d.round.authMode) ? el('button', { class: 'mini gray', onclick: action(box, async () => {
           await ask(`${sName(s)} 학생의 코드를 다시 발급할까요?\n이전 코드는 쓸 수 없게 됩니다.`);
           issued = (await api('POST', `${base()}/students/${s.id}/code`, {})).codes; await refresh();
         }) }, '코드 재발급') : null,
@@ -1964,7 +1966,7 @@
           await ask(`${sName(s)} 학생의 기기 고정을 풀까요?\n다음에 처음 들어오는 기기가 새로 고정됩니다. 신청 내용은 그대로입니다.`);
           await api('POST', `${base()}/students/${s.id}/device-reset`, {}); await refresh();
         }) }, s.blockedAt ? '다른 기기 시도 · 풀기' : '기기 풀기') : null)));
-    const table = (list) => el('div', { class: 'table-wrap' }, el('table', { class: 'cards' }, el('thead', {}, el('tr', {}, ['학번', '이름', '신청', ''].filter((h) => !teacher.codeOnly || h !== '이름').map((h) => el('th', {}, h)))), el('tbody', {}, list.map(rowOf))));
+    const table = (list) => el('div', { class: 'table-wrap scroll-box' }, el('table', { class: teacher.codeOnly ? 'cards slim' : 'cards' }, el('thead', {}, el('tr', {}, ['학번', '이름', '신청', ''].filter((h) => !teacher.codeOnly || h !== '이름').map((h) => el('th', {}, h)))), el('tbody', {}, list.map(rowOf))));
     return el('section', { class: 'card' }, el('h2', {}, `미제출 ${miss.length}명`), box,
       miss.length ? table(miss) : null,
       el('details', {}, el('summary', {}, `제출 ${done.length}명`), done.length ? table(done) : null));
@@ -2414,9 +2416,7 @@
     const printOut = () => {
       const sheet = el('div', { class: 'print-root att-print' }, pages().map((pg) => el('div', { class: 'print-page' }, el('h3', {}, pg.name), el('p', {}, pg.sub),
         el('table', {}, el('thead', {}, el('tr', {}, pg.head.map((h) => el('th', {}, h)))), el('tbody', {}, pg.rows.map((r) => el('tr', {}, r.map((v) => el('td', {}, v)))))))));
-      document.body.append(sheet);
-      document.body.classList.add('printing-area');
-      try { window.print(); } finally { document.body.classList.remove('printing-area'); sheet.remove(); }
+      printSheet(sheet);
     };
     return el('section', { class: 'card no-print' }, el('h2', {}, '출석부'),
       el('div', { class: 'row' },
@@ -2439,9 +2439,20 @@
   const toCsvText = (rows) => '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
   const download = (name, textContent) => downloadBlob(name, new Blob([textContent], { type: 'text/csv;charset=utf-8' }));
   function downloadBlob(name, blob) {
+    // 카카오톡·네이버 같은 앱 안의 화면은 파일을 받지 못한다
+    if (/KAKAOTALK|NAVER.inapp|Instagram|FBAN|FBAV/i.test(navigator.userAgent)) tell('이 앱 안에서는 파일이 받아지지 않을 수 있습니다. 크롬·사파리·삼성 인터넷으로 열어 주세요.');
     const a = el('a', { href: URL.createObjectURL(blob), download: name });
     document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); // 느린 기기에서 받기 전에 주소가 사라지지 않게 넉넉히
+  }
+  /** 종이에 이 부분만 찍는다. 휴대전화·사파리는 인쇄 창을 띄우고 바로 돌아오므로, 인쇄가 끝났다는 신호를 받은 뒤에 치운다 */
+  function printSheet(sheet) {
+    for (const old of document.querySelectorAll('body > .print-root')) old.remove();
+    document.body.append(sheet);
+    document.body.classList.add('printing-area');
+    const clean = () => { window.removeEventListener('afterprint', clean); document.body.classList.remove('printing-area'); sheet.remove(); };
+    window.addEventListener('afterprint', clean);
+    setTimeout(() => window.print(), 50); // 화면에 붙은 뒤에 인쇄 창을 연다
   }
   function printArea() {
     const src = document.querySelector('.print-area');
@@ -2449,9 +2460,7 @@
     const sheet = el('div', { class: 'print-root' });
     sheet.append(src.cloneNode(true)); // 탭·칸 안에 들어 있어도 종이에는 이 부분만 나오게 맨 바깥으로 베껴 놓는다
     for (const x of sheet.querySelectorAll('.no-print')) x.remove();
-    document.body.append(sheet);
-    document.body.classList.add('printing-area');
-    try { window.print(); } finally { document.body.classList.remove('printing-area'); sheet.remove(); }
+    printSheet(sheet);
   }
 
   boot();
