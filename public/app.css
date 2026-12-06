@@ -699,3 +699,22 @@ main.wide:has(.school-page) { max-width: 1180px; }
 /* 모집 명부: 대상 고르기 · 쪽지 인쇄 · 기기 고정을 한 줄에 */
 .target-row { align-items: center; gap: 10px; flex-wrap: wrap; }
 .target-row label.inline { margin: 0 0 0 4px; }
+
+/* ── 메인(첫 화면)과 안쪽 화면을 한 벌로: 짙은 초록 머리줄 + 찜콩 글자 ── */
+.appbar {
+  background: #04211a; color: #fff; -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: 0 0 0 100vmax #04211a; clip-path: inset(0 -100vmax); /* 가운데 정렬된 본문 밖까지 띠를 잇는다 */
+  margin-bottom: 14px;
+}
+.appbar-title { color: #fff; gap: 12px; }
+.appbar-title::before {
+  content: "찜콩"; width: auto; height: auto; background: none;
+  font-family: "Dongle", "Pretendard Variable", sans-serif; font-weight: 700; font-size: 2rem; line-height: 0.8; color: #19d39a;
+  padding-right: 12px; border-right: 1px solid #2b6b58;
+}
+.appbar button.gray, .appbar button.inbox-btn, .appbar button.inbox-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); color: #e3f2ec; }
+.appbar .inbox-btn::after { color: #e3f2ec; }
+.appbar .inbox-btn .icon-mail { color: #19d39a; }
+.appbar button:focus-visible { outline-color: #19d39a; }
+@media (hover: hover) { .appbar button.gray:hover:not(:disabled), .appbar button.inbox-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.17); } }
+.hero { background: #04211a linear-gradient(135deg, #0a3a28 0%, #04211a 100%); }
