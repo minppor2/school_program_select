@@ -53,6 +53,8 @@ function createApp(opts = {}) {
   // 접속자가 직접 보낸 X-Forwarded-For 첫 값은 속일 수 있으므로, 이 값을 정하면 다른 머리말은 보지 않는다.
   // 이름 저장 잠금: 켜면 이 서버에는 학생 이름·학년·반을 저장할 수 없다(코드만 쓰는 모집만). 학교 밖 서버에 올릴 때 켠다
   const codeOnly = !!opts.codeOnly;
+  const demoOn = opts.demo !== false; // 체험해 보기(가입 없이 가상 학교를 만들어 둘러본다)
+  const DEMO_HOURS = 3, DEMO_MAX = Number(opts.demoMax) || 60, DEMO_PER_IP = Number(opts.demoPerIp) || 40;
   const NAMES_LOCKED = '이 서버는 학생 이름을 저장하지 않도록 잠겨 있습니다. 모집의 「입장」에서 인원을 정하고 코드를 발급해 주세요.';
   // 자동 삭제: 결과를 발표하고 이 날수가 지난 모집은 서버에서 지운다(0 이면 지우지 않는다)
   const autoDeleteDays = Number.isFinite(Number(opts.autoDeleteDays)) && Number(opts.autoDeleteDays) > 0 ? Math.floor(Number(opts.autoDeleteDays)) : 0;
@@ -124,6 +126,7 @@ function createApp(opts = {}) {
     db.run('DELETE FROM teacher_sessions WHERE expires_at <= ?', iso());
     db.run('DELETE FROM student_sessions WHERE expires_at <= ?', iso());
     db.run('DELETE FROM portal_sessions WHERE expires_at <= ?', iso());
+    purgeDemos();
   };
 
   /** 결과를 발표하고 정한 날수가 지난 모집을 지운다(딸린 명부·신청·결과·문의도 함께). 한 시간에 한 번만 살핀다 */
@@ -734,9 +737,9 @@ function createApp(opts = {}) {
 
   route('GET', '/api/teacher/me', (ctx) => {
     const t = teacherOf(ctx.req);
-    if (!t) return { teacher: null, signupCodeRequired: !!signupCode };
+    if (!t) return { teacher: null, signupCodeRequired: !!signupCode, demoOn };
     purgeOld();
-    return { teacher: { name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
+    return { demoOn, teacher: { demo: isDemo(t.school_id), name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
   /** 대상 학년: 0 은 전교생, 1~6 은 그 학년 */
@@ -2963,6 +2966,110 @@ function createApp(opts = {}) {
     const s = needStudent(ctx);
     needConsent(db.get('SELECT * FROM rounds WHERE id = ?', s.round_id), s);
     return saveApplication({ roundId: s.round_id, student: s, actor: 'student', kind: 'SUBMITTED', prefs: ctx.body.prefs, note: '', requestId: ctx.body.requestId, baseVersion: ctx.body.baseVersion });
+  });
+
+  // ───────── 체험해 보기 ─────────
+  // 가입 없이 가상 학교 하나를 만들어 교사·학생 화면을 둘러본다. 가상 자료만 들어 있고 몇 시간 뒤 통째로 지운다.
+  /** 학교 하나를 통째로 지운다(체험 학교 전용): school_id · teacher_id 가 달린 모든 표에서 */
+  function deleteSchool(id) {
+    const tables = db.all("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").map((x) => x.name);
+    const has = (t, col) => db.all(`PRAGMA table_info(${t})`).some((c) => c.name === col);
+    db.tx(() => {
+      db.raw.exec('PRAGMA defer_foreign_keys = ON');
+      for (const t of tables) if (has(t, 'teacher_id')) db.run(`DELETE FROM ${t} WHERE teacher_id IN (SELECT id FROM teachers WHERE school_id = ?)`, id);
+      db.run('DELETE FROM rounds WHERE school_id = ?', id); // 명부·프로그램·신청·결과가 따라 지워진다
+      db.run('DELETE FROM school_students WHERE school_id = ?', id);
+      for (const t of tables) if (t !== 'schools' && has(t, 'school_id')) db.run(`DELETE FROM ${t} WHERE school_id = ?`, id);
+      db.run('DELETE FROM schools WHERE id = ? AND demo_at IS NOT NULL', id);
+    });
+  }
+  function purgeDemos() {
+    const old = new Date(now().getTime() - DEMO_HOURS * 3600000).toISOString();
+    for (const x of db.all('SELECT id FROM schools WHERE demo_at IS NOT NULL AND demo_at <= ?', old)) deleteSchool(x.id);
+  }
+  const isDemo = (schoolId) => !!db.get('SELECT demo_at FROM schools WHERE id = ?', schoolId).demo_at;
+  /** 이 서버의 다른 길을 교사 자격으로 안에서 부른다(체험 자료를 화면과 똑같은 길로 넣는다) */
+  async function inner(cookie, method, path, body) {
+    const req = { method, headers: { cookie, host: 'demo' }, socket: { remoteAddress: 'demo' } };
+    const h = {};
+    const res = { getHeader: (k) => h[k], setHeader: (k, v) => { h[k] = v; } };
+    for (const r of routes) {
+      if (r.method !== method) continue;
+      const m = path.match(r.re);
+      if (m) return r.handler({ req, res, params: Object.fromEntries(r.keys.map((k, i) => [k, m[i + 1]])), body: body || {}, query: new URLSearchParams() });
+    }
+    throw new Error('체험: 길 없음 ' + path);
+  }
+  const DEMO_CLUBS = [['축구부', '운동장', 16], ['농구부', '체육관', 14], ['배드민턴부', '강당', 14], ['밴드부', '음악실', 10], ['댄스부', '무용실', 12],
+    ['미술부', '미술실', 12], ['코딩부', '컴퓨터실', 14], ['보드게임부', '2-3 교실', 14], ['요리부', '가사실', 12], ['독서토론부', '도서관', 12]];
+  const DEMO_SPORTS = [['풋살', '운동장', 25], ['피구', '체육관', 25], ['줄넘기', '강당', 25], ['탁구', '탁구실', 25], ['플라잉디스크', '운동장', 25]];
+  route('POST', '/api/demo/start', async ({ req, res }) => {
+    if (!demoOn) throw new HttpError(404, 'NOT_FOUND', '찾을 수 없습니다.');
+    const ipKey = 'demo:' + clientIp(req);
+    if (isLocked(ipKey, DEMO_PER_IP)) throw new HttpError(429, 'TOO_MANY', '체험을 너무 여러 번 만들었습니다. 잠시 후 다시 해 주세요.');
+    addFail(ipKey, 60 * 60000);
+    purgeDemos();
+    // 체험 학교가 너무 많으면 오래된 것부터 지운다
+    const live = db.all('SELECT id FROM schools WHERE demo_at IS NOT NULL ORDER BY demo_at');
+    for (const x of live.slice(0, Math.max(0, live.length - DEMO_MAX + 1))) deleteSchool(x.id);
+    const schoolId = db.run('INSERT INTO schools (name, created_at, demo_at) VALUES (?,?,?)', '체험 중학교', iso(), iso()).lastInsertRowid;
+    // 체험 선생님: 비밀번호로는 들어올 수 없다(이 접속으로만 쓴다)
+    const tid = db.run("INSERT INTO teachers (school_id, login_id, name, pw_salt, pw_hash, created_at, role) VALUES (?,?,?,?,?,?,'ADMIN')",
+      schoolId, 'demo-' + crypto.randomBytes(9).toString('hex'), '체험 선생님', crypto.randomBytes(16).toString('hex'), crypto.randomBytes(64).toString('hex'), iso()).lastInsertRowid;
+    const token = newSession('teacher_sessions', 'teacher_id', tid, DEMO_HOURS * 60);
+    const ck = 'tt=' + token;
+    try {
+      const students = [];
+      for (let c = 1; c <= 5; c++) for (let n = 1; n <= 25; n++) students.push({ grade: 1, class: c, number: n });
+      await inner(ck, 'PUT', '/api/teacher/school/numbers', { students });
+      await inner(ck, 'POST', '/api/teacher/school/codes', { mode: 'missing' }); // 코드는 버린다(체험에서는 「학생으로 들어가 보기」나 다시 발급으로 쓴다)
+      const year = now().getFullYear();
+      const programs = (list) => list.map(([name, place, target]) => ({ name, description: '', place, target, maxCapacity: null }));
+      // ① 희망 조사 동아리: 접수 중, 105명이 이미 냈다 → 마감·배정·발표를 바로 해 볼 수 있다
+      const a = (await inner(ck, 'POST', '/api/teacher/rounds', { title: '동아리 신청', year, grade: 1 })).id;
+      await inner(ck, 'PUT', `/api/teacher/rounds/${a}/school-students`, { students });
+      await inner(ck, 'PUT', `/api/teacher/rounds/${a}/programs`, { programs: programs(DEMO_CLUBS) });
+      await inner(ck, 'POST', `/api/teacher/rounds/${a}/open`, {});
+      const pids = programsOf(a).map((p) => p.id);
+      const weight = [9, 6, 6, 5, 5, 3, 4, 3, 4, 2]; // 인기 차이: 몰리는 곳과 남는 곳이 생긴다
+      const pick = () => { let r = crypto.randomInt(weight.reduce((x, y) => x + y, 0)); for (let i = 0; i < weight.length; i++) { r -= weight[i]; if (r < 0) return pids[i]; } return pids[0]; };
+      const rows = studentsOf(a);
+      rows.forEach((st, i) => {
+        if (i % 6 === 5) return; // 여섯에 하나는 아직 안 냈다
+        const prefs = [];
+        while (prefs.length < 3) { const p = pick(); if (!prefs.includes(p)) prefs.push(p); }
+        saveApplication({ roundId: a, student: st, actor: 'student', kind: 'SUBMITTED', prefs, note: '', requestId: 'demo-' + crypto.randomBytes(12).toString('hex'), baseVersion: 0 });
+      });
+      // ② 선착순 스포츠클럽: 준비까지만 → 「접수 시작」부터 해 볼 수 있다
+      const b = (await inner(ck, 'POST', '/api/teacher/rounds', { title: '스포츠클럽 (선착순)', year, grade: 1 })).id;
+      await inner(ck, 'PUT', `/api/teacher/rounds/${b}/mode`, { mode: 'FCFS' });
+      await inner(ck, 'PUT', `/api/teacher/rounds/${b}/school-students`, { students });
+      await inner(ck, 'PUT', `/api/teacher/rounds/${b}/programs`, { programs: programs(DEMO_SPORTS) });
+    } catch (e) {
+      console.error('[demo]', e && e.message);
+      deleteSchool(schoolId);
+      throw e;
+    }
+    audit(schoolId, null, `teacher:${tid}`, 'DEMO_CREATED');
+    setCookie(res, 'tt', token, DEMO_HOURS * 3600);
+    return { ok: true };
+  });
+  // 체험 학교의 학생 한 명으로 학생 화면에 들어간다(코드 없이). 체험 학교에서만 된다
+  route('POST', '/api/demo/student', (ctx) => {
+    const t = needTeacher(ctx);
+    if (!isDemo(t.school_id)) throw new HttpError(404, 'NOT_FOUND', '찾을 수 없습니다.');
+    // 아직 신청하지 않은 학생을 먼저 고른다(신청부터 해 볼 수 있게)
+    const all = db.all('SELECT * FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL ORDER BY grade, class, number', t.school_id);
+    const done = new Set(db.all("SELECT st.grade, st.class, st.number FROM applications a JOIN students st ON st.id = a.student_id WHERE a.school_id = ?", t.school_id).map((x) => `${x.grade}-${x.class}-${x.number}`));
+    const fresh = all.filter((x) => !done.has(`${x.grade}-${x.class}-${x.number}`));
+    const list = fresh.length ? fresh : all;
+    if (!list.length) throw bad('체험할 학생이 없습니다. 학교 설정에서 코드를 발급해 주세요.');
+    const ss = list[crypto.randomInt(list.length)];
+    const old = cookies(ctx.req).st; // 앞서 체험하던 학생의 접속은 끊는다
+    if (old) db.run('DELETE FROM student_sessions WHERE token_hash = ?', sha256(old));
+    setCookie(ctx.res, 'st', '', 0);
+    openPortal(ctx.res, ss);
+    return { url: '/s/' + schoolSlug(t.school_id), student: { grade: ss.grade, class: ss.class, number: ss.number } };
   });
 
   // ───────── HTTP 처리 ─────────

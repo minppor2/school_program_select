@@ -179,6 +179,7 @@ function openDb(path) {
   db.exec("CREATE TABLE IF NOT EXISTS consents (school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE, grade INTEGER NOT NULL, class INTEGER NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('SELF','PAPER')), agreed INTEGER NOT NULL, at TEXT NOT NULL, by TEXT NOT NULL, PRIMARY KEY (school_id, grade, class, number))");
   // 학교 공통 화면에 신청코드만으로 들어온 학생의 접속(모집 목록·결과를 보고, 모집마다 다시 로그인하지 않게 한다)
   db.exec('CREATE TABLE IF NOT EXISTS portal_sessions (token_hash TEXT PRIMARY KEY, school_student_id INTEGER NOT NULL REFERENCES school_students(id) ON DELETE CASCADE, expires_at TEXT NOT NULL)');
+  addColumn('schools', 'demo_at', 'TEXT'); // 체험 학교를 만든 때(가상 자료만 든 학교. 몇 시간 뒤 통째로 지운다)
   addColumn('schools', 'consent_on', 'INTEGER NOT NULL DEFAULT 0'); // 학생이 처음 들어올 때 동의 확인
   addColumn('schools', 'self_grade', 'INTEGER NOT NULL DEFAULT 3'); // 이 학년 이상은 학생 본인 온라인 동의(만 14세 이상), 그 아래는 보호자 종이 동의(0 이면 모두 종이)
   addColumn('schools', 'record_names', 'INTEGER NOT NULL DEFAULT 1'); // 생활기록부 기재요령: 프로그램 이름의 영문 검사(학업성적관리위원회 심의를 거쳤으면 끌 수 있다)

@@ -339,3 +339,71 @@ test('신청코드만으로: 공통 화면에 코드로 들어와 자기 모집�
     assert.equal((await d('GET', '/api/student/me')).status, 401);
   } finally { close(); }
 });
+
+test('체험해 보기: 가입 없이 가상 학교(125명·동아리 10개)가 생기고, 학생으로 들어가 신청하며, 시간이 지나면 통째로 지워진다', async () => {
+  let clock = new Date('2026-03-02T00:00:00Z');
+  const { app, close } = await setup({ codeOnly: true, now: () => clock, demoPerIp: 3 });
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const jar = () => { const c = new Map(); return async (method, p, body) => {
+    const res = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Cookie: [...c].map(([k, v]) => `${k}=${v}`).join('; ') }, body: body ? JSON.stringify(body) : undefined });
+    for (const x of res.headers.getSetCookie()) { const [k, v] = x.split(';')[0].split('='); if (v) c.set(k, v); else c.delete(k); }
+    let data; try { data = await res.json(); } catch { data = null; }
+    return { status: res.status, data };
+  }; };
+  try {
+    const before = app.db.get('SELECT COUNT(*) AS n FROM schools').n;
+    const d = jar();
+    assert.equal((await d('GET', '/api/teacher/me')).data.demoOn, true);
+    assert.equal((await d('POST', '/api/demo/student', {})).status, 401); // 로그인 없이는 안 된다
+    assert.equal((await d('POST', '/api/demo/start', {})).status, 200);
+    const me = (await d('GET', '/api/teacher/me')).data.teacher;
+    assert.equal(me.demo, true);
+    const rounds = (await d('GET', '/api/teacher/rounds')).data.rounds;
+    assert.deepEqual(rounds.map((r) => [r.title, r.status]).sort(), [['동아리 신청', 'OPEN'], ['스포츠클럽 (선착순)', 'PREP']]);
+    const club = (await d('GET', `/api/teacher/rounds/${rounds.find((r) => r.status === 'OPEN').id}`)).data;
+    assert.equal(club.students.length, 125);
+    assert.equal(club.programs.length, 10);
+    assert.equal(club.students.filter((x) => x.app).length, 105);
+    assert.ok(club.students.every((x) => x.name === '')); // 가상 학생도 이름은 서버에 없다
+    // 학생으로 들어가 보기: 아직 안 낸 학생으로, 코드 없이
+    const st = (await d('POST', '/api/demo/student', {})).data;
+    const pub = (await d('GET', `/api/public/schools/${st.url.split('/s/')[1]}`)).data;
+    assert.deepEqual(pub.me, st.student);
+    assert.equal(pub.items[0].submitted, false);
+    const slug = pub.items[0].url.split('/r/')[1];
+    assert.equal((await d('POST', '/api/student/enter', { slug })).status, 200);
+    assert.equal((await d('POST', '/api/student/application', { prefs: club.programs.slice(0, 3).map((p) => p.id), requestId: 'demo-test-0001-aaaa', baseVersion: 0 })).status, 200);
+    // 마감 → 배정 → 발표까지 그대로 된다
+    const R = `/api/teacher/rounds/${club.round.id}`;
+    assert.equal((await d('POST', `${R}/close`, {})).status, 200);
+    assert.equal((await d('POST', `${R}/allocate`, { includeUnsubmitted: true })).status, 200);
+    assert.equal((await d('POST', `${R}/publish`, { runId: (await d('GET', R)).data.run.id })).status, 200);
+    assert.ok((await d('GET', `/api/public/schools/${st.url.split('/s/')[1]}`)).data.items[0].result.programName);
+    // 진짜 학교의 선생님은 체험 학생으로 들어가지 못한다
+    const real = jar();
+    await real('POST', '/api/teacher/login', { loginId: 'schoolcode1', password: 'virtual-pass-2026' });
+    assert.equal((await real('POST', '/api/demo/student', {})).status, 404);
+    // 한 곳에서 너무 여러 번 만들지 못한다
+    assert.equal((await jar()('POST', '/api/demo/start', {})).status, 200);
+    assert.equal((await jar()('POST', '/api/demo/start', {})).status, 200);
+    assert.equal((await jar()('POST', '/api/demo/start', {})).status, 429);
+    assert.equal(app.db.get('SELECT COUNT(*) AS n FROM schools').n, before + 3);
+    // 3시간 뒤: 체험 학교만 통째로 사라진다
+    clock = new Date(clock.getTime() + 3 * 3600000 + 61 * 60000);
+    await real('POST', '/api/teacher/login', { loginId: 'schoolcode1', password: 'virtual-pass-2026' }); // 로그인할 때 가끔 치운다
+    assert.equal(app.db.get('SELECT COUNT(*) AS n FROM schools').n, before);
+    for (const t of app.db.all("SELECT name FROM sqlite_master WHERE type = 'table'").map((x) => x.name).filter((t) => t !== 'schools' && app.db.all(`PRAGMA table_info(${t})`).some((c) => c.name === 'school_id'))) assert.equal(app.db.get(`SELECT COUNT(*) AS n FROM ${t} WHERE school_id NOT IN (SELECT id FROM schools)`).n, 0, t);
+    for (const t of ['results', 'runs', 'student_sessions', 'portal_sessions']) assert.equal(app.db.get(`SELECT COUNT(*) AS n FROM ${t}`).n, 0, t);
+    assert.equal(app.db.get('SELECT COUNT(*) AS n FROM teacher_sessions WHERE teacher_id NOT IN (SELECT id FROM teachers)').n, 0);
+    assert.equal((await d('GET', '/api/teacher/me')).data.teacher, null);
+  } finally { close(); }
+});
+
+test('체험해 보기를 끈 서버(DEMO=0)에서는 만들 수 없다', async () => {
+  const { session, close } = await setup({ demo: false });
+  try {
+    const s = session();
+    assert.equal((await s('GET', '/api/teacher/me')).data.demoOn, false);
+    assert.equal((await s('POST', '/api/demo/start', {})).status, 404);
+  } finally { close(); }
+});

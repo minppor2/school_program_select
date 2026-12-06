@@ -65,10 +65,37 @@
     };
   }
 
+  let demoOn = false; // 이 서버가 「체험해 보기」를 열어 두었는가
+  /** 체험 학교의 안내 띠: 학생으로 들어가 보기 · 가상 대조표 */
+  function demoBar() {
+    const box = el('span', { class: 'muted small' });
+    const asStudent = async () => {
+      const w = window.open('', '_blank'); // 누른 순간에 창을 먼저 연다(막히지 않게)
+      try {
+        const r = await api('POST', '/api/demo/student', {});
+        if (w) w.location = r.url; else location.href = r.url;
+        box.textContent = `${r.student.grade}학년 ${r.student.class}반 ${r.student.number}번으로 들어갔습니다`;
+      } catch (e) { if (w) w.close(); tell(e.message); }
+    };
+    // 가상 이름을 넣은 대조표: 코드를 새로 발급해 이 컴퓨터에서 만든다(이름은 서버로 가지 않는다)
+    const book = async () => {
+      try {
+        const codes = (await api('POST', '/api/teacher/school/codes', { mode: 'all' })).codes;
+        const A = '김이박최정강조윤장임한오서신권황안송류전', B = ['하늘', '바다', '서연', '민준', '지우', '도윤', '하은', '예준', '수아', '시우', '지호', '서윤', '주원', '채원', '건우', '다은', '현우', '유나', '선우', '가을', '우진', '소율', '은호', '나연', '태윤'];
+        downloadBlob('찜콩_학생_대조표(체험용_가상_이름).xlsx', xlsxBlob(WorkbookForm.buildSchoolCodeSheet({ title: teacher.schoolName,
+          codes: codes.map((c, i) => ({ ...c, name: A[(i * 7) % A.length] + B[(i * 3 + c.class) % B.length] })) })));
+        box.textContent = '받은 파일을 「대조표 열기」로 열어 보세요';
+      } catch (e) { tell(e.message); }
+    };
+    return el('div', { class: 'demo-bar no-print' }, el('b', {}, '체험 중'), el('span', {}, '가상 자료 · 3시간 뒤 지워집니다'),
+      el('button', { class: 'mini', onclick: asStudent }, '학생으로 들어가 보기'), el('button', { class: 'mini gray', onclick: book }, '가상 대조표 받기'), box);
+  }
+
   async function boot() {
     try {
       const me = await api('GET', '/api/teacher/me');
       teacher = me.teacher;
+      demoOn = !!me.demoOn;
       if (!teacher) return renderAuth(me.signupCodeRequired);
       Front.stop();
       document.body.classList.remove('front-on');
@@ -84,6 +111,9 @@
   }
 
   function topBar(back) {
+    return [topHead(back), teacher.demo ? demoBar() : null];
+  }
+  function topHead(back) {
     return el('header', { class: 'appbar no-print' },
       el('div', { class: 'row' },
         back ? el('button', { class: 'mini gray', 'aria-label': '뒤로', onclick: () => { openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '←') : null,
@@ -187,7 +217,8 @@
           el('div', { class: 'row auth-links' },
             mode === 'login' ? el('button', { class: 'link', onclick: again('recover') }, '비밀번호를 잊었어요') : null,
             mode === 'login' ? el('button', { class: 'link', onclick: again('join') }, '초대 코드로 가입') : null,
-            el('button', { class: 'link', onclick: again(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? '학교 공간 만들기' : '로그인으로'))))));
+            el('button', { class: 'link', onclick: again(mode === 'login' ? 'signup' : 'login') }, mode === 'login' ? '학교 공간 만들기' : '로그인으로')),
+          demoOn && mode === 'login' ? el('button', { class: 'demo-go', onclick: action(box, async () => { await api('POST', '/api/demo/start', {}); location.hash = ''; await boot(); }) }, '가입 없이 체험해 보기') : null))));
     Front.start(frontCanvas, (k) => steps.forEach((li, i) => li.classList.toggle('on', i === k)));
   }
   let frontCanvas = null;
