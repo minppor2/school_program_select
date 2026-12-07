@@ -753,8 +753,8 @@ table.roster-nums td.num { white-space: nowrap; color: var(--muted); width: 1%; 
   .preview-dock { display: none !important; }
 }
 @media (max-width: 699px) {
-  html, body { overflow-x: hidden; }
-  main, main.wide { max-width: 100%; }
+  /* 옆으로 넘치는 것만 자른다. html·body에 overflow를 걸면 휴대전화에서 세로 스크롤이 막힌다 */
+  main, main.wide { max-width: 100%; overflow-x: clip; }
   main * { min-width: 0; }
   /* 머리줄: 학교 이름은 줄이고 단추는 작게 */
   .appbar { gap: 6px; }
