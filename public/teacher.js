@@ -1090,7 +1090,7 @@
       const [stats, anon, school, list] = resultCards();
       parts.push(reviewNext(), stats, ...tabs([
         { id: 'list', label: '명단', done: true, node: list },
-        { id: 'files', label: '내려받기 · 출석부', done: true, node: el('div', {}, [anon, school, attendanceCard()].filter(Boolean)) },
+        { id: 'files', label: '내려받기 · 출석부', done: true, node: el('div', {}, [school, rosterFileCard(), attendanceCard(), anon].filter(Boolean)) },
       ], { plain: true, key: 'result' + d.round.id }));
     }
     parts.push(autoDeleteCard(), deleteLink());
@@ -1697,15 +1697,12 @@
     const pName = (id) => (d.programs.find((p) => p.id === id) || {}).name || '';
     const results = d.students.map((x) => ({ grade: x.grade, class: x.class, number: x.number, program: x.result ? pName(x.result.programId) : '' }));
     const done = d.students.some((x) => x.result);
-    const plain = () => downloadBlob(`${d.round.title}_결과(대조표에_붙이기).xlsx`, xlsxBlob(WorkbookForm.buildResultSheet({ keyName: '학번', rows: results.map((x) => ({ number: WorkbookForm.studentNo(x), program: x.program })) })));
     const merged = () => downloadBlob(`${d.round.title}_결과_출석부(대조표).xlsx`, matchBook(d.students, { results, resultTitle: d.round.title, programs: d.programs.map((p) => p.name) }));
     const again = () => renderRound();
-    return el('section', { class: 'card no-print' }, el('h2', {}, '이름 넣은 결과 (엑셀)'),
+    return el('section', { class: 'card no-print' }, el('h2', {}, '이름 넣기'),
       matchBar(again),
-      done ? el('div', { class: 'row' },
-        el('button', { class: schoolNames.size ? 'primary' : '', disabled: !schoolNames.size, onclick: merged }, '이름 넣은 결과 엑셀'),
-        el('button', { class: schoolNames.size ? 'gray' : 'primary', onclick: plain }, '결과 엑셀(학번·프로그램)')) : el('p', { class: 'muted small' }, '배정이 끝나면 여기서 이름을 넣은 결과 파일을 받습니다.'),
-      done ? el('p', { class: 'muted small' }, schoolNames.size ? '이름은 이 컴퓨터에서만 넣습니다 · 아래 출석부에도 이름이 들어갑니다' : '대조표를 열면 결과와 출석부에 이름이 들어갑니다') : null);
+      done && schoolNames.size ? el('div', { class: 'row' }, el('button', { class: 'primary grow', onclick: merged }, '이름 넣은 결과 엑셀')) : null,
+      done ? el('p', { class: 'muted small' }, schoolNames.size ? '아래 명단·출석부에도 이름이 들어갑니다 (이 컴퓨터에서만)' : '대조표를 열면 결과·출석부에 이름이 들어갑니다') : null);
   }
   /** 학교 설정: 전교생 코드 발급 · 고른 학생만 쪽지 · 전입생 */
   function schoolCodesCard(students) {
@@ -1886,20 +1883,10 @@
         await ask(miss ? `미제출 ${miss}명이 있습니다.\n마감 후에도 선생님이 대신 입력할 수 있습니다. 마감할까요?` : '접수를 마감할까요?');
         await api('POST', `${base()}/close`, {}); await refresh();
       }) }, '접수 마감'),
-      // 한 번에: 접수를 마감하고 곧바로 배정한다. 고르지 않은 학생은 남은 자리에 무작위로 들어간다(공개 전에는 학생에게 보이지 않는다)
-      d.round.fcfs && !d.round.solo ? null : el('button', { class: 'big', onclick: action(box, async () => {
-        await ask(`접수를 마감하고 바로 배정할까요?\n${miss ? `아직 고르지 않은 ${miss}명은 남은 자리에 무작위로 배정합니다.` : '모든 학생이 신청했습니다.'}\n${d.round.fcfs ? '학생이 잡은 자리는 그대로 확정합니다.' : '신청한 학생은 지망 순서대로 먼저 배정합니다.'}\n‘공개’ 전에는 학생에게 보이지 않고, ‘배정 취소’로 되돌릴 수 있습니다.`, '마감하고 배정');
-        await api('POST', `${base()}/close`, {});
-        try {
-          if (d.round.fcfs) await api('POST', `/api/teacher/groups/${d.round.groupKey}/allocate`, {});
-          else await api('POST', `${base()}/allocate`, { includeUnsubmitted: true });
-        } catch (e) { await refresh(); throw e; }
-        await refresh();
-      }) }, miss ? `미선택 ${miss}명 무작위 배정 (마감하고 바로 배정)` : '마감하고 바로 배정'),
-      // 접수를 멈추지 않고 마감 시각만 바꾼다(연장·당기기). 비우면 직접 마감할 때까지 받는다.
-      el('label', { for: 'openDeadline' }, '마감 시각 바꾸기 · 선택'),
-      el('div', { class: 'row' }, el('div', { class: 'grow' }, deadline),
-        el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/deadline`, { deadlineAt: fromLocalInput(deadline.value) }); await refresh(); }) }, '저장')),
+      // 접수를 멈추지 않고 마감 시각만 바꾼다(연장·당기기). 비우면 직접 마감할 때까지 받는다. 자주 쓰지 않으니 접어 둔다
+      el('details', { class: 'fold', open: d.round.deadlinePassed ? '' : null }, el('summary', {}, '마감 시각 바꾸기'),
+        el('div', { class: 'row' }, el('div', { class: 'grow' }, deadline),
+          el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/deadline`, { deadlineAt: fromLocalInput(deadline.value) }); await refresh(); }) }, '저장'))),
       // 이전 단계로: 접수를 멈추고 준비 단계로 돌아간다. 학생은 자기 신청을 볼 수만 있다.
       el('p', {}, el('button', { class: 'link', onclick: action(box, async () => {
         await ask('준비 단계로 돌아갈까요?\n접수를 멈춥니다. 학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다.\n명부·프로그램을 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다. 이미 낸 신청은 그대로 남습니다.', '돌아가기');
@@ -1940,11 +1927,7 @@
         el('button', { class: 'link', onclick: action(box, async () => {
           await ask('접수를 다시 열까요?\n학생이 다시 신청하고 고칠 수 있습니다. 이미 낸 신청은 그대로 남습니다.\n마감 시각은 지워지며, 다시 ‘접수 마감’을 눌러 닫습니다.', '다시 열기');
           await api('POST', `${base()}/reopen`, {}); await refresh();
-        }) }, '← 접수 중으로 돌아가기'),
-        el('button', { class: 'link', onclick: action(box, async () => {
-          await ask('준비 단계로 돌아갈까요?\n학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다.\n명부·프로그램을 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다. 이미 낸 신청은 그대로 남습니다.', '돌아가기');
-          await api('POST', `${base()}/pause`, {}); await refresh();
-        }) }, '← 준비 단계로 돌아가기')));
+        }) }, '← 접수 중으로 돌아가기')));
   }
 
   function pendingCard() {
@@ -2024,16 +2007,10 @@
         await ask('이 결과를 학생에게 공개할까요?\n학생이 바로 자기 배정 결과를 볼 수 있습니다.\n잘못 공개했다면 ‘공개 전으로 돌아가기’로 거둘 수 있지만, 이미 본 학생은 기억합니다.', '공개');
         await api('POST', `${base()}/publish`, { runId: d.run.id }); await refresh();
       }) }, '결과 공개'),
-      el('label', { for: 'exportFormat' }, '명단 내려받기'),
-      el('div', { class: 'row export' },
-        el('select', { id: 'exportFormat', 'aria-label': '파일 형식', onchange: (e) => { exportFormat = e.target.value; } },
-          FORMATS.map(([value, label]) => el('option', { value, selected: value === exportFormat }, label))),
-        el('button', { class: 'grow', onclick: action(box, () => exportRoster('class')) }, '학급별'),
-        el('button', { class: 'grow', onclick: action(box, () => exportRoster('program')) }, '프로그램별')),
       // 학생이 결과를 볼 수 있는 기간. 비우면 기한 없이 볼 수 있다. 교사 화면의 명단은 기간과 상관없이 남는다.
-      el('label', { for: 'viewUntil' }, d.round.viewEnded ? '학생 열람 종료 · 지남' : '학생 열람 종료 · 선택'),
-      el('div', { class: 'row' }, el('div', { class: 'grow' }, until),
-        el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/view-until`, { viewUntil: fromLocalInput(until.value) }); await refresh(); }) }, '저장')),
+      el('details', { class: 'fold' }, el('summary', {}, d.round.viewEnded ? '학생 열람 기간 · 지남' : '학생 열람 기간'),
+        el('div', { class: 'row' }, el('div', { class: 'grow' }, until),
+          el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/view-until`, { viewUntil: fromLocalInput(until.value) }); await refresh(); }) }, '저장'))),
       published ? el('div', { class: 'row' },
         el('button', { class: 'link', onclick: action(box, async () => {
           await ask('공개를 취소할까요?\n학생 화면에서 결과가 사라지고 ‘배정 검토’ 단계로 돌아갑니다.\n배정 결과는 그대로 남아 있어 다시 공개할 수 있습니다.', '공개 취소');
@@ -2051,6 +2028,17 @@
   // 명단 파일: 엑셀·한글은 이 브라우저에서 만들고, PDF·CSV 는 서버가 만든다
   const FORMATS = [['xlsx', '엑셀 (.xlsx)'], ['pdf', 'PDF (.pdf)'], ['hwpx', '한글 (.hwpx)'], ['csv', 'CSV']];
   let exportFormat = 'xlsx';
+  /** 명단 파일: 형식을 고르고 학급별·프로그램별로 받는다 */
+  function rosterFileCard() {
+    const box = msgBox();
+    return el('section', { class: 'card no-print' }, el('h2', {}, '명단'),
+      el('div', { class: 'row export' },
+        el('select', { id: 'exportFormat', 'aria-label': '파일 형식', onchange: (e) => { exportFormat = e.target.value; } },
+          FORMATS.map(([value, label]) => el('option', { value, selected: value === exportFormat }, label))),
+        el('button', { class: 'grow', onclick: action(box, () => exportRoster('class')) }, '학급별'),
+        el('button', { class: 'grow', onclick: action(box, () => exportRoster('program')) }, '프로그램별')),
+      box);
+  }
   async function exportRoster(by) {
     // CSV·PDF 는 서버가 만든 파일을 그대로 받는다
     if (exportFormat === 'csv') { location.href = `${base()}/export?by=${by}`; return; }
@@ -2419,10 +2407,11 @@
       printSheet(sheet);
     };
     return el('section', { class: 'card no-print' }, el('h2', {}, '출석부'),
-      el('div', { class: 'row' },
-        el('label', { class: 'grow' }, '시수 ', sessions), el('label', { class: 'grow' }, '빈 줄 ', blank), el('div', { class: 'grow' }, prog)),
-      dates,
-      el('div', { class: 'row' }, el('span', { class: 'muted small' }, '매주 같은 요일로 채우기'), start, el('button', { class: 'mini gray', onclick: fillWeekly }, '채우기'), el('div', { class: 'grow' }, who)),
+      prog,
+      el('details', { class: 'fold' }, el('summary', {}, '칸 · 날짜 · 담당 교사'),
+        el('div', { class: 'row' }, el('label', { class: 'grow' }, '시수 ', sessions), el('label', { class: 'grow' }, '빈 줄 ', blank)),
+        who, dates,
+        el('div', { class: 'row' }, el('span', { class: 'muted small' }, '매주 같은 요일로'), start, el('button', { class: 'mini gray', onclick: fillWeekly }, '채우기'))),
       el('div', { class: 'row' },
         el('button', { class: 'primary grow', onclick: () => { if (local) printOut(); else location.href = url('pdf'); } }, local ? 'PDF · 인쇄' : 'PDF'),
         el('button', { class: 'grow', onclick: () => downloadBlob(file('hwpx'), new Blob([HwpxForm.buildAttendanceHwpx(model())], { type: 'application/hwp+zip' })) }, '한글(hwpx)'),
