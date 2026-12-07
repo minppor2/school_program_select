@@ -181,7 +181,7 @@
       first.status === 'open' ? el('div', { class: 'banner info' }, '먼저 신청한 순서로 자리가 정해집니다') : null,
       info.auth === 'OPEN' && first.status === 'open' ? el('div', { class: 'banner warn' }, '체험용 · 학년·반·번호와 이름을 직접 정해 들어옵니다. 실명 대신 별명을 써 주세요') : null,
       el('section', { class: 'card' }, form),
-      el('p', { class: 'muted small privacy' }, '학년·반·번호·이름은 이 신청과 배정에만 씁니다', info.schoolSlug ? [' · ', el('a', { href: '/privacy/' + info.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
+      el('p', { class: 'muted small privacy' }, info.codeOnly ? '학번은 이 신청과 배정에만 씁니다' : '학년·반·번호·이름은 이 신청과 배정에만 씁니다', info.schoolSlug ? [' · ', el('a', { href: '/privacy/' + info.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
       info.notice ? el('p', { class: 'notice-text' }, info.notice) : null,
       foot());
   }
@@ -426,14 +426,14 @@
     }
     const done = view.slots.filter((s) => s.result).length;
     const row = (s) => el('div', { class: 'tt-row' },
-      el('span', { class: 'tt-slot' + (s.area === '진로탐색' ? ' career' : '') }, s.short),
+      view.slots.length > 1 ? el('span', { class: 'tt-slot' + (s.area === '진로탐색' ? ' career' : '') }, s.short) : null,
       s.result
         ? el('div', { class: 'tt-main' }, el('b', {}, s.result.programName), s.result.place ? el('span', {}, s.result.place) : null)
         : el('div', { class: 'tt-main wait' }, el('b', {}, '발표 전'), el('span', {}, STATUS[s.status] || '')),
       s.result ? el('span', { class: 'tt-how' + (s.result.picked ? ' picked' : '') }, s.result.picked ? '내가 고름' : '남은 자리') : null);
     mount(root, appbar(true),
       el('div', { class: 'hero result-hero' }, el('div', { class: 'hero-sub' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번`),
-        el('h1', {}, view.student.name), el('div', { class: 'hero-sub' }, `배정 결과 · 시간대 ${done}개`)),
+        el('h1', {}, view.student.name), el('div', { class: 'hero-sub' }, view.slots.length > 1 ? `배정 결과 · 시간대 ${done}개` : '배정 결과')),
       terms.map((t) => el('section', { class: 'card timetable' }, t.term ? el('h2', {}, t.term) : null, t.slots.map(row))),
       inquiryButton(PREVIEW, aboutMe), foot());
     watch(view.slots.some((s) => !s.result));
