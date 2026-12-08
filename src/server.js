@@ -218,11 +218,12 @@ function createApp(opts = {}) {
     if (!isAdmin(t)) throw new HttpError(403, 'ADMIN_ONLY', '학교 관리자만 할 수 있습니다.');
     return t;
   };
-  /** 이 선생님이 볼 수 있는 모집인가: 같은 학교이고, 자기가 만든 것 또는 같은 부서 선생님이 만든 것(관리자는 학교 전체).
+  /** 이 선생님이 볼 수 있는 모집인가: 같은 학교 선생님은 모집을 함께 본다(초대 코드로 들어온 선생님도 바로 본다).
+      관리자가 부서를 나눠 적었을 때만 갈린다: 만든 선생님과 부서가 다르면 보이지 않는다(관리자는 학교 전체).
       부서는 관리자만 정하므로 선생님이 스스로 다른 부서의 모집을 볼 수는 없다 */
   const deptOf = (id) => (db.get('SELECT dept FROM teachers WHERE id = ?', id) || { dept: '' }).dept;
   const owns = (t, row) => !!row && row.school_id === t.school_id
-    && (isAdmin(t) || row.owner_id === t.id || (!!t.dept && deptOf(row.owner_id) === t.dept));
+    && (isAdmin(t) || row.owner_id === t.id || deptOf(row.owner_id) === (t.dept || ''));
   /** 로그인한 교사가 볼 수 있는 모집만 돌려준다. 다른 학교·다른 선생님의 모집은 없는 것처럼 404. */
   const roundFor = (teacher, id) => {
     const r = db.get('SELECT * FROM rounds WHERE id = ? AND school_id = ?', Number(id), teacher.school_id);
@@ -754,6 +755,8 @@ function createApp(opts = {}) {
     const t = needTeacher(ctx);
     return {
       schoolUrl: joinUrl(ctx.req, schoolSlug(t.school_id), 's'), // 학생 공통 주소
+      // 첫 설정 안내에 쓰는 숫자: 등록한 학번 수와 코드를 발급한 학생 수
+      school: { students: db.get('SELECT COUNT(*) AS n FROM school_students WHERE school_id = ?', t.school_id).n, coded: db.get('SELECT COUNT(*) AS n FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL', t.school_id).n },
       // 한 화면 설정으로 관리하는 자유학기 묶음(아직 시간대가 없는 것도 보인다)
       groups: db.all('SELECT * FROM groups WHERE school_id = ? ORDER BY created_at DESC', t.school_id).filter((g) => owns(t, g)).map((g) => {
         const rs = db.all('SELECT status FROM rounds WHERE group_key = ?', g.key);
@@ -1803,7 +1806,7 @@ function createApp(opts = {}) {
     return { ok: true };
   });
   /** 이 선생님이 볼 수 있는 문의만 고르는 조건(뒤에 붙는 값 두 개: 학교, 선생님) */
-  const INQ = "school_id = ? AND (? IN (SELECT id FROM teachers WHERE role = 'ADMIN') OR round_id IN (SELECT r.id FROM rounds r JOIN teachers o ON o.id = r.owner_id WHERE r.owner_id = teachers_me.id OR (o.dept <> '' AND o.dept = (SELECT dept FROM teachers WHERE id = teachers_me.id))) OR (round_id IS NULL AND teacher_id = teachers_me.id))";
+  const INQ = "school_id = ? AND (? IN (SELECT id FROM teachers WHERE role = 'ADMIN') OR round_id IN (SELECT r.id FROM rounds r JOIN teachers o ON o.id = r.owner_id WHERE r.owner_id = teachers_me.id OR o.dept = (SELECT dept FROM teachers WHERE id = teachers_me.id)) OR (round_id IS NULL AND teacher_id = teachers_me.id))";
   const inqWhere = (t) => [INQ.replace(/teachers_me\.id/g, String(Number(t.id))), t.school_id, t.id];
   route('GET', '/api/teacher/inquiries', (ctx) => {
     const t = needTeacher(ctx);
@@ -2192,7 +2195,7 @@ function createApp(opts = {}) {
       schedule.push({ title: name, target: r.grade ? `${r.grade}학년` : '전교생', when });
     }
     const notice = {
-      kind, school: school.name, no: field('no', 20), dept: field('dept', 20), tel: field('tel', 20), date: field('date', 30), title: field('title', 60),
+      kind, codeOnly, school: school.name, no: field('no', 20), dept: field('dept', 20), tel: field('tel', 20), date: field('date', 30), title: field('title', 60),
       privacy: privacyOf(school), privacyUrl: joinUrl(ctx.req, schoolSlug(t.school_id), 'privacy'),
       qrUrl: joinUrl(ctx.req, schoolSlug(t.school_id), 's'), schedule: schedule.slice(0, 12),
     };
@@ -3064,12 +3067,16 @@ function createApp(opts = {}) {
     const fresh = all.filter((x) => !done.has(`${x.grade}-${x.class}-${x.number}`));
     const list = fresh.length ? fresh : all;
     if (!list.length) throw bad('체험할 학생이 없습니다. 학교 설정에서 코드를 발급해 주세요.');
-    const ss = list[crypto.randomInt(list.length)];
+    // 학번을 정해 주면 바로 그 학생으로 들어간다(선생님 화면에서 본 학생의 결과를 그대로 확인할 수 있게). 없으면 아직 안 낸 학생 가운데 하나
+    const want = ctx.body && ctx.body.grade != null ? { grade: Number(ctx.body.grade), class: Number(ctx.body.class), number: Number(ctx.body.number) } : null;
+    const ss = want ? all.find((x) => x.grade === want.grade && x.class === want.class && x.number === want.number) : list[crypto.randomInt(list.length)];
+    if (!ss) throw bad('그 학번의 학생이 없습니다. 학년·반·번호를 다시 골라 주세요.');
     const old = cookies(ctx.req).st; // 앞서 체험하던 학생의 접속은 끊는다
     if (old) db.run('DELETE FROM student_sessions WHERE token_hash = ?', sha256(old));
     setCookie(ctx.res, 'st', '', 0);
     openPortal(ctx.res, ss);
-    return { url: '/s/' + schoolSlug(t.school_id), student: { grade: ss.grade, class: ss.class, number: ss.number } };
+    return { url: '/s/' + schoolSlug(t.school_id), student: { grade: ss.grade, class: ss.class, number: ss.number },
+      students: all.map((x) => [x.grade, x.class, x.number]) };
   });
 
   // ───────── HTTP 처리 ─────────

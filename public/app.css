@@ -771,7 +771,9 @@ table.roster-nums td.num { white-space: nowrap; color: var(--muted); width: 1%; 
   /* 단계·탭 줄: 글자가 넘치면 줄이고, 탭은 옆으로 민다 */
   .steps { font-size: 0.8rem; }
   .steps.tabs { overflow-x: auto; scrollbar-width: none; }
-  .steps.tabs li button { white-space: nowrap; padding-left: 6px; padding-right: 6px; }
+  /* 탭 이름이 칸보다 길면 겹치지 않게 칸 안에서 줄을 바꾼다(밑줄은 칸 너비를 똑같이 나눠 쓴다) */
+  .steps.tabs li { white-space: normal; display: flex; }
+  .steps.tabs li button { width: 100%; white-space: normal; line-height: 1.25; padding: 9px 3px; display: flex; align-items: center; justify-content: center; text-align: center; }
   .stats { gap: 6px; }
   .stat { padding: 10px 4px; font-size: 0.8rem; }
   .demo-bar { gap: 8px; }
@@ -785,14 +787,132 @@ table.roster-nums td.num { white-space: nowrap; color: var(--muted); width: 1%; 
   table.cards.slim td:nth-child(2) { font-weight: 500; }
   table.cards.slim td:nth-child(3) { grid-column: auto; margin: 0; font-size: inherit; }
   table.cards.slim td .row button { flex: 0 0 auto; }
-  .scroll-box { max-height: 58vh; }
+  /* 긴 명단 상자는 화면 절반까지만: 위아래로 손가락을 댈 바깥 자리를 남겨 화면 전체도 쉽게 내린다 */
+  .scroll-box { max-height: 50vh; }
   .url { overflow-wrap: anywhere; }
   .title-line h1 { font-size: 1.35rem; }
   table.grouped td, table.grouped th { padding-left: 8px; padding-right: 8px; }
 }
+/* 아주 좁은 화면·글자를 키운 화면(360px 이하): 머리줄 단추가 밖으로 밀리지 않게 학교 이름과 단추를 두 줄로 */
+@media (max-width: 360px) {
+  .appbar.no-print { flex-wrap: wrap; row-gap: 6px; padding-top: calc(8px + var(--safe-t)); padding-bottom: 8px; }
+  .appbar.no-print > .row:first-child { flex: 1 1 100%; }
+  .appbar.no-print > .row:last-child { margin-left: auto; }
+  .steps.tabs { font-size: 0.74rem; }
+  /* 진행 단계 줄(준비 · 접수 · … · 공개)도 칸이 좁으면 칸 안에서 줄을 바꾼다 */
+  .steps li, .steps li button { white-space: normal; line-height: 1.2; }
+  .steps:not(.tabs) { font-size: 0.72rem; }
+}
+
+/* 파일을 받았다는 짧은 알림: 화면 아래에 잠깐 떴다 사라진다 */
+.toast { position: fixed; left: 50%; bottom: calc(16px + var(--safe-b)); transform: translateX(-50%); z-index: 60; width: max-content; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 0.9rem; line-height: 1.45; box-shadow: 0 10px 28px rgba(20, 40, 35, 0.22); }
+.toast[hidden] { display: none; }
 
 /* 자주 쓰지 않는 설정은 접어 둔다 */
 details.fold { margin: 10px 0 4px; }
 details.fold > summary { cursor: pointer; color: var(--muted); font-size: 0.92rem; padding: 6px 0; }
 details.fold[open] > summary { margin-bottom: 8px; }
 details.fold > * + * { margin-top: 8px; }
+
+/* 초대 코드: 눌러서 복사 */
+.invite-pin { flex-wrap: wrap; }
+button.invite-code, button.invite-code:hover:not(:disabled) { min-height: 0; padding: 6px 12px; border: 1.5px dashed var(--brand); border-radius: 10px; background: #fff; color: var(--ink); font: 700 1.05rem/1.2 ui-monospace, "Cascadia Mono", Consolas, monospace; letter-spacing: 0.06em; box-shadow: none; }
+.copied { color: var(--brand-press); font-weight: 600; font-size: 0.9rem; }
+.copy-helper { position: fixed; left: -999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+.pend-filter { margin: 0 0 10px; }
+.pend-count { margin: 0 0 8px; }
+
+/* 준비 화면의 대상 학생 명부: 학년 ▸ 반 ▸ 번호(체크) */
+.target-tree { margin: 10px 0; border: 1px solid var(--line); border-radius: 10px; padding: 4px 10px; }
+.tree-nums { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; padding: 8px 0 10px 22px; border-bottom: 1px solid var(--line); }
+.num-chip { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 0.9rem; font-weight: 500; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.num-chip.on { border-color: var(--brand); background: var(--brand-tint); }
+.num-chip input[type=checkbox] { width: 18px; height: 18px; flex: none; margin: 0; accent-color: var(--brand); }
+.target-save { margin-top: 10px; align-items: center; }
+.who-row label { display: flex; flex-direction: column; gap: 4px; }
+
+/* ───── 휴대전화 글씨 크기: 다른 앱처럼 본문 15px 안팎으로(입력 칸은 16px — 더 작으면 아이폰이 화면을 확대한다) ───── */
+@media (max-width: 699px) {
+  html { font-size: 15px; }
+  :root { --gutter: 16px; --tap: 46px; }
+  body { font-size: 15px; line-height: 1.5; }
+  h1 { font-size: 1.35rem; margin: 14px 0 10px; }
+  h2 { font-size: 1.05rem; margin-bottom: 10px; }
+  .card { padding: 16px 14px; margin: 10px 0; }
+  label { margin: 12px 0 6px; }
+  input[type=text], input[type=password], input[type=number], input[type=datetime-local], input[type=date], input[type=search], select, textarea { font-size: 16px; padding: 10px 12px; }
+  button { padding: 9px 14px; }
+  button.mini { min-height: 36px; padding: 5px 11px; }
+  button.big, .actionbar-in button { min-height: 50px; font-size: 1rem; }
+  .banner { padding: 10px 12px; margin: 10px 0; }
+  .stat { padding: 10px 4px; }
+  table.cards tr { padding-top: 8px; padding-bottom: 8px; }
+  .tree-nums { padding-left: 8px; grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); }
+}
+
+/* 접는 카드의 제목 줄은 카드 제목처럼(접어 두는 작은 설정 줄과 다르게) */
+details.card.fold > summary { padding: 0; color: var(--ink); font-size: 1.05rem; font-weight: 650; }
+details.card.fold[open] > summary { margin-bottom: 12px; }
+details.card.fold > .fold-body > * + * { margin-top: revert; }
+
+/* ───────── 처음 쓰는 사람도 길을 잃지 않게(v63) ───────── */
+/* 로그인: 보조 단추는 카드 안에 모으고, 어두운 바탕의 글씨는 더 밝게 */
+.front-sub { color: #d6ebe2; }
+.front-steps { color: #a9c9bd; }
+.front-steps b { border-color: #4f9480; }
+.auth-forgot { margin: 6px 0 0; text-align: right; }
+.auth-forgot button.link { color: var(--muted); }
+.ways { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.ways-title { margin: 0 0 2px; font-size: 0.88rem; font-weight: 650; color: #46544e; }
+button.way { display: grid; gap: 2px; width: 100%; text-align: left; padding: 10px 14px; min-height: 0; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); box-shadow: none; }
+button.way b { font-weight: 650; font-size: 0.98rem; }
+button.way span { font-size: 0.84rem; font-weight: 500; color: #46544e; }
+button.way:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-tint); }
+/* 첫 설정 안내: 세 단계와 지금 할 일 하나 */
+.card.guide { border: 1px solid var(--brand); }
+.card.guide h2 { margin-bottom: 10px; }
+.guide-steps { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-weight: 600; color: #5d6b65; }
+.guide-steps li { display: flex; align-items: center; gap: 7px; }
+.guide-steps b { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1px solid #9fb0a9; font-size: 0.78rem; }
+.guide-steps li.now { color: var(--ink); }
+.guide-steps li.now b { background: var(--brand); border-color: var(--brand); color: #fff; }
+.guide-steps li.done b { background: var(--brand-soft); border-color: var(--brand-soft); color: var(--brand-press); }
+.guide-now { align-items: center; }
+.guide-now p { margin: 0; }
+/* 접수 중: 학생에게 보낼 링크 */
+.link-share { display: grid; gap: 8px; margin: 0 0 14px; }
+.link-share .seg { margin: 0; }
+.link-share .link-url { font-size: 0.9rem; overflow-wrap: anywhere; }
+.link-share p { margin: 0; }
+.link-share .link-said:empty { display: none; }
+.link-share .link-said { color: var(--brand-press); font-weight: 650; }
+/* 배정 검토: 요약 · 프로그램별 표 · 명단 확인 */
+.review-head { align-items: center; margin-bottom: 8px; }
+.review-sum { margin: 0 0 12px; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+.review-sum .need { color: var(--rose); font-weight: 650; }
+.fill-table { width: 100%; margin: 0 0 14px; font-variant-numeric: tabular-nums; }
+.fill-table th, .fill-table td { padding: 6px 10px; }
+.fill-table .num { text-align: right; white-space: nowrap; width: 1%; }
+.fill-table tr.over td { color: var(--rose); }
+.review-look { margin: 0 0 10px; }
+/* 학생: 입장 안내, 접수 일시 */
+.enter-hint { margin: 6px 0 0; font-size: 0.9rem; font-weight: 550; color: #46544e; }
+.enter-when { margin: 10px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.when { font-variant-numeric: tabular-nums; }
+.when .when-day { margin-right: 0.6em; }
+.rank-gap { margin: 12px 0 0; }
+/* 보조 글자는 더 진하게 */
+:root { --muted: #56635d; }
+.link-share .seg button.on { background: var(--brand-soft); color: var(--brand-press); }
+/* 학생 화면: 좁은 화면에서는 위쪽 여백을 줄여 입력칸·결과가 빨리 보이게 */
+@media (max-width: 699px) {
+  .hero { margin-top: 10px; padding: 18px 18px 20px; }
+  .hero h1 { font-size: 1.45rem; }
+  .who { margin-top: 12px; }
+}
+/* 아주 좁은 화면(글자를 크게 키운 휴대전화): 학생 화면의 모집 이름이 잘리지 않게 이름을 한 줄 통째로 쓴다 */
+@media (max-width: 300px) {
+  .appbar { flex-wrap: wrap; row-gap: 6px; }
+  .appbar > .row:first-child { flex: 1 1 100%; }
+  .appbar > :last-child:not(:first-child) { margin-left: auto; }
+}

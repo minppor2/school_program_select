@@ -38,7 +38,7 @@
           await api('POST', '/api/student/portal/login', { slug, code: code.value });
           await start();
         } catch (e) { msg.replaceChildren(fail(e)); btn.disabled = false; }
-      } }, el('label', { for: 'code' }, '신청코드'), code, msg, btn)));
+      } }, el('label', { for: 'code' }, '신청코드'), code, el('p', { class: 'field-hint enter-hint' }, '선생님께 받은 신청코드만 입력하세요'), msg, btn)));
     setTimeout(() => code.focus(), 0);
   }
   async function logout() {

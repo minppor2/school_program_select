@@ -305,7 +305,7 @@ function buildNotice(n) {
     let sy = y - 22;
     p.text('신청하는 법', sx, sy, 12.5, { bold: true, color: BRAND });
     sy -= 24;
-    for (const [i, t] of ['QR을 찍고, 오늘 열린 신청을 누릅니다.', '학년·반·번호와 이름(또는 받은 신청코드)을 넣고 시작합니다.', '프로그램을 고르고 제출합니다. 마감 전에는 다시 고칠 수 있습니다.', '결과가 나오면 같은 QR로 들어가 배정 결과를 확인합니다.'].entries()) {
+    for (const [i, t] of ['QR을 찍고, 오늘 열린 신청을 누릅니다.', (n.codeOnly ? '선생님께 받은 신청코드만 넣고 시작합니다.' : '학년·반·번호와 이름(또는 받은 신청코드)을 넣고 시작합니다.'), '프로그램을 고르고 제출합니다. 마감 전에는 다시 고칠 수 있습니다.', '결과가 나오면 같은 QR로 들어가 배정 결과를 확인합니다.'].entries()) {
       p.text(`${i + 1}.`, sx, sy, 10.5, { bold: true });
       sy = p.para(t, sx + 16, sy, 10.5, W - Q - 64, { lh: 15 }) - 6;
     }
@@ -331,7 +331,7 @@ function buildNotice(n) {
     p.line(M + cols[0], y - RH * rowsN, M + cols[0], y, { width: 0.4 });
     p.line(M + cols[0] + cols[1], y - RH * rowsN, M + cols[0] + cols[1], y, { width: 0.4 });
     y -= RH * rowsN + 22;
-    body('※ 개인정보는 학년·반·번호·이름만 쓰며, 신청과 배정에만 사용합니다. 궁금한 점은 신청 화면 아래 "선생님께 문의"로 물어보거나 담당 부서로 연락해 주세요.', 9.5);
+    body((n.codeOnly ? '※ 개인정보는 학년·반·번호(학번)만 쓰고 이름은 받지 않으며,' : '※ 개인정보는 학년·반·번호·이름만 쓰며,') + ' 신청과 배정에만 사용합니다. 궁금한 점은 신청 화면 아래 "선생님께 문의"로 물어보거나 담당 부서로 연락해 주세요.', 9.5);
     noticeFoot(p, n, Math.max(y - 10, 120));
   }
   return pdf.finish();

@@ -57,41 +57,52 @@ test('초대 코드: 관리자만 만들고, 코드로 들어온 선생님은 �
   } finally { close(); }
 });
 
-test('자기 모집만: 다른 선생님의 모집은 목록에 없고 열거나 고칠 수 없다. 같은 부서면 함께 본다. 관리자는 모두 본다', async () => {
+test('같은 학교 모집은 함께: 초대 코드로 들어온 선생님도 같은 학교 모집을 본다. 부서를 나누면 다른 부서 것은 못 보고, 다른 학교 것은 늘 못 본다. 관리자는 모두 본다', async () => {
   const { session, close } = await setup();
   try {
     const admin = session();
     await admin('POST', '/api/teacher/signup', { schoolName: '가상중학교', name: '관리', loginId: 'admin02', password: PW, signupCode: 'open-sesame-1' });
     const { data: { code } } = await admin('POST', '/api/teacher/school/invite', {});
-    const a = session(), b = session();
+    const a = session(), b = session(), other = session();
     await a('POST', '/api/teacher/signup', { name: '김동아리', loginId: 'teachA2', password: PW, inviteCode: code });
     await b('POST', '/api/teacher/signup', { name: '박체육', loginId: 'teachB2', password: PW, inviteCode: code });
+    await other('POST', '/api/teacher/signup', { schoolName: '다른중학교', name: '남', loginId: 'other002', password: PW, signupCode: 'open-sesame-1' });
     const { data: { id } } = await a('POST', '/api/teacher/rounds', { title: '동아리 모집', year: 2026 });
     const { data: { key } } = await a('POST', '/api/teacher/groups', { title: '자유학기', year: 2026, terms: 2 });
+    const { data: { id: adminRound } } = await admin('POST', '/api/teacher/rounds', { title: '관리자 모집', year: 2026 });
 
-    // B 는 볼 수 없다
-    assert.equal((await b('GET', '/api/teacher/rounds')).data.rounds.length, 0);
-    assert.equal((await b('GET', '/api/teacher/rounds')).data.groups.length, 0);
-    assert.equal((await b('GET', `/api/teacher/rounds/${id}`)).status, 404);
-    assert.equal((await b('PUT', `/api/teacher/rounds/${id}/programs`, { programs: [{ name: '축구', target: 1 }] })).status, 404);
-    assert.equal((await b('POST', `/api/teacher/rounds/${id}/delete`, {})).status, 404);
-    assert.equal((await b('GET', `/api/teacher/groups/${key}`)).status, 404);
-    // A 와 관리자는 본다(관리자에게는 만든 선생님 이름이 붙는다)
-    assert.equal((await a('GET', `/api/teacher/rounds/${id}`)).status, 200);
+    // 초대 코드로 들어온 B 는 같은 학교 A·관리자의 모집을 바로 본다(만든 선생님 이름이 붙는다)
+    const bList = (await b('GET', '/api/teacher/rounds')).data;
+    assert.equal(bList.rounds.find((r) => r.id === id).owner, '김동아리');
+    assert.equal(bList.rounds.find((r) => r.id === adminRound).owner, '관리');
+    assert.equal(bList.groups.length, 1);
+    assert.equal((await b('GET', `/api/teacher/rounds/${id}`)).status, 200);
+    assert.equal((await b('GET', `/api/teacher/groups/${key}`)).status, 200);
+    // 다른 학교 선생님은 볼 수도 고칠 수도 없다
+    assert.equal((await other('GET', '/api/teacher/rounds')).data.rounds.length, 0);
+    assert.equal((await other('GET', `/api/teacher/rounds/${id}`)).status, 404);
+    assert.equal((await other('PUT', `/api/teacher/rounds/${id}/programs`, { programs: [{ name: '축구', target: 1 }] })).status, 404);
+    assert.equal((await other('POST', `/api/teacher/rounds/${id}/delete`, {})).status, 404);
+    assert.equal((await other('GET', `/api/teacher/groups/${key}`)).status, 404);
+    // 관리자는 모두 본다
     const adminList = (await admin('GET', '/api/teacher/rounds')).data;
     assert.equal(adminList.rounds.find((r) => r.id === id).owner, '김동아리');
     assert.equal(adminList.groups.length, 1);
 
-    // 같은 부서로 정하면 B 도 함께 본다. 부서는 관리자만 정한다
+    // 부서는 관리자만 정한다. 부서를 다르게 적으면 그 선생님들끼리는 서로의 모집을 못 본다
     const ids = Object.fromEntries((await admin('GET', '/api/teacher/school/teachers')).data.teachers.map((x) => [x.loginId, x.id]));
     assert.equal((await b('PUT', `/api/teacher/school/teachers/${ids.teachB2}/dept`, { dept: '창체부' })).status, 403);
     await admin('PUT', `/api/teacher/school/teachers/${ids.teachA2}/dept`, { dept: '창체부' });
-    await admin('PUT', `/api/teacher/school/teachers/${ids.teachB2}/dept`, { dept: '창체부' });
-    assert.equal((await b('GET', `/api/teacher/rounds/${id}`)).status, 200);
-    assert.equal((await b('GET', '/api/teacher/rounds')).data.rounds.find((r) => r.id === id).owner, '김동아리');
-    // 다른 부서로 옮기면 다시 못 본다
     await admin('PUT', `/api/teacher/school/teachers/${ids.teachB2}/dept`, { dept: '체육부' });
     assert.equal((await b('GET', `/api/teacher/rounds/${id}`)).status, 404);
+    assert.equal((await b('PUT', `/api/teacher/rounds/${id}/programs`, { programs: [{ name: '축구', target: 1 }] })).status, 404);
+    assert.equal((await b('POST', `/api/teacher/rounds/${id}/delete`, {})).status, 404);
+    assert.equal((await b('GET', `/api/teacher/groups/${key}`)).status, 404);
+    assert.equal((await b('GET', '/api/teacher/rounds')).data.rounds.some((r) => r.id === id), false);
+    assert.equal((await a('GET', `/api/teacher/rounds/${id}`)).status, 200);
+    // 같은 부서로 맞추면 다시 함께 본다
+    await admin('PUT', `/api/teacher/school/teachers/${ids.teachB2}/dept`, { dept: '창체부' });
+    assert.equal((await b('GET', `/api/teacher/rounds/${id}`)).status, 200);
   } finally { close(); }
 });
 

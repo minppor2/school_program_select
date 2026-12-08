@@ -169,7 +169,7 @@
       }
     } },
       only ? null : el('div', { class: 'three' }, f.grade, f.cls, f.number),
-      info.auth === 'CODE' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, info.auth === 'OPEN' ? '이름(별명)' : '이름'), f.name],
+      info.auth === 'CODE' ? [el('label', { for: 'code' }, '신청코드'), f.code, only ? el('p', { class: 'field-hint enter-hint' }, '선생님께 받은 신청코드만 입력하세요') : null] : [el('label', { for: 'name' }, info.auth === 'OPEN' ? '이름(별명)' : '이름'), f.name],
       info.auth === 'PIN' ? [el('label', { for: 'pin' }, '입장 번호'), f.pin] : null,
       msg, btn);
     const headline = { published: '배정 결과 확인', ended: '열람 기간 종료', closed: '신청 마감' }[first.status] || (info.solo ? '신청하기' : '자유학기 신청');

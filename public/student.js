@@ -148,10 +148,12 @@
 
   /** 입장 전 안내 팝업: 마감·입장 방법·신청 방법과 선생님이 적은 안내문. 한 번 접속에 한 번만 띄운다. */
   let noticeShown = false;
-  function showNotice(round) {
+  function showNotice(round, asked) {
     if (noticeShown || !['before', 'scheduled', 'open', 'paused'].includes(round.status)) return;
+    // 학교가 적은 안내문이 있을 때만 들어오자마자 띄운다. 일반 안내뿐이면 창을 닫아야 입장할 수 있게 하지 않고, 「신청 안내 보기」로 볼 수 있게 둔다
+    if (!asked && !round.notice) return;
     noticeShown = true;
-    const enter = round.auth === 'ANON' ? '선생님께 받은 신청코드' : round.auth === 'CODE' ? '학년·반·번호와 선생님께 받은 신청코드' : round.auth === 'PIN' ? '학년·반·번호, 이름, 선생님이 알려 준 입장 번호' : '학년·반·번호와 이름';
+    const enter = round.auth === 'ANON' || round.codeOnly ? '선생님께 받은 신청코드만 입력' : round.auth === 'CODE' ? '학년·반·번호와 선생님께 받은 신청코드' : round.auth === 'PIN' ? '학년·반·번호, 이름, 선생님이 알려 준 입장 번호' : '학년·반·번호와 이름';
     const row = (label, value) => el('div', { class: 'prog' }, el('span', {}, label), el('b', {}, value));
     const dlg = el('dialog', { 'aria-label': '신청 안내' },
       el('h2', {}, round.title),
@@ -202,7 +204,8 @@
     } },
       round.auth === 'ANON' || only ? null : el('div', { class: 'three' }, f.grade, f.cls, f.number),
       // 입장 방법은 모집마다 다르다: 개인 신청코드 / 이름 / 이름 + 입장 번호
-      round.auth === 'CODE' || round.auth === 'ANON' ? [el('label', { for: 'code' }, '신청코드'), f.code] : [el('label', { for: 'name' }, '이름'), f.name],
+      round.auth === 'CODE' || round.auth === 'ANON' ? [el('label', { for: 'code' }, '신청코드'), f.code,
+        round.auth === 'ANON' || only ? el('p', { class: 'field-hint enter-hint' }, '선생님께 받은 신청코드만 입력하세요') : null] : [el('label', { for: 'name' }, '이름'), f.name],
       round.auth === 'PIN' ? [el('label', { for: 'pin' }, '입장 번호'), f.pin] : null,
       msg, btn);
     // 지금 어떤 때인지 먼저 알려 준다(마감·발표 뒤에 들어온 학생이 신청하는 줄 알지 않게)
@@ -216,8 +219,10 @@
       round.status === 'ended' ? el('div', { class: 'banner warn' }, '결과를 볼 수 있는 기간이 끝났습니다 · 선생님께 문의하세요') : null,
       round.status === 'scheduled' ? el('div', { class: 'banner info' }, `${fmtShort(round.openAt)}에 시작합니다 · 미리 들어와 기다릴 수 있습니다`) : null,
       el('section', { class: 'card' }, form),
+      // 시작·마감 시각은 창을 띄우지 않고 화면에 바로 보여 준다
+      ['before', 'scheduled', 'open', 'paused'].includes(round.status) && round.deadlineAt ? el('p', { class: 'enter-when' }, `신청 마감 ${fmtShort(round.deadlineAt)}`) : null,
       el('p', { class: 'muted small privacy' }, round.auth === 'ANON' ? '이 모집은 이름·학년·반을 받지 않습니다. 코드로만 신청합니다' : round.codeOnly ? '학번은 이 신청과 배정에만 씁니다' : '학년·반·번호·이름은 이 신청과 배정에만 씁니다', round.schoolSlug ? [' · ', el('a', { href: '/privacy/' + round.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
-      ['before', 'scheduled', 'open', 'paused'].includes(round.status) ? el('button', { class: 'link', onclick: () => { noticeShown = false; showNotice(round); } }, '안내 다시 보기') : null,
+      ['before', 'scheduled', 'open', 'paused'].includes(round.status) ? el('button', { class: 'link', onclick: () => { noticeShown = false; showNotice(round, true); } }, round.notice ? '안내 다시 보기' : '신청 안내 보기') : null,
       foot(round));
     showNotice(round);
   }
@@ -271,6 +276,8 @@
     }, Math.min(Math.max(ms, 0) + 500, 2147000000));
   }
 
+  /** 접수 일시: 날짜와 시각을 따로 감싸 사이를 띄우고 숫자 폭을 맞춘다 */
+  const whenOf = (iso) => { const [day, time] = fmtTime(iso).split(' '); return [el('span', { class: 'when-day' }, day), el('span', { class: 'when-time' }, time)]; };
   function prefList(prefs) {
     return el('ol', { class: 'plain' }, prefs.map((id, i) => el('li', {}, el('b', {}, RANKS[i]), nameOf(id))));
   }
@@ -285,7 +292,7 @@
       el('div', { class: 'badge', 'aria-hidden': 'true' }, '✓'),
       el('h1', {}, '접수 완료'),
       el('div', { class: 'receipt' }, a.receipt),
-      el('div', { class: 'muted small' }, fmtTime(a.acceptedAt) + (a.byTeacher ? ' · 선생님 입력' : '')),
+      el('div', { class: 'muted small when' }, whenOf(a.acceptedAt), a.byTeacher ? ' · 선생님 입력' : ''),
       a.kind === 'SUBMITTED' ? prefList(a.prefs) : el('p', {}, '희망 없음 · 남은 곳 배정')),
     open ? el('button', { class: 'big', onclick: () => { draft = a.kind === 'SUBMITTED' ? [...a.prefs] : []; renderForm(); } }, '수정') : null];
   }
@@ -301,7 +308,7 @@
     // 발표 뒤에도 내가 무엇을 냈는지 함께 보여 준다
     a ? el('section', { class: 'card' }, el('h2', {}, '내가 낸 희망'),
       a.kind === 'SUBMITTED' ? prefList(a.prefs) : el('p', {}, a.unsubmitted ? '신청하지 않음' : '희망 없음'),
-      a.unsubmitted ? null : el('div', { class: 'muted small' }, `${a.receipt} · ${fmtTime(a.acceptedAt)}${a.byTeacher ? ' · 선생님 입력' : ''}`)) : null];
+      a.unsubmitted ? null : el('div', { class: 'muted small when' }, `${a.receipt} · `, whenOf(a.acceptedAt), a.byTeacher ? ' · 선생님 입력' : '')) : null];
   }
 
   /** 알림 창(확인만) */
@@ -351,27 +358,35 @@
         n > 1 ? el('button', { type: 'button', 'aria-label': `${RANKS[i]}을 아래로`, disabled: i === n - 1 || !draft[i], onclick: () => swap(i, i + 1) }, '▼') : null));
     }
     const editing = !!me.application;
+    const gap = rankGap();
     mount(root, appbar(me.round, true), progress(1), who(),
       el('h1', {}, editing ? '희망 수정' : '희망 고르기'),
       me.round.deadlineAt ? el('p', {}, `마감 ${fmtShort(me.round.deadlineAt)}`) : null,
       me.taken && me.taken.length ? el('div', { class: 'banner info' }, '이미 배정받아 빠진 프로그램 · ' + me.taken.join(', ')) : null,
-      el('section', { class: 'card' }, rows, error ? fail(error) : null),
+      el('section', { class: 'card' }, rows, gap ? el('div', { class: 'banner warn rank-gap', role: 'status' }, gap) : null, error ? fail(error) : null),
       me.group ? el('p', { class: 'muted' }, '다른 시간대에서 배정받은 프로그램은 자동으로 건너뜁니다.') : null,
       inquiryButton(PREVIEW, aboutMe), more(), foot(me.round),
       actionBar(editing ? el('button', { class: 'gray', onclick: () => { draft = null; renderMain(); } }, '취소') : null,
-        el('button', { class: 'primary', disabled: !draft.some((v) => v), onclick: renderConfirm }, '제출')));
+        el('button', { class: 'primary', disabled: !draft[0] || !!gap, onclick: renderConfirm }, '제출')));
+  }
+  /** 고른 순위에 빈 곳이 있으면 무엇을 해야 하는지 알려 준다(자동으로 순위를 당기지 않는다). 문제없으면 빈 글자 */
+  function rankGap() {
+    const firstEmpty = draft.findIndex((v) => !v);
+    if (firstEmpty === -1) return '';
+    const later = draft.findIndex((v, i) => i > firstEmpty && v);
+    if (later === -1) return ''; // 뒤쪽만 비었다(1지망이 비었으면 제출 단추가 꺼져 있다)
+    if (firstEmpty === 0) return `1지망이 비어 있습니다. ${RANKS[later]}을 1지망으로 옮겨 주세요`;
+    return `${RANKS[later]}을 ${RANKS[firstEmpty]}으로 옮기거나 ${RANKS[later]}을 지워 주세요`;
   }
 
   /** 제출 전 확인: 화면을 바꾸지 않고 팝업으로 고른 희망을 다시 보여 준다 */
   function renderConfirm() {
     const prefs = draft.filter((v) => v);
-    const firstEmpty = draft.findIndex((v) => !v);
-    const pulled = firstEmpty !== -1 && draft.slice(firstEmpty).some((v) => v);
-    if (!prefs.length) return renderForm({ message: '1지망을 골라 주세요.' });
+    // 1지망이 없거나 중간 순위가 비었으면 제출하지 않는다(확인 창과 접수증에는 고른 순위가 그대로 나온다)
+    if (!draft[0] || rankGap()) return renderForm({ message: rankGap() || '1지망을 골라 주세요.' });
     const done = (ok) => { dlg.close(); dlg.remove(); if (ok) submit(prefs); };
     const dlg = el('dialog', { class: 'confirm', 'aria-label': '제출 확인' },
       el('h2', {}, '이대로 제출할까요?'),
-      pulled ? el('div', { class: 'banner warn' }, '빈 순서를 앞으로 당겼어요') : null,
       prefList(prefs),
       el('p', { class: 'confirm-text' }, RULE),
       el('div', { class: 'row' }, el('button', { class: 'gray', onclick: () => done(false) }, '수정'),

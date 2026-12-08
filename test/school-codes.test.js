@@ -407,3 +407,16 @@ test('체험해 보기를 끈 서버(DEMO=0)에서는 만들 수 없다', async 
     assert.equal((await s('POST', '/api/demo/start', {})).status, 404);
   } finally { close(); }
 });
+
+test('첫 설정 안내에 쓰는 숫자: 모집 목록이 등록한 학번 수와 코드를 발급한 학생 수를 알려 준다(이름·코드는 없다)', async () => {
+  const { t, close } = await setup({ codeOnly: true });
+  try {
+    assert.deepEqual((await t('GET', '/api/teacher/rounds')).data.school, { students: 0, coded: 0 }); // 빈 학교
+    await t('PUT', '/api/teacher/school/numbers', { students: numbers(1, 1, 4) });
+    assert.deepEqual((await t('GET', '/api/teacher/rounds')).data.school, { students: 4, coded: 0 });
+    await t('POST', '/api/teacher/school/codes', { mode: 'some', students: numbers(1, 1, 2) });
+    const list = (await t('GET', '/api/teacher/rounds')).data;
+    assert.deepEqual(list.school, { students: 4, coded: 2 });
+    assert.deepEqual(Object.keys(list.school).sort(), ['coded', 'students']); // 숫자 둘뿐
+  } finally { close(); }
+});
