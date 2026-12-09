@@ -2274,6 +2274,21 @@ function createApp(opts = {}) {
     const svg = await QRCode.toString(joinUrl(ctx.req, schoolSlug(t.school_id), 's'), { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
     return { raw: svg, type: 'image/svg+xml' };
   });
+  // 학생 개인 QR 쪽지: 학교 공통 주소 뒤(# 다음)에 그 학생의 코드를 붙인 QR. 찍으면 코드를 다시 적지 않고 자기 목록으로 들어간다.
+  // # 뒤는 브라우저가 서버로 보내지 않는다(접속 기록·주소 기록에 코드가 남지 않는다). 받은 코드는 QR 그림을 만드는 데만 쓰고 저장하거나 기록하지 않는다.
+  route('POST', '/api/teacher/school/slip-qr', async (ctx) => {
+    const t = needTeacher(ctx);
+    const codes = ctx.body.codes;
+    if (!Array.isArray(codes) || !codes.length || codes.length > 300) throw bad('쪽지 QR을 만들 코드가 올바르지 않습니다.');
+    const base = joinUrl(ctx.req, schoolSlug(t.school_id), 's');
+    const svgs = [];
+    for (const c of codes) {
+      const code = normCode(c);
+      if (code.length !== CODE_LENGTH || !/^[A-Z0-9]+$/.test(code)) throw bad('쪽지 QR을 만들 코드가 올바르지 않습니다.');
+      svgs.push(await QRCode.toString(`${base}#${code}`, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }));
+    }
+    return { svgs };
+  });
   // ───────── 개인정보 처리방침 ─────────
   // 누구나 볼 수 있는 화면(/privacy/…). 학교마다 다른 내용(보호책임자·보유 기간 등)만 교사가 적는다.
   const PRIVACY_FIELDS = ['officer', 'manager', 'retention', 'place', 'alternative', 'effective'];

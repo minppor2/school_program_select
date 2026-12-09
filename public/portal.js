@@ -79,15 +79,26 @@
       mine.length ? null : el('div', { class: 'banner info' }, grade ? `${gradeName(grade)} 대상으로 신청을 받거나 결과를 발표한 모집이 없습니다` : school.me ? '지금 열린 신청이나 발표된 결과가 없습니다' : '지금 신청을 받거나 결과를 발표한 모집이 없습니다'));
   }
 
+  // 개인 QR 쪽지로 온 학생: 주소의 # 뒤에 든 코드로 바로 들어간다. 코드는 읽자마자 주소에서 지운다(주소 기록·화면에 남지 않게)
+  async function enterByQr() {
+    const m = /^#([A-Za-z0-9]{4}-?[A-Za-z0-9]{4})$/.exec(location.hash || '');
+    if (!m || framed) return null;
+    try { history.replaceState(null, '', location.pathname); } catch (e) { location.hash = ''; }
+    try { await api('POST', '/api/student/portal/login', { slug, code: m[1] }); return null; } catch (e) { return e; }
+  }
+  let qrError = null; // 쪽지 QR의 코드가 맞지 않을 때 한 번 보여 준다
+
   async function start() {
     if (framed) window.parent.postMessage({ previewAt: location.pathname }, location.origin); // 교사 화면에 지금 위치만 알린다
     try {
       school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}`);
       draw();
+      if (qrError && !school.me) { const box = root.querySelector('form'); if (box) box.prepend(el('div', { class: 'banner bad', role: 'alert' }, '쪽지의 QR이 예전 것입니다. 새 쪽지를 받거나 신청코드를 직접 넣어 주세요.')); }
+      qrError = null;
     } catch (e) {
       mount(root, head(''), el('div', { class: 'banner bad', role: 'alert' }, e.message));
     }
   }
   window.addEventListener('pageshow', (ev) => { if (ev.persisted) location.reload(); });
-  start();
+  enterByQr().then((e) => { qrError = e; start(); });
 })();

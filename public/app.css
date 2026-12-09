@@ -916,3 +916,12 @@ button.way:hover:not(:disabled) { border-color: var(--brand); background: var(--
   .appbar > .row:first-child { flex: 1 1 100%; }
   .appbar > :last-child:not(:first-child) { margin-left: auto; }
 }
+/* 설명은 한 줄, 나머지는 「자세히」에 */
+.brief { margin: 0 0 12px; }
+.brief > p { margin: 0; }
+.brief details.fold { margin: 2px 0 0; }
+.brief details.fold > summary { padding: 2px 0; }
+.brief details.fold p { margin: 0 0 6px; }
+.banner.school-note .brief { margin: 0; }
+.link-share-card .seg { margin: 0 0 12px; }
+.link-share-card .seg button.on { background: var(--brand-soft); color: var(--brand-press); }

@@ -420,3 +420,19 @@ test('첫 설정 안내에 쓰는 숫자: 모집 목록이 등록한 학번 수�
     assert.deepEqual(Object.keys(list.school).sort(), ['coded', 'students']); // 숫자 둘뿐
   } finally { close(); }
 });
+
+test('개인 QR 쪽지: 로그인한 교사만, 코드 모양이 맞을 때만 QR 그림을 만들고 학생마다 다르다', async () => {
+  const { t, session, close } = await setup({ codeOnly: true });
+  try {
+    await t('PUT', '/api/teacher/school/numbers', { students: numbers(1, 1, 2) });
+    const codes = (await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes;
+    const r = await t('POST', '/api/teacher/school/slip-qr', { codes: codes.map((c) => c.code) });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.svgs.length, 2);
+    assert.ok(r.data.svgs.every((s) => s.startsWith('<svg')) && r.data.svgs[0] !== r.data.svgs[1]);
+    assert.equal((await t('POST', '/api/teacher/school/slip-qr', { codes: ['<script>'] })).status, 400); // 코드 모양이 아니면 거절
+    assert.equal((await t('POST', '/api/teacher/school/slip-qr', { codes: [] })).status, 400);
+    assert.equal((await t('POST', '/api/teacher/school/slip-qr', { codes: Array(301).fill(codes[0].code) })).status, 400);
+    assert.equal((await session()('POST', '/api/teacher/school/slip-qr', { codes: [codes[0].code] })).status, 401); // 로그인하지 않으면 안 된다
+  } finally { close(); }
+});
