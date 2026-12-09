@@ -1015,3 +1015,54 @@ button.way:hover:not(:disabled) { border-color: var(--brand); background: var(--
 .notice-copy .link-said { color: var(--brand-press); font-weight: 650; }
 .notice-copy details.fold { margin: 0; }
 .notice-copy .notice-text { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f4f7f6; font-family: inherit; font-size: 0.92rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ── v68 ── 반별 현황(읽기 전용) */
+.class-head { margin: 8px 0 4px; }
+.class-head h1 { margin: 2px 0 4px; font-size: 1.5rem; }
+.class-head .class-who { margin: 0; font-weight: 650; color: var(--brand-press); }
+.card h2 .pct { display: inline-block; margin-left: 10px; padding: 3px 11px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-press); font-size: 0.85rem; font-weight: 700; vertical-align: 2px; }
+.class-miss { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+.class-miss li { padding: 8px 14px; border-radius: 10px; background: #f4f7f6; border: 1px solid var(--line); font-weight: 650; font-variant-numeric: tabular-nums; }
+.class-foot { text-align: center; margin-top: 14px; }
+/* 변경 팝업: 낸 희망과 1:1 맞바꾸기 */
+.wish-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; padding: 0; }
+.wish-list li { display: flex; align-items: baseline; gap: 6px; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); background: #f4f7f6; font-size: 0.92rem; }
+.wish-list li span { color: var(--muted); font-size: 0.82rem; }
+.wish-list li.on { background: var(--brand-tint); border-color: rgba(10, 159, 118, 0.35); }
+.wish-list li small { color: var(--brand-press); font-weight: 650; }
+.swap-box:not(:empty) { margin: 12px 0 4px; padding: 12px 14px; border-radius: 12px; background: #f4f7f6; border: 1px solid var(--line); }
+.swap-box p { margin: 8px 0 0; }
+/* 접수 중 명단: 찾기 + 학년·반 */
+.row.pend-filter { flex-wrap: wrap; }
+.row.pend-filter .pend-find { flex: 2 1 220px; }
+.row.pend-filter .pend-sel { flex: 1 1 130px; }
+.row.pend-filter .pend-find input, .row.pend-filter .pend-sel select { width: 100%; margin: 0; }
+.pend-links { margin: 2px 0 8px; text-align: right; }
+.pend-links button.link { padding: 4px 0; min-height: 0; font-size: 0.9rem; color: var(--brand-press); }
+/* 코드 쪽지 한 장 · 반별 링크 */
+dialog.code-slip .slip.one { margin: 4px 0 10px; }
+dialog.code-slip .slip.one .slip-qr { width: 96px; height: 96px; }
+.class-link-list { list-style: none; margin: 0 0 14px; padding: 0; max-height: 50vh; overflow: auto; }
+.class-link-list li { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.class-link-list li:last-child { border-bottom: 0; }
+/* 대시보드: 복제 단추, 안심 줄, 복구 코드 안내 */
+.prog.row > button.clone-btn { margin-left: 2px; }
+.assure { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 0; padding: 10px 14px; border-radius: 12px; border: 1px solid rgba(10, 159, 118, 0.2); background: var(--brand-tint); }
+.assure .assure-badge { font-weight: 650; color: var(--brand-press); font-size: 0.95rem; }
+.assure button.mini { background: #fff; }
+.recovery-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 10px; margin: 14px 0 0; color: var(--muted); font-size: 0.9rem; }
+.recovery-note button.link { padding: 2px 0; min-height: 0; font-size: 0.9rem; color: var(--brand-press); text-decoration: underline; text-underline-offset: 3px; }
+/* 표 밀도: 부서 10개 안팎이 한 화면에 */
+.fill-table th, .fill-table td { padding: 4px 10px; }
+.fill-table .fill-bar { height: 4px; margin-top: 4px; }
+.fill-table .fill-badge { padding: 1px 8px; }
+.rule-line { margin: -4px 0 12px; }
+.banner.roster-read { display: grid; gap: 2px; }
+/* 카드 맨 아래 보조 단추(명단 지우기 · 전체 다시 발급): 두 카드에서 같은 자리 */
+.row.card-aux { margin: 14px 0 -8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.row.card-aux button.link { padding: 6px 0; min-height: 0; font-size: 0.9rem; }
+/* 학생: 「자세히」는 가운데에 */
+details.more-info { margin-top: 4px; }
+details.more-info > summary { text-align: center; list-style: none; color: var(--muted); padding: 8px 0; }
+details.more-info > summary::-webkit-details-marker { display: none; }
+details.more-info[open] > summary { margin-bottom: 8px; }

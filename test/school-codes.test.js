@@ -436,3 +436,86 @@ test('개인 QR 쪽지: 로그인한 교사만, 코드 모양이 맞을 때만 Q
     assert.equal((await session()('POST', '/api/teacher/school/slip-qr', { codes: [codes[0].code] })).status, 401); // 로그인하지 않으면 안 된다
   } finally { close(); }
 });
+
+async function reviewRound(t, session, { device = false } = {}) {
+  await t('PUT', '/api/teacher/school/numbers', { students: [...numbers(1, 1, 3), ...numbers(1, 2, 3)] });
+  const codes = (await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes;
+  const id = (await t('POST', '/api/teacher/rounds', { title: '가상 동아리', year: 2026, grade: 0 })).data.id;
+  const R = `/api/teacher/rounds/${id}`;
+  await t('PUT', `${R}/school-students`, { students: [...numbers(1, 1, 3), ...numbers(1, 2, 3)] });
+  await t('PUT', `${R}/programs`, { programs: [{ name: '축구부', target: 3 }, { name: '밴드부', target: 3 }] });
+  return { id, R, codes };
+}
+
+test('1:1 맞바꾸기: 정원이 찬 두 프로그램의 학생을 서로 바꾸고 검증을 다시 한다', async () => {
+  const { t, session, close } = await setup({ codeOnly: true });
+  try {
+    const { R } = await reviewRound(t, session);
+    assert.equal((await t('POST', `${R}/open`, {})).status, 200);
+    assert.equal((await t('POST', `${R}/close`, {})).status, 200);
+    assert.equal((await t('POST', `${R}/allocate`, { includeUnsubmitted: true })).status, 200);
+    let d = (await t('GET', R)).data;
+    const a = d.students.find((s) => s.result.programId === d.programs[0].id), b = d.students.find((s) => s.result.programId === d.programs[1].id);
+    const r = await t('POST', `${R}/results/swap`, { a: a.id, b: b.id });
+    assert.equal(r.status, 200);
+    assert.equal(r.data.verification.ok, true); // 인원이 그대로라 정원 검증을 통과한다
+    d = (await t('GET', R)).data;
+    assert.equal(d.students.find((s) => s.id === a.id).result.programId, d.programs[1].id);
+    assert.equal(d.students.find((s) => s.id === b.id).result.programId, d.programs[0].id);
+    const count = (pid) => d.students.filter((s) => s.result.programId === pid).length;
+    assert.deepEqual([count(d.programs[0].id), count(d.programs[1].id)], [3, 3]);
+    assert.equal((await t('POST', `${R}/results/swap`, { a: a.id, b: a.id })).status, 400);
+    assert.equal((await t('POST', `${R}/results/swap`, { a: a.id, b: 999999 })).status, 404);
+    assert.equal((await session()('POST', `${R}/results/swap`, { a: a.id, b: b.id })).status, 401);
+  } finally { close(); }
+});
+
+test('모집 복제: 프로그램·정원·안내·참여 제한·학번을 가진 새 준비 모집이 생기고 신청·결과는 가져오지 않는다', async () => {
+  const { t, close } = await setup({ codeOnly: true });
+  try {
+    const { id, R } = await reviewRound(t);
+    let d = (await t('GET', R)).data;
+    await t('PUT', `${R}/notice`, { notice: '가상 안내문' });
+    assert.equal((await t('PUT', `${R}/restrictions`, { pairs: [{ studentId: d.students[0].id, programId: d.programs[0].id }] })).status, 200);
+    await t('POST', `${R}/open`, {}); await t('POST', `${R}/close`, {}); await t('POST', `${R}/allocate`, { includeUnsubmitted: true });
+    const c = await t('POST', `${R}/clone`, {});
+    assert.equal(c.status, 200);
+    assert.notEqual(c.data.id, id);
+    assert.deepEqual([c.data.programs, c.data.students, c.data.restrictions], [2, 6, 1]);
+    const n = (await t('GET', `/api/teacher/rounds/${c.data.id}`)).data;
+    assert.equal(n.round.status, 'PREP');
+    assert.equal(n.round.title, '가상 동아리 (복사)');
+    assert.deepEqual(n.programs.map((p) => [p.name, p.target]), [['축구부', 3], ['밴드부', 3]]);
+    assert.equal(n.students.length, 6);
+    assert.ok(n.students.every((s) => !s.app && !s.result && s.name === ''));
+    assert.equal(n.run, null);
+    assert.notEqual(n.joinUrl, d.joinUrl);
+  } finally { close(); }
+});
+
+test('반별 현황 링크: 로그인 없이 자기 반의 제출률과 미제출 학번만, 서명이 틀리거나 다른 반이면 열리지 않는다', async () => {
+  const { t, session, close } = await setup({ codeOnly: true });
+  try {
+    const { R, codes } = await reviewRound(t);
+    await t('POST', `${R}/open`, {});
+    const d = (await t('GET', R)).data, slug = d.joinUrl.split('/r/')[1];
+    const s = session();
+    assert.equal((await s('POST', '/api/student/login', { slug, code: codeOf(codes, 1, 1, 2) })).status, 200);
+    const me = (await s('GET', '/api/student/me')).data;
+    assert.equal((await s('POST', '/api/student/application', { prefs: [d.programs[0].id], requestId: 'classview-0001', baseVersion: 0 })).status, 200, JSON.stringify(me).slice(0, 200));
+    const links = (await t('GET', `${R}/class-links`)).data.links;
+    assert.deepEqual(links.map((l) => [l.grade, l.class, l.students]), [[1, 1, 3], [1, 2, 3]]);
+    const path1 = new URL(links[0].url).pathname.replace('/c/', '/api/public/class/');
+    const anon = session();
+    const v = (await anon('GET', path1)).data;
+    assert.deepEqual([v.grade, v.class, v.total, v.submitted, v.missing], [1, 1, 3, 1, [1, 3]]);
+    assert.deepEqual(Object.keys(v).sort(), ['class', 'deadlineAt', 'grade', 'missing', 'schoolName', 'status', 'submitted', 'title', 'total']); // 이름·코드·신청 내용 없음
+    const sig1 = path1.split('/').pop();
+    assert.equal((await anon('GET', path1.replace('/1-1/', '/1-2/'))).status, 404); // 1반 링크로 2반은 볼 수 없다
+    assert.equal((await anon('GET', path1.slice(0, -1) + (sig1.endsWith('A') ? 'B' : 'A'))).status, 404);
+    assert.equal((await session()('GET', `${R}/class-links`)).status, 401);
+    await t('POST', `${R}/close`, {}); await t('POST', `${R}/allocate`, { includeUnsubmitted: true });
+    const after = (await anon('GET', path1)).data;
+    assert.deepEqual([after.status, after.total, after.missing], ['done', null, []]); // 접수가 끝나면 숫자를 주지 않는다
+  } finally { close(); }
+});

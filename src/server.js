@@ -783,6 +783,77 @@ function createApp(opts = {}) {
     return { id: r.lastInsertRowid };
   });
 
+  // 복제: 지난 모집의 설정·프로그램·참여 제한·안내를 그대로 가진 새 「준비」 모집. 신청·배정 결과·시각은 가져오지 않는다.
+  // 명부는 학번이 그대로일 때만 뜻이 있으므로 학교 코드·학번+이름 방식에서만 가져오고(참여 제한도 함께), 개인 코드 방식은 비워 둔다.
+  route('POST', '/api/teacher/rounds/:id/clone', (ctx) => {
+    const t = needTeacher(ctx);
+    const src = roundFor(t, ctx.params.id);
+    if (src.group_key && !isSolo(src)) throw bad('자유학기 묶음의 시간대는 복제할 수 없습니다.');
+    const title = text(ctx.body.title || `${src.title} (복사)`.slice(0, 60), 60, '모집 이름', true);
+    const year = ctx.body.year === undefined ? src.year : Number(ctx.body.year);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');
+    return db.tx(() => {
+      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete'];
+      const cols = new Set(db.all('PRAGMA table_info(rounds)').map((c) => c.name));
+      const use = keep.filter((c) => cols.has(c));
+      const solo = isSolo(src);
+      const id = db.run(`INSERT INTO rounds (school_id, slug, year, title, created_at, owner_id, group_key, group_title, slot_label, ${use.join(', ')}) SELECT ?,?,?,?,?,?,?,?,?, ${use.join(', ')} FROM rounds WHERE id = ?`,
+        t.school_id, crypto.randomBytes(9).toString('base64url'), year, title, iso(), t.id, solo ? 'solo-' + crypto.randomBytes(9).toString('base64url') : null, solo ? title : '', solo ? title : '', src.id).lastInsertRowid;
+      const withRoster = ['SCHOOL', 'NAME'].includes(src.auth_mode);
+      if (!withRoster) db.run('UPDATE rounds SET auth_mode = ?, device_lock = 0 WHERE id = ?', codeOnly ? (solo ? 'SCHOOL' : 'ANON') : src.auth_mode === 'ANON' ? 'CODE' : src.auth_mode, id);
+      const pmap = new Map();
+      for (const p of db.all('SELECT * FROM programs WHERE round_id = ? ORDER BY sort, id', src.id)) {
+        pmap.set(p.id, db.run('INSERT INTO programs (school_id, round_id, name, description, place, target, max_capacity, sort) VALUES (?,?,?,?,?,?,?,?)', t.school_id, id, p.name, p.description, p.place, p.target, p.max_capacity, p.sort).lastInsertRowid);
+      }
+      let students = 0, restrictions = 0;
+      if (withRoster) {
+        const smap = new Map();
+        // 학교 코드 방식: 지금도 학교에 등록된 학번만 가져온다(전출·학년 바뀜)
+        const still = src.auth_mode === 'SCHOOL' ? new Set(db.all('SELECT grade, class, number FROM school_students WHERE school_id = ?', t.school_id).map((x) => `${x.grade}-${x.class}-${x.number}`)) : null;
+        for (const s of db.all('SELECT * FROM students WHERE round_id = ? ORDER BY grade, class, number', src.id)) {
+          if (still && !still.has(`${s.grade}-${s.class}-${s.number}`)) continue;
+          smap.set(s.id, db.run('INSERT INTO students (school_id, round_id, grade, class, number, name) VALUES (?,?,?,?,?,?)', t.school_id, id, s.grade, s.class, s.number, codeOnly ? '' : s.name).lastInsertRowid);
+          students++;
+        }
+        for (const r of restrictionsOf(src.id)) {
+          if (!smap.has(r.student_id) || !pmap.has(r.program_id)) continue;
+          db.run('INSERT OR IGNORE INTO restrictions (round_id, student_id, program_id) VALUES (?,?,?)', id, smap.get(r.student_id), pmap.get(r.program_id));
+          restrictions++;
+        }
+      }
+      audit(t.school_id, id, `teacher:${t.id}`, 'ROUND_CLONED', `from round:${src.id} · 프로그램 ${pmap.size} · 명부 ${students} · 제한 ${restrictions}`);
+      return { id, programs: pmap.size, students, restrictions };
+    });
+  });
+
+  // 반별 현황 링크: 담임 선생님이 로그인 없이 자기 반의 제출률과 미제출 학번만 본다(읽기 전용).
+  // 반마다 주소가 다르고(서버 비밀값으로 만든 서명), 다른 반·이름·신청 내용은 주지 않는다.
+  const classSig = (round, g, c) => crypto.createHmac('sha256', secret).update(`class-view:${round.id}:${round.slug}:${g}:${c}`).digest('base64url').slice(0, 22);
+  route('GET', '/api/teacher/rounds/:id/class-links', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    const base = joinUrl(ctx.req, round.slug, 'c');
+    const classes = db.all('SELECT grade, class, COUNT(*) AS n FROM students WHERE round_id = ? GROUP BY grade, class ORDER BY grade, class', round.id);
+    return { links: classes.map((x) => ({ grade: x.grade, class: x.class, students: x.n, url: `${base}/${x.grade}-${x.class}/${classSig(round, x.grade, x.class)}` })) };
+  });
+  route('GET', '/api/public/class/:slug/:gc/:sig', (ctx) => {
+    const gone = () => new HttpError(404, 'NOT_FOUND', '주소를 찾을 수 없습니다. 담당 선생님께 링크를 다시 받아 주세요.');
+    const round = db.get('SELECT * FROM rounds WHERE slug = ?', ctx.params.slug);
+    const m = /^(\d{1,2})-(\d{1,2})$/.exec(ctx.params.gc);
+    if (!round || !m) throw gone();
+    const g = Number(m[1]), c = Number(m[2]);
+    const want = Buffer.from(classSig(round, g, c)), got = Buffer.from(String(ctx.params.sig));
+    if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) throw gone();
+    const rows = db.all('SELECT s.number, a.kind, a.note FROM students s LEFT JOIN applications a ON a.round_id = s.round_id AND a.student_id = s.id WHERE s.round_id = ? AND s.grade = ? AND s.class = ? ORDER BY s.number', round.id, g, c);
+    if (!rows.length) throw gone();
+    const school = db.get('SELECT name FROM schools WHERE id = ?', round.school_id);
+    const open = ['OPEN', 'CLOSED'].includes(round.status);
+    const missing = rows.filter((r) => !r.kind || r.note === UNSUBMITTED_NOTE).map((r) => r.number);
+    // 접수가 끝난 뒤(배정 검토·공개)나 준비 단계에서는 숫자를 주지 않는다
+    return { schoolName: school ? school.name : '', title: round.title, grade: g, class: c, status: round.status === 'OPEN' ? 'open' : round.status === 'CLOSED' ? 'closed' : round.status === 'PREP' ? 'prep' : 'done',
+      deadlineAt: round.deadline_at, total: open ? rows.length : null, submitted: open ? rows.length - missing.length : null, missing: open ? missing : [] };
+  });
+
   route('GET', '/api/teacher/rounds/:id', (ctx) => {
     const t = needTeacher(ctx);
     const round = roundFor(t, ctx.params.id);
@@ -1740,6 +1811,26 @@ function createApp(opts = {}) {
       else db.run("INSERT INTO results (run_id, student_id, program_id, stage, trail) VALUES (?,?,?,'R',?)", run.id, s.id, p.id, JSON.stringify({ trail: [], manual: true }));
       afterManual(t, round, run, `move student:${s.id} → program:${p.id}`);
       return { ok: true };
+    });
+  });
+
+  // 1:1 맞바꾸기: 두 학생의 배정을 서로 바꾼다. 인원이 그대로라 정원이 찬 프로그램으로도 옮길 수 있다. 바꾼 뒤 검증을 다시 한다
+  route('POST', '/api/teacher/rounds/:id/results/swap', (ctx) => {
+    const { t, round, run } = resultTarget(ctx);
+    const a = Number(ctx.body.a), b = Number(ctx.body.b);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a === b) throw bad('맞바꿀 학생 두 명을 골라 주세요.');
+    return db.tx(() => {
+      const ra = db.get('SELECT r.* FROM results r JOIN students s ON s.id = r.student_id WHERE r.run_id = ? AND r.student_id = ? AND s.round_id = ?', run.id, a, round.id);
+      const rb = db.get('SELECT r.* FROM results r JOIN students s ON s.id = r.student_id WHERE r.run_id = ? AND r.student_id = ? AND s.round_id = ?', run.id, b, round.id);
+      if (!ra || !rb) throw new HttpError(404, 'NOT_FOUND', '배정된 학생을 찾을 수 없습니다. 화면을 새로 고쳐 주세요.');
+      if (ra.program_id === rb.program_id) throw bad('두 학생이 이미 같은 프로그램입니다.');
+      const banned = new Set(restrictionsOf(round.id).map((r) => `${r.student_id}|${r.program_id}`));
+      if (banned.has(`${a}|${rb.program_id}`) || banned.has(`${b}|${ra.program_id}`)) throw bad('참여 제한에 걸리는 학생이 있어 맞바꿀 수 없습니다.', 'RESTRICTED');
+      const trail = JSON.stringify({ trail: [], manual: true });
+      db.run("UPDATE results SET program_id = ?, stage = 'R', trail = ? WHERE run_id = ? AND student_id = ?", rb.program_id, trail, run.id, a);
+      db.run("UPDATE results SET program_id = ?, stage = 'R', trail = ? WHERE run_id = ? AND student_id = ?", ra.program_id, trail, run.id, b);
+      afterManual(t, round, run, `swap student:${a} ↔ student:${b}`);
+      return { ok: true, verification: JSON.parse(db.get('SELECT verification FROM runs WHERE id = ?', run.id).verification) };
     });
   });
 
@@ -3173,6 +3264,7 @@ function createApp(opts = {}) {
         if (/^\/privacy\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'privacy.html');
         if (/^\/r\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'student.html');
         if (/^\/g\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'group.html');
+        if (/^\/c\/[A-Za-z0-9_-]+\/\d{1,2}-\d{1,2}\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'class.html');
         if (/^\/s\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'portal.html', PUBLIC_DIR, { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'") });
         // 교사 화면의 학생 화면 미리보기: 자료는 교사 화면이 넣어 준다(서버에 저장하지 않는다). 같은 사이트의 틀 안에서만 열린다.
         if (p === '/preview/student' || p === '/preview/group') {

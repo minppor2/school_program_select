@@ -78,7 +78,7 @@
   const who = () => el('div', { class: 'who' }, whoKey(me.student));
   const foot = (round) => (round.contact ? el('footer', { class: 'foot' }, `문의 · ${round.contact}`) : null);
   const more = () =>
-    el('details', {}, el('summary', {}, '자세히'), el('p', { class: 'muted' }, NOTICE),
+    el('details', { class: 'more-info' }, el('summary', {}, '자세히'), el('div', { class: 'prog rule' }, el('b', {}, '배정 기준'), el('span', {}, NOTICE)),
       FAQ.map(([q, a]) => el('div', { class: 'prog' }, el('b', {}, q), el('span', {}, a))));
   const fail = (e) => el('div', { class: 'banner bad', role: 'alert' }, e.message);
   /** 하단 고정 버튼 영역(넓은 화면에서는 본문 안). 가려지지 않게 같은 높이의 여백을 함께 둔다. */

@@ -233,6 +233,7 @@
     }
     const students = [];
     const errors = [];
+    let quiet = false;
     const need = { grade: 0, class: 0 };
     let skipped = 0, flagged = 0, sequential = 0;
     let groups = null, matrix = null, inferred = false;
@@ -256,23 +257,45 @@
       if (id.class) ctx.class = id.class;
       if (!grade || !cls || !id.number) {
         const missing = [!grade && '학년', !cls && '반', !id.number && '번호'].filter(Boolean);
-        if (id.number && !grade) need.grade++;
-        if (id.number && !cls) need.class++;
-        errors.push(`${line}번째 줄 “${raw.slice(0, 40)}” — ${missing.join('·')}을(를) 읽지 못했습니다.`);
+        if (id.number && !grade && !quiet) need.grade++;
+        if (id.number && !cls && !quiet) need.class++;
+        (quiet ? [] : errors).push(`${line}번째 줄 “${raw.slice(0, 40)}” — ${missing.join('·')}을(를) 읽지 못했습니다.`);
         return;
       }
       const s = { grade, class: cls, number: id.number, name: cleanName(name) };
       if (!within({ grade, class: cls, number: id.number }, LOOSE)) {
-        errors.push(`${line}번째 줄 “${raw.slice(0, 40)}” — ${grade}학년 ${cls}반 ${id.number}번은 범위를 벗어난 값입니다.`);
+        (quiet ? [] : errors).push(`${line}번째 줄 “${raw.slice(0, 40)}” — ${grade}학년 ${cls}반 ${id.number}번은 범위를 벗어난 값입니다.`);
         return;
       }
       if (FLAG.test(raw)) flagged++;
       students.push(Object.assign(s, { line }));
     };
 
+    // 나이스 명렬표처럼 표 위에 제목 줄(학교 이름·"2026학년도 명렬표")이 여러 줄 있거나 머리가 두 줄로 나뉜 파일:
+    // 시트마다 첫 머리 줄을 먼저 찾아, 그 위의 줄은 제목으로 보고(학년·반만 읽는다) 오류로 세지 않는다. 머리가 두 줄이면 윗줄로 빈 칸을 채운다.
+    {
+      let start = 0;
+      const mark = (from, to) => {
+        let h = -1;
+        for (let i = from; i < to; i++) if (matrixHeader(rows[i].cells) || headerGroups(rows[i].cells)) { h = i; break; }
+        if (h < 0) return;
+        if (h > from && !matrixHeader(rows[h].cells)) {
+          const up = rows[h - 1].cells, cur = rows[h].cells;
+          const wordy = up.some((c) => /학년|학번|번호|성명|이름|학급/.test(c)) && !up.some((c) => /^d+$/.test(c));
+          const merged = Array.from({ length: Math.max(up.length, cur.length) }, (_, i) => (cur[i] || '') !== '' ? cur[i] : up[i] || '');
+          if (wordy && headerGroups(merged)) rows[h] = { line: rows[h].line, cells: merged };
+        }
+        for (let i = from; i < h; i++) rows[i] = { line: rows[i].line, cells: rows[i].cells, title: true };
+      };
+      for (let i = 0; i <= rows.length; i++) {
+        if (i === rows.length || rows[i].cells[0] === SHEET_MARK) { mark(start, i); start = i + 1; }
+      }
+    }
+
     for (let idx = 0; idx < rows.length; idx++) {
       const { line, cells } = rows[idx];
       const joined = cells.filter((c) => c !== '').join(' ');
+      quiet = !!rows[idx].title; // 표 위의 제목 줄: 학년·반은 읽되, 읽지 못해도 오류로 세지 않는다
       if (cells[0] === SHEET_MARK) { // 시트가 바뀌면 열 위치를 다시 찾는다. 시트 이름이 "1-2", "1학년 2반"이면 학년·반으로 쓴다
         groups = null; matrix = null; inferred = false; ctx.grade = null; ctx.class = null;
         setCtx(cells[1] || '');
@@ -333,11 +356,11 @@
     const seen = new Map();
     for (const s of students) {
       const key = `${s.grade}-${s.class}-${s.number}`;
-      if (seen.has(key)) errors.push(`${s.line}번째 줄 “${s.name}” — ${s.grade}학년 ${s.class}반 ${s.number}번이 ${seen.get(key).line}번째 줄(${seen.get(key).name})과 겹칩니다.`);
+      if (seen.has(key)) (quiet ? [] : errors).push(`${s.line}번째 줄 “${s.name}” — ${s.grade}학년 ${s.class}반 ${s.number}번이 ${seen.get(key).line}번째 줄(${seen.get(key).name})과 겹칩니다.`);
       else seen.set(key, s);
     }
     for (const s of students) delete s.line;
-    if (!students.length && !errors.length) errors.push('이름을 찾지 못했습니다. 이름이 들어 있는 표인지 확인해 주세요.');
+    if (!students.length && !errors.length) (quiet ? [] : errors).push('이름을 찾지 못했습니다. 이름이 들어 있는 표인지 확인해 주세요.');
     return { students, errors, skipped, need, flagged, sequential };
   }
 
