@@ -57,7 +57,8 @@
       const inner = [
         el('div', { class: 'grow' }, el('b', {}, it.title),
           el('span', {}, [gradeName(it.grade), it.status === 'open' && it.deadlineAt ? `마감 ${fmtShort(it.deadlineAt)}` : it.status === 'scheduled' && it.openAt ? `${fmtShort(it.openAt)} 시작` : null].filter(Boolean).join(' · '))),
-        el('span', { class: 'state ' + (it.status === 'published' || it.submitted ? 'ok' : it.status === 'open' ? 'todo' : '') }, it.result ? it.result.programName : it.status === 'open' && it.submitted ? '신청 완료' : LABEL[it.status])];
+        el('span', { class: 'state ' + (it.status === 'published' || it.submitted ? 'ok' : it.status === 'open' ? 'todo' : '') }, it.result ? it.result.programName : it.status === 'open' && it.submitted ? '신청 완료' : LABEL[it.status]),
+        el('span', { class: 'chev', 'aria-hidden': 'true' }, '›')]; // 눌러서 들어가는 카드
       return framed
         ? el('button', { type: 'button', class: 'prog row slot as-link', onclick: () => { location.href = '/preview/student?url=' + encodeURIComponent(it.url); } }, inner) // 미리보기: 틀 안에서 그 모집의 화면으로
         : el('a', { class: 'prog row slot', href: it.url }, inner);

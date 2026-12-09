@@ -515,7 +515,9 @@
   // ───────── 학생 화면 미리보기(휴대전화 모양) ─────────
   // 교사가 프로그램을 고치는 대로(저장 전에도) 학생이 볼 화면을 옆에 보여 준다. 자료는 이 화면에서 틀 안으로 넣어 주며 서버에 저장하지 않는다.
   const preview = { on: false, kind: null, ready: false, data: null, tab: 'form', dock: null, frame: null, tabs: null, toggle: null, base: null, rows: null, rebuild: null, collapsed: false };
-  try { preview.collapsed = localStorage.getItem('previewCollapsed') === '1'; } catch (e) { /* 저장소를 못 쓰면 펼친 채로 시작 */ }
+  // 기본은 접어 둔다(첫 화면이 단정하게). 펼쳐 둔 사람만 이 브라우저에 기억한다
+  preview.collapsed = true;
+  try { preview.collapsed = localStorage.getItem('previewOpen') !== '1'; } catch (e) { /* 저장소를 못 쓰면 접은 채로 시작 */ }
   window.addEventListener('message', (ev) => {
     if (ev.origin !== location.origin || !ev.data) return;
     if (ev.data.previewInquiry) return inboxRefresh(); // 미리보기에서 테스트 쪽지를 보냄
@@ -542,7 +544,7 @@
         el('div', { class: 'preview-head' }, el('b', { class: 'grow' }, '학생 화면 미리보기', el('span', { class: 'muted small' }, ' · 연습용')),
           (preview.toggle = el('button', { class: 'mini gray', onclick: () => {
             preview.collapsed = !preview.collapsed;
-            try { localStorage.setItem('previewCollapsed', preview.collapsed ? '1' : ''); } catch (e) { /* 기억하지 못해도 동작은 한다 */ }
+            try { localStorage.setItem('previewOpen', preview.collapsed ? '' : '1'); } catch (e) { /* 기억하지 못해도 동작은 한다 */ }
             syncDock();
             sendPreview();
           } }))),
@@ -567,7 +569,7 @@
   /** 접힘 상태를 화면에 반영한다. 펼쳐 있을 때만 본문이 옆으로 비켜 준다 */
   function syncDock() {
     preview.dock.classList.toggle('collapsed', preview.collapsed);
-    preview.toggle.textContent = preview.collapsed ? '펼치기' : '접기';
+    preview.toggle.textContent = preview.collapsed ? '보기' : '접기';
     preview.toggle.setAttribute('aria-expanded', preview.collapsed ? 'false' : 'true');
     document.body.classList.toggle('previewing', !preview.collapsed);
   }
@@ -728,17 +730,17 @@
             el('p', { class: 'muted' }, '접수 중이거나 결과를 발표한 모집이 모두 나옵니다.'),
             el('button', { class: 'gray', onclick: () => window.open('/api/teacher/school/qr.svg', '_blank', 'noopener') }, '크게 보기')))) : null,
       el('section', { class: 'card' }, el('h2', {}, '새 모집'),
-        el('div', { class: 'row' }, el('div', { class: 'grow' }, title), el('div', {}, target), el('div', {}, year)),
-        teacher.codeOnly ? null : el('label', { class: 'inline' }, free, '자유학기'),
-        freeBox,
-        el('p', {}, el('button', { class: guideBusy ? '' : 'primary', onclick: action(box, async () => {
+        el('div', { class: 'row new-round' }, el('div', { class: 'grow' }, title), el('div', { class: 'nr-target' }, target), el('div', { class: 'nr-year' }, year),
+          el('button', { class: guideBusy ? '' : 'primary', onclick: action(box, async () => {
           if (free.checked) {
             openGroup = (await api('POST', '/api/teacher/groups', { title: title.value, year: Number(year.value), terms: Number(terms.value), grade: Number(target.value) })).key;
             return renderRounds();
           }
           const r = await api('POST', '/api/teacher/rounds', { title: title.value, year: Number(year.value), grade: Number(target.value) });
           openRound(r.id);
-        }) }, '만들기'))));
+        }) }, '만들기')),
+        teacher.codeOnly ? null : el('label', { class: 'inline' }, free, '자유학기'),
+        freeBox));
     if (focusNew) { focusNew = false; title.scrollIntoView({ block: 'center' }); title.focus(); }
     // 오른쪽 미리보기: 학생이 공통 주소로 들어왔을 때 보는 화면
     if (schoolUrl && (rounds.length || setups.length)) {
@@ -1225,7 +1227,7 @@
     }
     stepsFrom = { id: d.round.id, pos: sel, fill: idx };
     return el('ol', { class: 'steps no-print' }, fill, thumb, STEPS.map(([k, label], i) => el('li', { class: (i < idx ? 'done' : i === idx ? 'now' : '') + (i === sel ? ' sel' : ''), 'aria-current': i === idx ? 'step' : null },
-      idx > 0 && i <= idx ? el('button', { type: 'button', title: i < idx ? `${label} 단계 보기` : '지금 단계', onclick: () => { peek = i < idx ? k : null; renderRound(); } }, label) : label)));
+      idx > 0 && i <= idx ? el('button', { type: 'button', title: i < idx ? `${label} 단계 보기` : '지금 단계', onclick: () => { peek = i < idx ? k : null; renderRound(); } }, i < idx ? el('span', { class: 'step-check', 'aria-hidden': 'true' }, '✓') : null, label) : label)));
   }
   /** 카드를 보기 전용으로 바꾼다: 누르는 버튼은 없애고 입력 칸은 잠근다. data-view 로 표시한 보기용 조작(묶어 보기 등)만 남긴다. */
   function readOnly(nodes) {
@@ -2036,8 +2038,9 @@
   /** 이 모집에서 학생에게 줄 수 있는 주소: [종류, 이름, 설명, 주소, QR 그림] */
   const roundLinks = () => {
     const out = [];
-    if (schoolLink && schoolLink !== d.joinUrl && (!d.round.groupKey || d.round.solo)) out.push(['school', '학교 전체 신청 목록', '모집을 새로 열어도 바뀌지 않는 학교 공통 주소입니다', schoolLink, '/api/teacher/school/qr.svg']);
-    out.push(['round', '이 모집 바로가기', '이 모집의 신청 화면만 바로 열립니다', d.joinUrl, `${base()}/qr.svg`]);
+    if (schoolLink && schoolLink !== d.joinUrl && (!d.round.groupKey || d.round.solo)) out.push(['school', '학교 전체 신청 목록', '학생은 QR이나 이 주소 하나로 들어옵니다 · 모집을 새로 열어도 바뀌지 않습니다', schoolLink, '/api/teacher/school/qr.svg']);
+    // 학생에게 주는 주소·QR은 하나뿐이어야 헷갈리지 않는다. 학교 공통 주소가 있으면 그것만 보여 주고, 없을 때(자유학기 묶음 등)만 이 모집의 주소를 쓴다
+    if (!out.length) out.push(['round', '학생 접속 주소', '학생이 QR이나 이 주소로 들어옵니다', d.joinUrl, `${base()}/qr.svg`]);
     return out;
   };
   function openNext() {
@@ -2059,29 +2062,35 @@
       if (seg) for (const b of seg.children) { const on = b.getAttribute('data-k') === linkPick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     };
     drawLink();
-    const copyBtn = el('button', { class: share ? 'primary big' : 'big', onclick: async () => {
+    const copyBtn = el('button', { type: 'button', class: 'link-copy', onclick: async () => {
       const l = links.find((x) => x[0] === linkPick);
       const ok = await copyText(l[3]);
-      said.textContent = ok ? `「${l[1]}」 주소를 복사했습니다 · 학급 단체방이나 알림장에 붙여 넣으세요` : '복사하지 못했습니다. 아래 주소를 길게 눌러 복사해 주세요.';
-      if (ok) notice(`「${l[1]}」 주소를 복사했습니다`);
-    } }, '학생에게 보낼 링크 복사');
+      said.textContent = ok ? '학생 접속 주소를 복사했습니다 · 학급 단체방이나 알림장에 붙여 넣으세요' : '복사하지 못했습니다. 아래 주소를 길게 눌러 복사해 주세요.';
+      if (ok) { copyBtn.textContent = '✓ 복사됨'; copyBtn.classList.add('done'); clearTimeout(copyBtn.t); copyBtn.t = setTimeout(() => { copyBtn.textContent = '링크 복사'; copyBtn.classList.remove('done'); }, 1800); }
+    } }, '링크 복사');
+    const total = d.students.length, sent = total - miss;
+    const meterBar = el('i', {});
+    meterBar.style.width = (total ? Math.round((sent / total) * 100) : 0) + '%'; // 인라인 style 속성은 CSP가 막으므로 스크립트로 넣는다
     return el('section', { class: 'card next no-print' },
       // 마감 시각이 지나면 학생 쪽은 저절로 닫힌다. 교사가 '접수 마감'을 눌러야 다음 단계로 간다.
       d.round.deadlinePassed ? el('div', { class: 'banner warn' }, '마감 시각이 지났습니다 · 학생은 더 신청할 수 없습니다. ‘접수 마감’을 누르거나 마감 시각을 늦춰 주세요.') : null,
-      el('div', { class: 'row' }, el('h2', { class: 'grow' }, (d.round.scheduled ? `시작 예약 ${fmtShort(d.round.openAt)}` : miss ? `제출 ${d.students.length - miss} / ${d.students.length}` : '전원 제출') + (d.round.deadlineAt ? ` · 마감 ${fmtShort(d.round.deadlineAt)}` : '')),
+      el('div', { class: 'row' }, el('h2', { class: 'grow' }, (d.round.scheduled ? `시작 예약 ${fmtShort(d.round.openAt)}` : miss ? `제출 ${d.students.length - miss} / ${d.students.length}` : '전원 제출'),
+          d.round.scheduled || !total ? null : el('span', { class: 'pct' }, `${Math.round((sent / total) * 100)}%`),
+          d.round.deadlineAt ? el('span', { class: 'h2-sub' }, `마감 ${fmtShort(d.round.deadlineAt)}`) : null),
         el('button', { class: 'mini', onclick: refresh }, '새로 고침')),
-      el('div', { class: 'link-share' }, seg, copyBtn, said, urlBox, hint),
+      d.round.scheduled || !total ? null : el('div', { class: 'meter', role: 'progressbar', 'aria-label': '제출 현황', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(sent) }, meterBar),
+      el('div', { class: 'link-share' }, seg, el('div', { class: 'link-line' }, urlBox, copyBtn), said, hint),
       box,
-      el('button', { class: share ? 'big' : 'primary big', onclick: action(box, async () => {
+      el('button', { class: 'primary big', onclick: action(box, async () => {
         await ask(miss ? `미제출 ${miss}명이 있습니다.\n마감 후에도 선생님이 대신 입력할 수 있습니다. 마감할까요?` : '접수를 마감할까요?');
         await api('POST', `${base()}/close`, {}); await refresh();
       }) }, '접수 마감'),
       // 접수를 멈추지 않고 마감 시각만 바꾼다(연장·당기기). 비우면 직접 마감할 때까지 받는다. 자주 쓰지 않으니 접어 둔다
-      el('details', { class: 'fold', open: d.round.deadlinePassed ? '' : null }, el('summary', {}, '마감 시각 바꾸기'),
+      el('div', { class: 'next-aux' }, el('details', { class: 'fold', open: d.round.deadlinePassed ? '' : null }, el('summary', {}, '마감 시각 바꾸기'),
         el('div', { class: 'row' }, el('div', { class: 'grow' }, deadline),
           el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/deadline`, { deadlineAt: fromLocalInput(deadline.value) }); await refresh(); }) }, '저장'))),
       // 이전 단계로: 접수를 멈추고 준비 단계로 돌아간다. 학생은 자기 신청을 볼 수만 있다.
-      el('p', {}, el('button', { class: 'link', onclick: action(box, async () => {
+      el('button', { class: 'link', onclick: action(box, async () => {
         await ask('준비 단계로 돌아갈까요?\n접수를 멈춥니다. 학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다.\n명부·프로그램을 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다. 이미 낸 신청은 그대로 남습니다.', '돌아가기');
         await api('POST', `${base()}/pause`, {}); await refresh();
       }) }, '← 준비 단계로 돌아가기')));
@@ -2153,7 +2162,20 @@
     const gSel = el('select', { 'aria-label': '학년', onchange: (e) => { pendFilter = { grade: Number(e.target.value), cls: 0 }; draw(); } });
     const cSel = el('select', { 'aria-label': '반', onchange: (e) => { pendFilter.cls = Number(e.target.value); draw(); } });
     const body = el('div', {});
+    // 반별 미제출 인원: 어느 반에 알려야 하는지 한 줄로. 누르면 그 반만 본다(다시 누르면 전체)
+    const chips = el('div', { class: 'miss-chips no-print', role: 'group', 'aria-label': '반별 미제출 인원' });
+    const drawChips = () => {
+      const by = new Map();
+      for (const s of miss) { const k = s.grade * 100 + s.class; by.set(k, (by.get(k) || 0) + 1); }
+      const keys = [...by.keys()].sort((a, b) => a - b), many = new Set(keys.map((k) => Math.floor(k / 100))).size > 1;
+      chips.hidden = keys.length < 2 && !pendFilter.cls;
+      chips.replaceChildren(...keys.map((k) => {
+        const g = Math.floor(k / 100), c = k % 100, on = pendFilter.grade === g && pendFilter.cls === c;
+        return el('button', { type: 'button', class: on ? 'chip on' : 'chip', 'aria-pressed': on ? 'true' : 'false', onclick: () => { pendFilter = on ? { grade: 0, cls: 0 } : { grade: g, cls: c }; draw(); } }, `${many ? g + '학년 ' : ''}${c}반 `, el('b', {}, `${by.get(k)}명`));
+      }));
+    };
     const draw = () => {
+      drawChips();
       gSel.replaceChildren(el('option', { value: '0' }, '모든 학년'), ...grades.map((g) => el('option', { value: String(g), selected: g === pendFilter.grade }, `${g}학년`)));
       cSel.replaceChildren(el('option', { value: '0' }, '모든 반'), ...classes().map((c) => el('option', { value: String(c), selected: c === pendFilter.cls }, `${c}반`)));
       const m = miss.filter(inView), dn = done.filter(inView), all = d.students.filter(inView).length;
@@ -2164,7 +2186,7 @@
         el('details', {}, el('summary', {}, `제출 ${dn.length}명`), dn.length ? table(dn) : null)].filter(Boolean));
     };
     draw();
-    return el('section', { class: 'card' }, el('h2', {}, `미제출 ${miss.length}명`), box,
+    return el('section', { class: 'card' }, el('h2', {}, `미제출 ${miss.length}명`), box, chips,
       el('div', { class: 'row pend-filter no-print' }, el('div', { class: 'grow' }, gSel), el('div', { class: 'grow' }, cSel)),
       body);
   }

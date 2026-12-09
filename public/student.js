@@ -277,7 +277,7 @@
   }
 
   /** 접수 일시: 날짜와 시각을 따로 감싸 사이를 띄우고 숫자 폭을 맞춘다 */
-  const whenOf = (iso) => { const [day, time] = fmtTime(iso).split(' '); return [el('span', { class: 'when-day' }, day), el('span', { class: 'when-time' }, time)]; };
+  const whenOf = (iso) => { const [day, time] = fmtTime(iso).split(' '); return [el('span', { class: 'when-day' }, day), ' ', el('span', { class: 'when-time' }, time)]; }; // 날짜와 시각 사이는 진짜 빈칸(복사해도 붙지 않게)
   function prefList(prefs) {
     return el('ol', { class: 'plain' }, prefs.map((id, i) => el('li', {}, el('b', {}, RANKS[i]), nameOf(id))));
   }
@@ -353,7 +353,7 @@
           return el('option', { value: String(p.id), disabled: usedElsewhere, selected: draft[i] === p.id }, p.name);
         }));
       const swap = (a, b) => { [draft[a], draft[b]] = [draft[b], draft[a]]; redraw(); };
-      rows.push(el('div', { class: n > 1 ? 'rank' : 'rank plain' }, el('span', { class: 'tag' }, RANKS[i], i === 0 ? el('small', {}, '필수') : null), sel,
+      rows.push(el('div', { class: (n > 1 ? 'rank' : 'rank plain') + (draft[i] ? ' filled' : '') }, el('span', { class: 'tag' }, RANKS[i], i === 0 ? el('small', {}, '필수') : null), sel,
         n > 1 ? el('button', { type: 'button', 'aria-label': `${RANKS[i]}을 위로`, disabled: i === 0 || !draft[i], onclick: () => swap(i, i - 1) }, '▲') : null,
         n > 1 ? el('button', { type: 'button', 'aria-label': `${RANKS[i]}을 아래로`, disabled: i === n - 1 || !draft[i], onclick: () => swap(i, i + 1) }, '▼') : null));
     }
