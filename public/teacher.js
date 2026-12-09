@@ -1706,9 +1706,9 @@
     const on = schoolNames.size > 0; // 이름을 알고 있다 = 대조표(명단)를 이 창에서 읽었다
     const only = !on && schoolCodes.size; // 방금 발급한 코드만 아는 상태
     return el('div', { class: 'match-bar no-print' },
-      el('span', { class: on ? 'match-on' : 'muted' }, on ? `내 컴퓨터의 대조표 열림 · 코드 ${schoolCodes.size}명` : only ? `방금 발급한 코드 ${schoolCodes.size}명만 알고 있습니다 · 가지고 있는 대조표를 열면 한 파일로 합칩니다` : short ? '대조표를 열면 코드를 새로 만들지 않고 쪽지를 뽑습니다' : '이름은 화면에 나오지 않습니다 · 대조표는 쪽지와 결과 엑셀을 만들 때만 엽니다'),
+      el('span', { class: on ? 'match-on' : 'muted' }, on ? `✓ 이름 대조표 연결됨 · 내려받기 시 이름이 자동 포함됩니다` : only ? `방금 발급한 코드 ${schoolCodes.size}명만 알고 있습니다 · 가지고 있는 대조표를 열면 한 파일로 합칩니다` : short ? '대조표를 열면 코드를 새로 만들지 않고 쪽지를 뽑습니다' : '이름은 화면에 나오지 않습니다 · 대조표는 쪽지와 결과 엑셀을 만들 때만 엽니다'),
       el('span', { class: 'grow' }),
-      el('button', { class: on ? 'gray mini' : 'mini', onclick: () => openMatchFile(after) }, on ? '다른 파일 열기' : '대조표 열기'),
+      el('button', { class: on ? 'gray mini' : 'mini', onclick: () => openMatchFile(after) }, on ? '다른 대조표 열기' : '대조표 열기'),
       on || only ? el('button', { class: 'link', onclick: () => { schoolNames = new Map(); schoolCodes = new Map(); after(); } }, '비우기') : null);
   }
   /** 대조표 파일 만들기: 아는 이름·코드를 모두 넣고, 결과가 있으면 같이 넣는다 */
@@ -2230,6 +2230,24 @@
   }
 
   // ───────── 배정 검토 · 공개 ─────────
+  /** 공개 뒤: 알림장·단체방에 붙여 넣을 안내 글을 복사한다(학교 공통 주소 · 확인 방법 · 열람 기간) */
+  function noticeText() {
+    const url = schoolLink && (!d.round.groupKey || d.round.solo) ? schoolLink : d.joinUrl;
+    const byCode = ['SCHOOL', 'CODE', 'ANON'].includes(d.round.authMode);
+    return [`[${d.round.title} 결과 안내]`, '배정 결과가 나왔습니다. 아래 주소(또는 학교 공통 QR)로 들어가 확인해 주세요.', '',
+      `▶ 접속 주소: ${url}`,
+      `▶ 확인 방법: ${byCode ? '배부받은 신청코드로 확인' : '학년·반·번호와 이름으로 확인'}`,
+      d.round.viewUntil ? `▶ 확인 기간: ${fmtShort(d.round.viewUntil)}까지` : null].filter((x) => x !== null).join(String.fromCharCode(10));
+  }
+  function noticeCopy() {
+    const said = el('p', { class: 'copied link-said', role: 'status', 'aria-live': 'polite' });
+    const btn = el('button', { class: 'primary big', onclick: async () => {
+      const ok = await copyText(noticeText());
+      said.textContent = ok ? '안내 글을 복사했습니다 · 알림장이나 학급 단체방에 붙여 넣으세요' : '복사하지 못했습니다. 아래 글을 길게 눌러 복사해 주세요.';
+      if (ok) { btn.textContent = '✓ 복사됨'; clearTimeout(btn.t); btn.t = setTimeout(() => { btn.textContent = '알림장 공지 복사'; }, 1800); }
+    } }, '알림장 공지 복사');
+    return el('div', { class: 'notice-copy' }, btn, said, el('details', { class: 'fold' }, el('summary', {}, '복사되는 글 보기'), el('pre', { class: 'notice-text' }, noticeText())));
+  }
   function reviewNext() {
     const box = msgBox();
     const published = d.round.status === 'PUBLISHED';
@@ -2240,20 +2258,25 @@
     const bad = v.checks.filter((c) => !c.ok);
     const counts = new Map(d.programs.map((p) => [p.id, 0]));
     for (const s of d.students) if (s.result) counts.set(s.result.programId, (counts.get(s.result.programId) || 0) + 1);
+    // 아래 「명단」 탭으로: 반별·프로그램별, 프로그램 이름을 눌렀으면 그 프로그램만 골라 둔다
+    const toList = (by, pick) => () => {
+      listBy = by; listPick = pick || null; tabAt.set('result' + d.round.id, 'list');
+      renderRound();
+      const target = document.querySelector('.tab-body');
+      if (target) target.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    };
     const showMax = d.programs.some((p) => p.maxCapacity && p.maxCapacity !== p.target); // 목표 인원과 최대 정원이 다른 프로그램이 있을 때만 칸을 나눈다
     const table = el('div', { class: 'table-wrap' }, el('table', { class: 'fill-table' },
       el('thead', {}, el('tr', {}, el('th', {}, '프로그램'), el('th', { class: 'num' }, '배정'), el('th', { class: 'num' }, showMax ? '목표 인원' : '정원'), showMax ? el('th', { class: 'num' }, '최대 정원') : null)),
       el('tbody', {}, d.programs.map((p) => {
         const n = counts.get(p.id) || 0, cap = p.maxCapacity || p.target;
-        return el('tr', { class: n > cap ? 'over' : '' }, el('td', {}, p.name), el('td', { class: 'num' }, el('b', {}, String(n))), el('td', { class: 'num' }, String(p.target)), showMax ? el('td', { class: 'num' }, String(cap)) : null);
+        const bar = el('i', {}); bar.style.width = Math.min(100, cap ? Math.round((n / cap) * 100) : 0) + '%';
+        return el('tr', { class: n > cap ? 'over' : n >= cap ? 'full' : '' },
+          el('td', {}, el('button', { type: 'button', class: 'cell-link', title: `${p.name} 명단 보기`, onclick: toList('program', String(p.id)) }, p.name),
+            n > cap ? el('span', { class: 'fill-badge over' }, '초과') : n >= cap ? el('span', { class: 'fill-badge' }, '만석') : null,
+            el('div', { class: 'fill-bar', 'aria-hidden': 'true' }, bar)),
+          el('td', { class: 'num' }, el('b', {}, String(n))), el('td', { class: 'num' }, String(p.target)), showMax ? el('td', { class: 'num' }, String(cap)) : null);
       }))));
-    const seen = listSeen === d.run.id;
-    const toList = (by) => () => {
-      listBy = by; listSeen = d.run.id; tabAt.set('result' + d.round.id, 'list');
-      renderRound();
-      const target = document.querySelector('.tab-body');
-      if (target) target.scrollIntoView({ block: 'start' });
-    };
     return el('section', { class: 'card next no-print' },
       el('div', { class: 'row review-head' }, el('h2', { class: 'grow' }, published ? `공개 완료 · ${fmtShort(d.run.publishedAt)}` : '배정 결과 확인'),
         el('span', { class: published ? 'state ok' : 'state todo' }, published ? '학생에게 공개됨' : '아직 비공개')),
@@ -2263,10 +2286,10 @@
       el('ul', { class: 'checks' }, [...bad, ...v.checks.filter((c) => c.ok)].map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.label))),
       table,
       el('div', { class: 'row review-look' },
-        el('button', { class: !published && !seen ? 'primary grow' : 'grow', onclick: toList('class') }, '반별 명단 확인'),
+        el('button', { class: 'grow', onclick: toList('class') }, '반별 명단 확인'),
         el('button', { class: 'grow', onclick: toList('program') }, '프로그램별 명단 확인')),
       box,
-      published ? null : el('button', { class: seen ? 'primary big' : 'big', onclick: action(box, async () => {
+      published ? noticeCopy() : el('button', { class: 'primary big', onclick: action(box, async () => {
         await ask('이 결과를 학생에게 공개할까요?\n학생이 바로 자기 배정 결과를 볼 수 있습니다.\n잘못 공개했다면 ‘공개 전으로 돌아가기’로 거둘 수 있지만, 이미 본 학생은 기억합니다.', '공개');
         await api('POST', `${base()}/publish`, { runId: d.run.id }); await refresh();
       }) }, '결과 공개'),
@@ -2379,6 +2402,8 @@
       filter.replaceChildren(el('option', { value: '' }, listBy === 'class' ? '모든 반' : '모든 프로그램'), ...(listBy === 'class'
         ? classes.map((c) => el('option', { value: c.key }, `${c.grade}학년 ${c.class}반`))
         : d.programs.map((p) => el('option', { value: String(p.id) }, `${p.name} · ${counts.get(p.id)}/${p.target}`))));
+      if (listPick && listBy === 'program') { filter.value = listPick; }
+      listPick = null;
       head.replaceChildren(...(listBy === 'class' ? ['번호', '이름', '프로그램', '단계', ''] : ['학번', '이름', '단계', '']).filter((h) => !teacher.codeOnly || h !== '이름').map((h) => el('th', {}, h)));
     };
     const drawRows = () => {
@@ -2408,6 +2433,7 @@
         el('div', { class: 'table-wrap scroll-box' }, el('table', { class: 'grouped' }, el('thead', {}, head), body)))];
   }
   let listBy = 'class'; // 명단 묶어 보기: 반별 | 프로그램별
+  let listPick = null; // 명단 탭을 열 때 미리 골라 둘 프로그램(배정 검토 표에서 이름을 눌렀을 때)
   let listSeen = null; // 명단 확인 단추를 누른 배정(그 뒤에는 「결과 공개」를 강조한다. 누르지 않아도 공개할 수 있다)
 
   // ───────── 학교 설정: 학교 명단 · 가정통신문 · 생활기록부 이름 검사 · 개인정보 ─────────

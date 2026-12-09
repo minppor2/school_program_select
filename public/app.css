@@ -991,3 +991,27 @@ button.way:hover:not(:disabled) { border-color: var(--brand); background: var(--
 /* 학생: 고른 지망 칸은 연한 민트로 살아난다 */
 .rank.filled select { border-color: var(--brand); background-color: var(--brand-tint); color: var(--brand-press); font-weight: 600; }
 .rank.filled .tag { color: var(--brand-press); }
+
+/* ── v67: 배정 검토 → 내려받기 → 공개 ── */
+/* 프로그램 표: 이름을 누르면 그 명단으로, 충원율 막대와 만석 표시 */
+.fill-table td { vertical-align: middle; }
+.fill-table button.cell-link, .fill-table button.cell-link:hover:not(:disabled) { all: unset; cursor: pointer; font-weight: 600; color: var(--ink); text-decoration: underline; text-decoration-color: rgba(0, 0, 0, 0.2); text-underline-offset: 4px; }
+.fill-table button.cell-link:hover { color: var(--brand-press); text-decoration-color: var(--brand); }
+.fill-table button.cell-link:focus-visible { outline: 3px solid rgba(10, 159, 118, 0.35); outline-offset: 2px; border-radius: 4px; }
+.fill-table .fill-badge { display: inline-block; margin-left: 8px; padding: 2px 9px; border-radius: 99px; background: var(--brand-soft); color: var(--brand-press); font-size: 0.78rem; font-weight: 700; vertical-align: 1px; }
+.fill-table .fill-badge.over { background: var(--rose-soft); color: var(--rose); }
+.fill-table .fill-bar { height: 5px; margin-top: 7px; border-radius: 99px; background: #e6eeeb; overflow: hidden; max-width: 420px; }
+.fill-table .fill-bar > i { display: block; height: 100%; border-radius: 99px; background: #7fd3b8; }
+.fill-table tr.full .fill-bar > i { background: var(--brand); }
+.fill-table tr.over .fill-bar > i { background: var(--rose); }
+.fill-table tr.over button.cell-link { color: var(--rose); }
+/* 대조표 연결 상태 */
+.match-bar .match-on { color: var(--brand-press); }
+.match-bar:has(.match-on) { background: var(--brand-tint); border-color: rgba(10, 159, 118, 0.25); }
+/* 알림장 공지 복사 */
+.notice-copy { display: grid; gap: 8px; margin: 0 0 6px; }
+.notice-copy p { margin: 0; }
+.notice-copy .link-said:empty { display: none; }
+.notice-copy .link-said { color: var(--brand-press); font-weight: 650; }
+.notice-copy details.fold { margin: 0; }
+.notice-copy .notice-text { margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f4f7f6; font-family: inherit; font-size: 0.92rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
