@@ -177,7 +177,7 @@
   function topHead(back) {
     return el('header', { class: 'appbar no-print' },
       el('div', { class: 'row' },
-        back ? el('button', { class: 'mini gray', 'aria-label': '뒤로', onclick: () => { openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '←') : null,
+        back ? el('button', { class: 'mini gray', 'aria-label': '뒤로', onclick: () => { if (schoolBack && location.hash === '#school') { const id = schoolBack.id; schoolBack = null; return openRound(id); } openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '←') : null,
         el('div', { class: 'appbar-title' }, teacher.schoolName)),
       el('div', { class: 'row' },
         inbox.btn || null, // 문의 단추는 위쪽 줄에(화면 구석에 떠서 내용을 가리지 않게)
@@ -521,7 +521,7 @@
   const preview = { on: false, kind: null, ready: false, data: null, tab: 'form', dock: null, frame: null, tabs: null, toggle: null, base: null, rows: null, rebuild: null, collapsed: false };
   // 기본은 접어 둔다(첫 화면이 단정하게). 펼쳐 둔 사람만 이 브라우저에 기억한다
   preview.collapsed = true;
-  try { preview.collapsed = localStorage.getItem('previewOpen') !== '1'; } catch (e) { /* 저장소를 못 쓰면 접은 채로 시작 */ }
+  // 화면에 들어올 때는 언제나 접힌 채로 시작한다(펴 둔 상태를 기억하지 않는다)
   window.addEventListener('message', (ev) => {
     if (ev.origin !== location.origin || !ev.data) return;
     if (ev.data.previewInquiry) return inboxRefresh(); // 미리보기에서 테스트 쪽지를 보냄
@@ -548,7 +548,6 @@
         el('div', { class: 'preview-head' }, el('b', { class: 'grow' }, '학생 화면 미리보기', el('span', { class: 'muted small' }, ' · 연습용')),
           (preview.toggle = el('button', { class: 'mini gray', onclick: () => {
             preview.collapsed = !preview.collapsed;
-            try { localStorage.setItem('previewOpen', preview.collapsed ? '' : '1'); } catch (e) { /* 기억하지 못해도 동작은 한다 */ }
             syncDock();
             sendPreview();
           } }))),
@@ -1165,10 +1164,11 @@
     }
     if (issued) parts.push(codesCard());
     if (st === 'PREP' && d.round.configured) parts.push(el('div', { class: 'banner info' }, '명부·프로그램·설정은 묶음 화면에서 고칩니다'), rosterViewCard(), restrictionsCard());
-    else if (st === 'PREP') parts.push(prepNext(), modeCard(), bundleCard(), ...tabs([
+    else if (st === 'PREP') parts.push(prepNext(), modeCard(), ...tabs([
       // 명부와 프로그램은 한 화면에서 각각 접고 편다(필요한 쪽만 펼쳐 놓고 일한다)
       { id: 'roster', label: '명부 · 프로그램', done: d.students.length > 0 && d.programs.length > 0, node: el('div', {},
         fold(plain(schoolWay() ? schoolTargetCard() : (d.round.authMode === 'ANON' || teacher.codeOnly ? anonRosterCard() : rosterCard())), 'roster', true),
+        bundleCard(),
         fold(plain(programsCard()), 'programs', true)) },
       schoolWay() ? null : { id: 'auth', label: '입장', done: true, node: el('div', {}, plain(authCard()), ['CODE', 'ANON'].includes(d.round.authMode) ? plain(codesIssueCard()) : null) },
       { id: 'time', label: '시각', done: true, node: plain(settingsCard()) },
@@ -1217,7 +1217,12 @@
   function deleteLink() {
     const box = msgBox();
     const submitted = d.students.filter((s) => s.app).length;
+    const canReset = d.round.status === 'PREP' && !d.round.configured && (d.students.length || d.programs.length);
     return el('div', { class: 'danger-zone no-print' }, box,
+      canReset ? el('button', { class: 'link reset-link', onclick: action(box, async () => {
+        await ask(`이 모집을 초기화할까요?\n명부 ${d.students.length}명, 프로그램 ${d.programs.length}개${submitted ? `, 받은 신청 ${submitted}건` : ''}을 모두 지웁니다. 되돌릴 수 없습니다.\n모집 이름과 설정(입장 방법·안내문·시각)은 남습니다.`, '초기화');
+        await api('POST', `${base()}/reset`, {}); await refresh();
+      }) }, '초기화하기') : null,
       el('button', { class: 'link', onclick: action(box, async () => {
         await ask(`‘${d.round.title}’ 모집을 삭제할까요?\n명부 ${d.students.length}명, 프로그램 ${d.programs.length}개, 받은 신청 ${submitted}건${d.run ? ', 배정 결과' : ''}를 모두 지웁니다. 되돌릴 수 없습니다.\n학생 QR·주소도 더는 열리지 않습니다.${d.run ? ' 필요한 명단은 먼저 내려받아 두세요.' : ''}`, '삭제');
         await api('POST', `${base()}/delete`, {});
@@ -1346,12 +1351,7 @@
         }
         await ask(`${d.paused ? '접수를 다시' : '접수를'} ${booked ? '예약' : '시작'}할까요?\n${lines.join('\n')}${d.paused ? '\n이미 낸 신청은 그대로 이어집니다.' : ''}`, booked ? '예약' : '시작');
         await api('POST', `${base()}/open`, {}); await refresh();
-      }) }, booked ? '접수 예약' : '접수 시작'),
-      d.students.length || d.programs.length ? el('div', { class: 'row' },
-        el('button', { class: 'link', onclick: action(box, async () => {
-          await ask(`이 모집을 초기화할까요?\n명부 ${d.students.length}명, 프로그램 ${d.programs.length}개${submitted ? `, 받은 신청 ${submitted}건` : ''}을 모두 지웁니다. 되돌릴 수 없습니다.\n모집 이름과 설정(입장 방법·안내문·시각)은 남습니다.`, '초기화');
-          await api('POST', `${base()}/reset`, {}); await refresh();
-        }) }, '초기화하기')) : null),
+      }) }, booked ? '접수 예약' : '접수 시작')),
       el('aside', { class: 'next-side', 'aria-label': '준비 확인' }, el('h3', {}, '준비 확인'),
         el('ul', { class: 'checks' }, d.openChecks.slice(0, 2).map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text))))));
   }
@@ -1411,7 +1411,7 @@
     const card = el('section', { class: 'card' }, el('h2', {}, '엑셀 양식으로 한 번에 넣기'),
       el('div', { class: 'row' },
         el('button', { class: 'grow', onclick: template }, '양식 받기'),
-        el('button', { class: 'grow primary', onclick: () => file.click() }, '작성한 양식 올리기')),
+        el('button', { class: 'grow', onclick: () => file.click() }, '작성한 양식 올리기')),
       file, box, out);
     card.addEventListener('dragover', (ev) => ev.preventDefault());
     card.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataTransfer && ev.dataTransfer.files[0]; if (f) readFile(f); });
@@ -1806,7 +1806,7 @@
     const tree = el('div', { class: 'tree target-tree' }, el('p', { class: 'muted small' }, '명단을 불러오는 중…'));
     const count = el('b', {}, `${picked.size}명`);
     const changed = () => picked.size !== before.size || [...picked].some((k) => !before.has(k));
-    const save = el('button', { class: 'primary', disabled: true, onclick: action(box, async () => {
+    const save = el('button', { disabled: true, onclick: action(box, async () => {
       const chosen = all.filter((x) => picked.has(sKey(x)));
       const others = on ? 0 : d.students.length;
       if (others) await ask(`지금 명부의 ${others}명은 지워지고, 고른 학생 ${chosen.length}명이 대상이 됩니다.\n계속할까요?`);
@@ -2648,7 +2648,8 @@
     const kept = students.filter((x) => x.name).length; // 예전에 올려 서버에 남아 있는 이름
     const locked = teacher.codeOnly ? el('div', { class: 'banner info school-note' }, brief('학생 이름은 서버에 저장하지 않습니다.',
       '서버에는 학번과 코드 확인값만 둡니다. 이름은 선생님 컴퓨터의 대조표(엑셀)로만 맞춥니다.',
-      teacher.autoDeleteDays ? `결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다(모집 화면 아래에서 모집마다 끌 수 있습니다).` : null)) : null;
+      teacher.autoDeleteDays ? `결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다(모집 화면 아래에서 모집마다 끌 수 있습니다).` : null),
+      matchBar(() => renderSchool().catch((e) => tell(e.message)), true)) : null;
     const have = students.filter((x) => x.hasCode).length;
     const cols = (...cards) => el('div', { class: 'school-cols' }, cards.filter(Boolean));
     const noRoster = el('section', { class: 'card' }, el('h2', {}, `${teacher.codeOnly ? '전교생 학번' : '학교 명단'} · ${students.length}명`), el('p', { class: 'muted' }, '명단은 관리자 선생님이 등록합니다.'));
@@ -2658,10 +2659,10 @@
         await api('PUT', '/api/teacher/school/numbers', { students: students.map((x) => ({ grade: x.grade, class: x.class, number: x.number })) }); await renderSchool();
       }) }, '서버에서 이름 지우기')) : null;
     mount(root, topBar(true), el('div', { class: 'school-page' }, el('div', { class: 'title-row' }, el('h1', {}, '학교 설정'),
-      schoolBack ? el('button', { class: 'mini', onclick: () => { const id = schoolBack.id; schoolBack = null; openRound(id); } }, `← 「${schoolBack.title}」 모집으로 돌아가기`) : null), box,
+      schoolBack ? el('button', { class: 'link back-link', onclick: () => { const id = schoolBack.id; schoolBack = null; openRound(id); } }, `「${schoolBack.title}」 모집으로 돌아가기`) : null), box,
       guide, locked, wipe,
       tabs([
-        { id: 'students', label: `학생 · 코드 ${have}/${students.length}`, done: true, node: el('div', {}, teacher.codeOnly ? matchBar(() => renderSchool().catch((e) => tell(e.message))) : null, schoolIssued && slipsAt === 'school' ? schoolSlipsCard(schoolUrl, students) : null, cols(teacher.admin ? rosterBox : noRoster, students.length ? schoolCodesCard(students) : el('section', { class: 'card' }, el('h2', {}, '학생 코드'), el('p', { class: 'muted' }, '학번을 먼저 등록하면 학생마다 코드를 발급할 수 있습니다.')))) },
+        { id: 'students', label: `학생 · 코드 ${have}/${students.length}`, done: true, node: el('div', {}, schoolIssued && slipsAt === 'school' ? schoolSlipsCard(schoolUrl, students) : null, cols(teacher.admin ? rosterBox : noRoster, students.length ? schoolCodesCard(students) : el('section', { class: 'card' }, el('h2', {}, '학생 코드'), el('p', { class: 'muted' }, '학번을 먼저 등록하면 학생마다 코드를 발급할 수 있습니다.')))) },
         { id: 'staff', label: '선생님', done: true, node: el('div', {}, staff) },
         { id: 'papers', label: '동의 · 가정통신문', done: true, node: cols(notice, teacher.codeOnly ? null : consentCard) },
         { id: 'etc', label: '검사 · 계정', done: true, node: cols(record, account) },
