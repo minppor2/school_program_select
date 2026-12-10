@@ -480,6 +480,7 @@ function createApp(opts = {}) {
     deadlineAt: round.deadline_at,
     openAt: round.open_at,
     viewUntil: round.status === 'PUBLISHED' ? round.view_until : null,
+    publishedAt: round.status === 'PUBLISHED' && round.active_run_id ? (db.get('SELECT published_at FROM runs WHERE id = ?', round.active_run_id) || {}).published_at || null : null, // 실제로 「결과 공개」를 누른 시각
     notice: round.notice || '', // 교사가 적은 안내문(입장 전 팝업)
     status: publicStatus(round),
   });
@@ -868,7 +869,7 @@ function createApp(opts = {}) {
         id: round.id, year: round.year, title: round.title, grade: round.grade, contact: round.contact, deadlineAt: round.deadline_at,
         openAt: round.open_at, scheduled: round.status === 'OPEN' && notYetOpen(round),
         allowNoPref: !!round.allow_no_pref, status: round.status, deadlinePassed: !!round.deadline_at && iso() >= round.deadline_at,
-        authMode: round.auth_mode, deviceLock: !!round.device_lock, entryPin: round.auth_mode === 'PIN' ? round.entry_pin : null,
+        authMode: round.auth_mode, classroom: !!round.classroom, deviceLock: !!round.device_lock, entryPin: round.auth_mode === 'PIN' ? round.entry_pin : null,
         viewUntil: round.view_until, viewEnded: viewEnded(round), notice: round.notice || '',
         autoDelete: autoDeleteOn(round), autoDeleteDays: deleteDays,
         groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
@@ -899,6 +900,14 @@ function createApp(opts = {}) {
   });
 
   // 결과 발표 뒤 자동 삭제를 모집마다 켜고 끈다(어느 단계에서나). 누가 바꿨는지 기록한다
+  route('PUT', '/api/teacher/rounds/:id/classroom', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    if (typeof ctx.body.on !== 'boolean') throw bad('켜기 또는 끄기를 골라 주세요.');
+    db.run('UPDATE rounds SET classroom = ? WHERE id = ?', ctx.body.on ? 1 : 0, round.id);
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_CLASSROOM_SET', ctx.body.on ? `켬(같은 접속 ${CLASSROOM_JOIN}명)` : `끔(같은 접속 ${OPEN_JOIN_PER_IP}명)`);
+    return { ok: true, classroom: ctx.body.on, limit: ctx.body.on ? CLASSROOM_JOIN : OPEN_JOIN_PER_IP };
+  });
   route('PUT', '/api/teacher/rounds/:id/auto-delete', (ctx) => {
     const t = needTeacher(ctx);
     const round = roundFor(t, ctx.params.id);
@@ -2013,7 +2022,9 @@ function createApp(opts = {}) {
   /** 학교 명단 바꾸기: 학년·반·번호가 같은 학생은 그대로 두고(코드 유지, 이름만 갱신), 새 학생은 더하고, 빠진 학생만 지운다 */
   function mergeSchool(schoolId, students) {
     if (codeOnly && students.some((x) => x.name !== '')) throw bad(NAMES_LOCKED, 'NAMES_LOCKED');
-    const existing = new Map(db.all('SELECT id, grade, class, number, name FROM school_students WHERE school_id = ?', schoolId).map((x) => [`${x.grade}-${x.class}-${x.number}`, x]));
+    const existing = new Map(db.all('SELECT id, grade, class, number, name FROM school_students WHERE school_id = ? AND trial = 0', schoolId).map((x) => [`${x.grade}-${x.class}-${x.number}`, x]));
+    const trialKeys = new Set(db.all('SELECT grade, class, number FROM school_students WHERE school_id = ? AND trial = 1', schoolId).map((x) => `${x.grade}-${x.class}-${x.number}`));
+    if (students.some((x) => trialKeys.has(`${x.grade}-${x.class}-${x.number}`))) throw bad('체험용 가짜 학번(9학년)과 겹치는 학번이 있습니다. 학교 설정에서 가짜 학번을 먼저 지워 주세요.');
     let added = 0;
     for (const x of students) {
       const key = `${x.grade}-${x.class}-${x.number}`;
@@ -2046,7 +2057,10 @@ function createApp(opts = {}) {
   };
   route('GET', '/api/teacher/school/roster', (ctx) => {
     const t = needTeacher(ctx);
-    return { students: db.all('SELECT grade, class, number, name, code_hash FROM school_students WHERE school_id = ? ORDER BY grade, class, number', t.school_id).map((x) => ({ grade: x.grade, class: x.class, number: x.number, name: x.name, hasCode: !!x.code_hash })) };
+    const sc = db.get('SELECT trial_claim FROM schools WHERE id = ?', t.school_id);
+    const trial = db.get('SELECT COUNT(*) AS n, COUNT(claimed_at) AS claimed FROM school_students WHERE school_id = ? AND trial = 1', t.school_id);
+    return { students: db.all('SELECT grade, class, number, name, code_hash, trial FROM school_students WHERE school_id = ? ORDER BY trial, grade, class, number', t.school_id).map((x) => ({ grade: x.grade, class: x.class, number: x.number, name: x.name, hasCode: !!x.code_hash, ...(x.trial ? { trial: true } : {}) })),
+      ...(trial.n ? { trial: { count: trial.n, claimed: trial.claimed, claimOn: !!sc.trial_claim } } : {}) }; // 가짜 학번이 있을 때만
   });
   route('PUT', '/api/teacher/school/roster', (ctx) => {
     const t = needAdmin(ctx);
@@ -2075,6 +2089,34 @@ function createApp(opts = {}) {
       return m;
     });
     return { ok: true, count: students.length, ...merged };
+  });
+  // 연수·강당 시연용 가짜 학번: 9학년 N반 N번으로 만든다(실제 학생과 섞이지 않게). 학생 화면에서 한 명에 하나씩 받아 간다
+  const TRIAL_GRADE = 9, TRIAL_MAX = 500;
+  route('POST', '/api/teacher/school/trial', (ctx) => {
+    const t = needAdmin(ctx);
+    if (ctx.body.action === 'clear') {
+      const n = db.tx(() => { const c = db.run('DELETE FROM school_students WHERE school_id = ? AND trial = 1', t.school_id).changes; db.run('UPDATE schools SET trial_claim = 0 WHERE id = ?', t.school_id); return c; });
+      audit(t.school_id, null, `teacher:${t.id}`, 'TRIAL_CLEARED', `${n}명`);
+      return { ok: true, removed: n };
+    }
+    if (ctx.body.action !== 'make') throw bad('만들기 또는 지우기를 골라 주세요.');
+    const count = Number(ctx.body.count);
+    if (!Number.isInteger(count) || count < 1 || count > TRIAL_MAX) throw bad(`가짜 학번은 1~${TRIAL_MAX}명까지 만듭니다.`);
+    if (db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND trial = 0 AND grade = ? LIMIT 1', t.school_id, TRIAL_GRADE)) throw bad('9학년에 실제 학번이 있어 가짜 학번을 만들 수 없습니다.');
+    db.tx(() => {
+      db.run('DELETE FROM school_students WHERE school_id = ? AND trial = 1', t.school_id);
+      for (let i = 0; i < count; i++) db.run('INSERT INTO school_students (school_id, grade, class, number, name, trial) VALUES (?,?,?,?,?,1)', t.school_id, TRIAL_GRADE, Math.floor(i / 25) + 1, (i % 25) + 1, '');
+      audit(t.school_id, null, `teacher:${t.id}`, 'TRIAL_MADE', `${count}명`);
+    });
+    return { ok: true, count };
+  });
+  route('PUT', '/api/teacher/school/trial-claim', (ctx) => {
+    const t = needAdmin(ctx);
+    if (typeof ctx.body.on !== 'boolean') throw bad('켜기 또는 끄기를 골라 주세요.');
+    if (ctx.body.on && !db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND trial = 1 LIMIT 1', t.school_id)) throw bad('가짜 학번을 먼저 만들어 주세요.');
+    db.run('UPDATE schools SET trial_claim = ? WHERE id = ?', ctx.body.on ? 1 : 0, t.school_id);
+    audit(t.school_id, null, `teacher:${t.id}`, 'TRIAL_CLAIM_SET', ctx.body.on ? '켬' : '끔');
+    return { ok: true, on: ctx.body.on };
   });
   // 학교 공통 코드: 미발급만 / 전체 다시(관리자) / 한 명 다시(잃어버린 학생·전입생. 같은 학교 선생님이면 누구나)
   route('POST', '/api/teacher/school/codes', (ctx) => {
@@ -2106,7 +2148,7 @@ function createApp(opts = {}) {
     }
     const t = needAdmin(ctx);
     if (mode !== 'missing' && mode !== 'all') throw bad('발급 방법을 골라 주세요.');
-    const all = db.all('SELECT * FROM school_students WHERE school_id = ? ORDER BY grade, class, number', t.school_id);
+    const all = db.all('SELECT * FROM school_students WHERE school_id = ? AND trial = 0 ORDER BY grade, class, number', t.school_id);
     return { codes: issueSchoolCodes(t, mode === 'all' ? all : all.filter((x) => !x.code_hash)) };
   });
   // 선생님 컴퓨터의 대조표에 적힌 코드가 지금도 맞는지 본다(다시 발급하지 않고 쪽지를 뽑기 전에). 틀린 학번만 알려 준다
@@ -2446,7 +2488,8 @@ function createApp(opts = {}) {
       if (show.has(status)) items.push({ title: r.title, grade: r.grade, status, url: `/r/${r.slug}`, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) });
     }
     return { schoolName: school.name, items,
-      codeLogin: !!db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL LIMIT 1', school.id), // 코드를 나눠 준 학교: 코드로 먼저 들어온다
+      codeLogin: !!db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL LIMIT 1', school.id) || !!school.trial_claim, // 코드를 나눠 준 학교: 코드로 먼저 들어온다
+      trialClaim: !!school.trial_claim, // 연수·시연: 「내 체험 번호 바로 받기」
       me: me ? { grade: me.grade, class: me.class, number: me.number } : null };
   });
 
@@ -2661,7 +2704,7 @@ function createApp(opts = {}) {
       ? [['학년', '반', '번호', '이름', '배정 프로그램', '장소/준비물'], ...rows.map((r) => [r.grade, r.class, r.number, r.name, r.program, r.place])]
       : [['배정 프로그램', '장소/준비물', '학년', '반', '번호', '이름'], ...rows.map((r) => [r.program, r.place, r.grade, r.class, r.number, r.name])];
     audit(t.school_id, round.id, `teacher:${t.id}`, 'EXPORTED', byClass ? 'class' : 'program');
-    const basename = `${round.title}_${byClass ? '학급별' : '프로그램별'}_명단${round.status === 'REVIEW' ? '_미확정' : ''}`;
+    const basename = `${round.title}_${byClass ? '학급별' : '프로그램별'}_배정 명단${round.status === 'REVIEW' ? '(미확정)' : ''}`;
     // 엑셀·한글 파일은 교사 브라우저에서 만든다. 여기서는 묶음(반 또는 프로그램)별 명단만 준다.
     const doc = { title: round.title, school: t.school_name, by: byClass ? 'class' : 'program', draft: round.status === 'REVIEW', basename, rows };
     if (ctx.query.get('format') === 'json') return doc;
@@ -2832,13 +2875,14 @@ function createApp(opts = {}) {
   // 연수·시연은 참가자마다 다른 기기(IP)라 한 사람당 1명꼴이면 충분하고, 이 상한이 한 공격자의 대량 생성만 막는다.
   // 한 교실 와이파이에서 여럿이 들어오는 경우를 위해 환경 변수로 올릴 수 있다.
   const OPEN_JOIN_PER_IP = Number(process.env.OPEN_JOIN_PER_IP) || 15;
+  const CLASSROOM_JOIN = 500; // 교실 모드(연수·강당 시연): 한 공유기 뒤에서 이만큼까지 스스로 들어온다
   function selfJoin(round, g, c, n, rawName, ip) {
     if (codeOnly) throw bad(NAMES_LOCKED, 'NAMES_LOCKED');
     const name = String(rawName === undefined || rawName === null ? '' : rawName).normalize('NFKC').replace(/\s+/g, ' ').trim();
     if (![g, c, n].every((v) => Number.isInteger(v) && v >= 1 && v <= 999) || !name || name.length > 20) throw bad('학년·반·번호(숫자)와 이름(20자 이내)을 적어 주세요.');
     if (round.status !== 'OPEN' || notYetOpen(round)) throw new HttpError(409, 'NOT_OPEN', '지금은 새로 들어올 수 없습니다. 접수가 시작되면 다시 들어와 주세요.');
     const joinKey = `selfjoin:${round.id}:${ip}`;
-    if (isLocked(joinKey, OPEN_JOIN_PER_IP)) throw new HttpError(429, 'TOO_MANY', '같은 기기에서 너무 여러 번 들어왔습니다. 잠시 후 다시 해 주세요.');
+    if (isLocked(joinKey, round.classroom ? CLASSROOM_JOIN : OPEN_JOIN_PER_IP)) throw new HttpError(429, 'TOO_MANY', '같은 기기에서 너무 여러 번 들어왔습니다. 잠시 후 다시 해 주세요.');
     const seats = programsOf(round.id).reduce((a, p) => a + p.target, 0);
     const count = db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', round.id).n;
     if (count >= Math.min(seats, OPEN_MAX)) throw new HttpError(409, 'FULL', '자리가 모두 찼습니다. 더 들어올 수 없습니다.');
@@ -2942,6 +2986,25 @@ function createApp(opts = {}) {
     return { ok: true };
   }
   // 공통 화면: 신청코드만으로 들어온다(학년·반·번호를 묻지 않는다)
+  // 체험 번호 받기: 켜 둔 학교에서만, 아직 안 나간 가짜 학번 하나를 골라 코드를 만들어 준다.
+  // 고르기와 표시하기를 한 거래(트랜잭션)로 묶고 claimed_at IS NULL 조건으로 다시 확인해 같은 번호가 두 번 나가지 않는다
+  route('POST', '/api/student/portal/trial-claim', ({ body, req, res }) => {
+    const school = db.get('SELECT * FROM schools WHERE slug = ?', String(body.slug || ''));
+    if (!school || !school.trial_claim) throw new HttpError(404, 'NOT_FOUND', '지금은 체험 번호를 받을 수 없습니다.');
+    const ipKey = `trial:${school.id}:${clientIp(req)}`;
+    if (isLocked(ipKey, TRIAL_MAX + 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
+    const got = db.tx(() => {
+      const x = db.get('SELECT * FROM school_students WHERE school_id = ? AND trial = 1 AND claimed_at IS NULL ORDER BY id LIMIT 1', school.id);
+      if (!x) return null;
+      const code = genCode();
+      const ok = db.run('UPDATE school_students SET claimed_at = ?, code_hash = ?, code_version = code_version + 1 WHERE id = ? AND claimed_at IS NULL', iso(), schoolCodeHash(x.id, code), x.id).changes === 1;
+      return ok ? { x, code } : null;
+    });
+    if (!got) throw new HttpError(409, 'TRIAL_EMPTY', '체험 번호가 모두 나갔습니다. 선생님께 알려 주세요.');
+    addFail(ipKey, 10 * 60000);
+    openPortal(res, got.x);
+    return { ok: true, code: got.code.slice(0, 4) + '-' + got.code.slice(4), grade: got.x.grade, class: got.x.class, number: got.x.number };
+  });
   route('POST', '/api/student/portal/login', ({ body, req, res }) => {
     const school = db.get('SELECT * FROM schools WHERE slug = ?', String(body.slug || ''));
     if (!school) throw new HttpError(401, 'BAD_LOGIN', '신청코드가 맞지 않습니다.');

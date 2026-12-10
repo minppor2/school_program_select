@@ -1106,3 +1106,76 @@ details.more-info[open] > summary { margin-bottom: 8px; }
   table.prog-edit td:nth-child(1) input { font-weight: 650; }
   table.prog-edit button { width: auto; }
 }
+/* ── v71 ── 학생 준비 현황(무엇이 저장됐고 다음에 무엇을 누르는지) */
+.card.ready { padding-top: 16px; padding-bottom: 16px; }
+.ready-list { list-style: none; margin: 0 0 10px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ready-list li { display: flex; gap: 8px; align-items: baseline; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: #f4f7f6; font-size: 0.92rem; }
+.ready-list li > b { flex: none; width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 0.75rem; background: #dfe7e4; color: var(--muted); }
+.ready-list li.done { background: var(--brand-tint); border-color: rgba(10, 159, 118, 0.25); }
+.ready-list li.done > b { background: var(--brand); color: #fff; }
+.ready-list li strong { display: block; font-weight: 650; }
+.ready-list li span { color: var(--muted); min-width: 0; }
+.ready-list li span strong { color: var(--ink); }
+.row.ready-next { align-items: center; gap: 12px; }
+.row.ready-next p { margin: 0; font-size: 0.95rem; }
+@media (max-width: 699px) { .ready-list { grid-template-columns: 1fr; } }
+/* ── v71 ── 남은 자리 배정 이유(교사 화면만) */
+.why-card .why-list { margin: 6px 0 0; padding-left: 18px; line-height: 1.6; }
+.why-card .why-list b { color: var(--brand-ink, var(--ink)); }
+td .why { margin-top: 2px; line-height: 1.35; white-space: normal; }
+/* ── v71 ── 위험한 작업은 접어 두고, 목록 줄 삭제는 글자와 함께 */
+details.danger-zone { display: block; margin: 28px 0 8px; text-align: left; border-top: 1px solid var(--line); padding-top: 12px; }
+details.danger-zone > summary { color: var(--muted); font-size: 0.92rem; cursor: pointer; text-align: center; list-style: none; }
+details.danger-zone > summary::-webkit-details-marker { display: none; }
+details.danger-zone > summary::after { content: ' ▾'; }
+details.danger-zone[open] > summary { margin-bottom: 10px; }
+details.danger-zone[open] { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 28px; }
+details.danger-zone[open] > summary, details.danger-zone[open] > :not(button) { flex-basis: 100%; }
+details.danger-zone.pub-danger { margin-top: 14px; }
+details.danger-zone.pub-danger .row { justify-content: center; }
+details.danger-zone.pub-danger button.gray { color: var(--rose); }
+button.icon-btn.del-btn, button.icon-btn.del-btn:hover:not(:disabled) { width: auto; padding: 0 12px; gap: 6px; display: inline-flex; align-items: center; color: var(--rose); font-size: 0.9rem; }
+.prog.row { gap: 8px; }
+@media (max-width: 699px) { .prog.row > button, .prog.row > button.icon-btn { margin-left: 0; } .prog.row { column-gap: 8px; row-gap: 8px; } }
+/* ── v71 ── 단계 줄: 끝난 단계 ✓, 지금 단계 초록, 아직 안 한 단계 회색 · 좁은 화면에서 글자가 부딪히지 않게 */
+.steps:not(.tabs) li.todo { color: #9aa6a2; }
+@media (max-width: 699px) {
+
+  .steps:not(.tabs) li, .steps:not(.tabs) li button, .steps:not(.tabs) li button:hover:not(:disabled) { white-space: normal; word-break: keep-all; line-height: 1.2; padding: 7px 3px; min-height: 40px; display: flex; align-items: center; justify-content: center; text-align: center; }
+  .steps:not(.tabs) li.steps-fill, .steps:not(.tabs) li.steps-thumb { min-height: 0; padding: 0; display: block; }
+  .steps:not(.tabs) li:has(button) { padding: 0; }
+  .steps:not(.tabs) .step-check { margin-right: 2px; }
+  .steps:not(.tabs) li:nth-child(n+4)::after { display: none; }
+}
+/* ── v71 ── 좁은 화면: 선생님 표는 카드로, 대시보드 아래 단추는 세로로, 학생 날짜·접수번호는 한 줄로 */
+.when .when-day, .when .when-time, .receipt-no, .receipt { white-space: nowrap; }
+.scroll-hint { display: none; }
+@media (max-width: 699px) {
+  table.staff-table, table.staff-table tbody { display: block; }
+  table.staff-table thead { display: none; }
+  table.staff-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  table.staff-table td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.staff-table td.staff-name { grid-column: 1; }
+  table.staff-table td.staff-rounds { grid-column: 2; text-align: right; color: var(--muted); white-space: nowrap; }
+  table.staff-table td.staff-id { grid-column: 1 / -1; overflow-wrap: anywhere; word-break: normal; }
+  table.staff-table td.staff-dept { grid-column: 1 / -1; }
+  table.staff-table td.staff-out { grid-column: 1 / -1; }
+  table.staff-table td.staff-out:empty { display: none; }
+  table.staff-table td[data-label]::before { content: attr(data-label) ' '; color: var(--muted); font-size: 0.85rem; margin-right: 6px; }
+  table.staff-table td.staff-dept::before { display: block; margin-bottom: 4px; }
+  table.staff-table .dept-cell input { width: auto; }
+  .assure { flex-direction: column; align-items: stretch; }
+  .assure > button.mini { width: 100%; margin: 0; }
+  .assure .assure-badge { text-align: left; }
+  .scroll-hint { display: block; margin: 4px 0 0; color: var(--muted); font-size: 0.82rem; }
+}
+/* ── v71 ── 새 모집 다음 단계 안내 */
+.banner.made-next { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.banner.made-next .row { margin: 0; gap: 8px; }
+/* ── v71 ── 연수·강당 시연: 가짜 학번 카드와 학생 화면의 체험 번호 받기 */
+.trial-card > summary { font-weight: 600; }
+.trial-card .row { margin-top: 10px; }
+.trial-card label.inline { margin-top: 10px; }
+.trial-box { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); text-align: center; }
+.trial-box .trial-btn { width: 100%; }
+.trial-box p { margin: 0 0 8px; }

@@ -38,8 +38,30 @@
           await api('POST', '/api/student/portal/login', { slug, code: code.value });
           await start();
         } catch (e) { msg.replaceChildren(fail(e)); btn.disabled = false; }
-      } }, el('label', { for: 'code' }, '신청코드'), code, el('p', { class: 'field-hint enter-hint' }, '선생님께 받은 신청코드만 입력하세요'), msg, btn)));
+      } }, el('label', { for: 'code' }, '신청코드'), code, el('p', { class: 'field-hint enter-hint' }, '선생님께 받은 신청코드만 입력하세요'), msg, btn),
+        school.trialClaim ? trialBox(msg) : null));
     setTimeout(() => code.focus(), 0);
+  }
+  // 연수·시연: 체험 번호를 받아 바로 들어간다. 받은 번호는 이 기기에 적어 두어(같은 사람이 또 받지 않게) 다시 열면 그 번호로 들어간다
+  const TRIAL_KEY = 'trial-code:' + slug;
+  function trialBox(msg) {
+    let saved = null;
+    try { saved = localStorage.getItem(TRIAL_KEY); } catch (e) { /* 기억하지 못해도 된다 */ }
+    const b = el('button', { type: 'button', class: 'gray trial-btn', onclick: async () => {
+      b.disabled = true;
+      try {
+        if (saved) await api('POST', '/api/student/portal/login', { slug, code: saved });
+        else {
+          const got = await api('POST', '/api/student/portal/trial-claim', { slug });
+          try { localStorage.setItem(TRIAL_KEY, got.code); } catch (e) { /* 무시 */ }
+        }
+        await start();
+      } catch (e) {
+        if (saved && e.status === 401) { try { localStorage.removeItem(TRIAL_KEY); } catch (x) { /* 무시 */ } saved = null; }
+        msg.replaceChildren(fail(e)); b.disabled = false;
+      }
+    } }, saved ? `내 체험 번호로 들어가기 (${saved})` : '내 체험 번호 바로 받기');
+    return el('div', { class: 'trial-box' }, el('p', { class: 'muted small' }, '연수·체험용입니다. 실제 학생은 선생님께 받은 신청코드를 쓰세요.'), b);
   }
   async function logout() {
     try { await api('POST', '/api/student/logout', {}); } catch (e) { /* 화면은 어쨌든 비운다 */ }
