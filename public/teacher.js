@@ -1531,7 +1531,7 @@
         const inp = (key, type, ph) => el('input', { type, inputmode: type === 'number' ? 'numeric' : null, value: p[key] == null ? '' : String(p[key]), placeholder: ph, 'aria-label': ph,
           oninput: (ev) => { p[key] = type === 'number' ? intOrNull(ev.target.value) : ev.target.value; drawSum(); pushPreview(rows); } });
         return el('tr', {}, el('td', {}, inp('name', 'text', '이름')), el('td', {}, inp('description', 'text', '설명')), el('td', {}, inp('place', 'text', '장소·준비물')),
-          el('td', {}, inp('target', 'number', '인원')), el('td', {}, inp('maxCapacity', 'number', '없음')),
+          el('td', { 'data-label': d.round.fcfs ? '정원' : '인원' }, inp('target', 'number', '인원')), el('td', { 'data-label': '최대' }, inp('maxCapacity', 'number', '없음')),
           el('td', {}, el('button', { class: 'mini danger', 'aria-label': '삭제', onclick: () => { rows.splice(i, 1); draw(); } }, '삭제')));
       }));
       drawSum();
@@ -1558,7 +1558,7 @@
     };
     draw();
     return el('section', { class: 'card' }, el('h2', {}, `② 프로그램 · ${d.programs.length}개`),
-      el('div', { class: 'table-wrap' }, el('table', { class: 'edit' }, el('thead', {}, el('tr', {}, ['이름', '설명', '장소·준비물', d.round.fcfs ? '정원' : '인원', '최대', ''].map((h) => el('th', {}, h)))), body)),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'edit prog-edit' }, el('thead', {}, el('tr', {}, ['이름', '설명', '장소·준비물', d.round.fcfs ? '정원' : '인원', '최대', ''].map((h) => el('th', {}, h)))), body)),
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: () => { rows.push({ name: '', description: '', place: '', target: null, maxCapacity: null }); draw(); } }, '+ 추가'),
         el('button', { class: 'gray', onclick: balance, disabled: !d.students.length }, '균등 분배')),

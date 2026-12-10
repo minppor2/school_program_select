@@ -395,7 +395,7 @@ button.pick:disabled .left { color: var(--muted); }
 .tt-how { flex: none; color: var(--muted); font-size: 0.75rem; font-weight: 600; white-space: nowrap; }
 .tt-how.picked { color: var(--brand-press); }
 /* 미리보기가 열려 있고 화면이 넓지 않으면 본문을 왼쪽으로 비켜 준다 */
-@media (min-width: 700px) and (max-width: 1299px) { body.previewing main { margin-left: 8px; margin-right: 330px; } }
+@media (min-width: 900px) and (max-width: 1299px) { body.previewing main { margin-left: 8px; margin-right: 330px; } }
 /* 1300~1579px(흔한 노트북 1366·1440·1536): 가운데 두면 오른쪽 미리보기가 내용을 가린다. 미리보기 자리만큼 비운다 */
 @media (min-width: 1300px) and (max-width: 1579px) { body.previewing main { margin-left: auto; margin-right: 340px; } }
 /* 미리보기 접기: 제목 줄만 남긴다 */
@@ -614,7 +614,7 @@ body.front-on #app { max-width: none; margin: 0; padding: 0; }
   .front-steps { flex-direction: column; gap: 14px; margin-top: 44px; font-size: 1.05rem; }
   .front-steps b { width: 28px; height: 28px; }
 }
-@media (min-width: 900px) and (max-width: 1180px) { .front-in { gap: 0 200px; grid-template-columns: minmax(0, 1fr) 360px; } }
+@media (min-width: 900px) and (max-width: 1180px) { .front-in { gap: 0 48px; grid-template-columns: minmax(0, 1fr) 360px; } }
 #app > .front { animation: none; } /* 무대는 큐브가 움직이므로 화면 전체를 떠오르게 하지 않는다 */
 
 /* 학교 공통 QR 화면(학생): 같은 무대를 머리에 두고, 모집 목록은 흰 카드 그대로 */
@@ -1079,3 +1079,30 @@ details.more-info[open] > summary { margin-bottom: 8px; }
 .title-row button.link.back-link { padding: 2px 0; min-height: 0; font-size: 0.9rem; color: var(--brand-press); text-decoration: underline; text-underline-offset: 3px; }
 /* 탭 안으로 들어온 엑셀 양식 카드 */
 .tab-body > div > section.card { margin: 12px 0; }
+/* ── v70 ── 좁은 화면 레이아웃 */
+/* 보통 휴대전화(375~430px)에서도 머리줄을 두 줄로: 학교 이름이 잘리지 않게 */
+@media (max-width: 480px) {
+  .appbar.no-print { flex-wrap: wrap; row-gap: 6px; padding-top: calc(8px + var(--safe-t)); padding-bottom: 8px; }
+  .appbar.no-print > .row:first-child { flex: 1 1 100%; }
+  .appbar.no-print > .row:last-child { margin-left: auto; }
+}
+/* 프로그램 입력 표: 휴대전화에서는 프로그램마다 카드로 쌓는다(가로로 밀지 않는다) */
+@media (max-width: 699px) {
+  table.prog-edit { min-width: 0; width: 100%; table-layout: auto; display: block; }
+  table.prog-edit thead { display: none; }
+  table.prog-edit tbody { display: block; }
+  table.prog-edit tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  table.prog-edit tr:last-child { border-bottom: 0; }
+  table.prog-edit td { display: block; padding: 0; border: 0; min-width: 0; }
+  table.prog-edit td input { width: 100%; margin: 0; }
+  table.prog-edit td:nth-child(1) { grid-area: 1 / 1 / 2 / 3; }
+  table.prog-edit td:nth-child(6) { grid-area: 1 / 3 / 2 / 4; align-self: center; }
+  table.prog-edit td:nth-child(2) { grid-area: 2 / 1 / 3 / 2; }
+  table.prog-edit td:nth-child(3) { grid-area: 2 / 2 / 3 / 4; }
+  table.prog-edit td:nth-child(4) { grid-area: 3 / 1 / 4 / 2; }
+  table.prog-edit td:nth-child(5) { grid-area: 3 / 2 / 4 / 4; }
+  table.prog-edit td[data-label] { display: flex; align-items: center; gap: 8px; }
+  table.prog-edit td[data-label]::before { content: attr(data-label); flex: none; color: var(--muted); font-size: 0.88rem; }
+  table.prog-edit td:nth-child(1) input { font-weight: 650; }
+  table.prog-edit button { width: auto; }
+}
