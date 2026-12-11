@@ -1441,10 +1441,11 @@
       try { preview(WorkbookForm.readForm(await RosterImport.bufferToRows(await f.arrayBuffer()), d.students.length)); } catch (e) { box.replaceChildren(fail(e)); }
     };
     const file = el('input', { type: 'file', accept: '.xlsx', hidden: true, 'aria-label': '작성한 양식 파일', onchange: () => { if (file.files[0]) readFile(file.files[0]); file.value = ''; } });
-    const card = el('section', { class: 'card' }, el('h2', {}, '엑셀 양식으로 한 번에 넣기'),
-      el('div', { class: 'row' },
-        el('button', { class: 'grow', onclick: template }, '양식 받기'),
-        el('button', { class: 'grow', onclick: () => file.click() }, '작성한 양식 올리기')),
+    // 제목과 단추를 한 줄에: 위·아래 접는 칸(명부·프로그램)과 높이를 맞춘다
+    const card = el('section', { class: 'card xl-card' },
+      el('div', { class: 'row xl-head' }, el('h2', { class: 'grow' }, '엑셀 양식으로 한 번에 넣기'),
+        el('button', { class: 'mini gray', onclick: template }, '양식 받기'),
+        el('button', { class: 'mini', onclick: () => file.click() }, '작성한 양식 올리기')),
       file, box, out);
     card.addEventListener('dragover', (ev) => ev.preventDefault());
     card.addEventListener('drop', (ev) => { ev.preventDefault(); const f = ev.dataTransfer && ev.dataTransfer.files[0]; if (f) readFile(f); });
@@ -2324,7 +2325,8 @@
       const by = new Map();
       for (const s of miss) { const k = s.grade * 100 + s.class; by.set(k, (by.get(k) || 0) + 1); }
       const keys = [...by.keys()].sort((a, b) => a - b), many = new Set(keys.map((k) => Math.floor(k / 100))).size > 1;
-      chips.hidden = keys.length < 2 && !pendFilter.cls;
+      // 반이 많으면(7개 이상) 단추 구름 대신 아래 「반」 고르기에 인원을 적는다(같은 일을 두 번 보여 주지 않게)
+      chips.hidden = (keys.length < 2 && !pendFilter.cls) || keys.length > 6;
       chips.replaceChildren(...keys.map((k) => {
         const g = Math.floor(k / 100), c = k % 100, on = pendFilter.grade === g && pendFilter.cls === c;
         return el('button', { type: 'button', class: on ? 'chip on' : 'chip', 'aria-pressed': on ? 'true' : 'false', onclick: () => { pendFilter = on ? { grade: 0, cls: 0 } : { grade: g, cls: c }; draw(); } }, `${many ? g + '학년 ' : ''}${c}반 `, el('b', {}, `${by.get(k)}명`));
@@ -2333,7 +2335,8 @@
     const draw = () => {
       drawChips();
       gSel.replaceChildren(el('option', { value: '0' }, '모든 학년'), ...grades.map((g) => el('option', { value: String(g), selected: g === pendFilter.grade }, `${g}학년`)));
-      cSel.replaceChildren(el('option', { value: '0' }, '모든 반'), ...classes().map((c) => el('option', { value: String(c), selected: c === pendFilter.cls }, `${c}반`)));
+      const missIn = (c) => miss.filter((s) => s.class === c && (!pendFilter.grade || s.grade === pendFilter.grade)).length;
+      cSel.replaceChildren(el('option', { value: '0' }, '모든 반'), ...classes().map((c) => el('option', { value: String(c), selected: c === pendFilter.cls }, `${c}반 · ${missIn(c) ? '미제출 ' + missIn(c) + '명' : '다 냄'}`)));
       const m = miss.filter(inView), dn = done.filter(inView), all = d.students.filter(inView).length;
       const filtered = !!(pendFilter.grade || pendFilter.cls || pendFind.trim());
       body.replaceChildren(...[

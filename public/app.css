@@ -1038,7 +1038,7 @@ button.way:hover:not(:disabled) { border-color: var(--brand); background: var(--
 /* 접수 중 명단: 찾기 + 학년·반 */
 .row.pend-filter { flex-wrap: wrap; }
 .row.pend-filter .pend-find { flex: 2 1 220px; }
-.row.pend-filter .pend-sel { flex: 1 1 130px; }
+.row.pend-filter .pend-sel { flex: 1 1 170px; }
 .row.pend-filter .pend-find input, .row.pend-filter .pend-sel select { width: 100%; margin: 0; }
 .pend-links { margin: 2px 0 8px; text-align: right; }
 .pend-links button.link { padding: 4px 0; min-height: 0; font-size: 0.9rem; color: var(--brand-press); }
@@ -1253,3 +1253,28 @@ table.prog-edit button.del-x:hover:not(:disabled), table.prog-edit button.del-x:
   table.prog-edit tr { padding: 10px 0; gap: 6px; }
   table.prog-edit td input[type=text], table.prog-edit td input[type=number] { min-height: 42px; padding: 5px 11px; border-radius: 10px; }
 }
+
+/* 준비 화면 세 칸(명부·엑셀 양식·프로그램)의 크기를 맞춘다: 제목 글씨 같게, 엑셀 칸은 제목과 단추를 한 줄에(v79) */
+.card.xl-card h2, details.card.fold > summary { font-size: 1.05rem; font-weight: 650; }
+.card.xl-card .xl-head { flex-wrap: nowrap; }
+.card.xl-card .xl-head h2 { margin: 0; }
+.card.xl-card .xl-head button { flex: none; }
+.card.xl-card > :not(.xl-head):not(:empty):not([hidden]) { margin-top: 12px; }
+@media (max-width: 539px) {
+  .card.xl-card .xl-head { flex-wrap: wrap; }
+  .card.xl-card .xl-head h2 { flex: 1 1 100%; margin-bottom: 4px; }
+  .card.xl-card .xl-head button { flex: 1 1 0; }
+}
+.card.xl-card { padding-top: 12px; padding-bottom: 12px; }
+
+/* 교사 화면(PC) 최종 정돈: 칸·단추 높이를 44px 로, 숫자 칸은 낮은 한 줄, 학생 목록 줄 간격을 줄인다. 학생 화면은 그대로(v79) */
+@media (min-width: 700px) {
+  body.teacher { --tap: 44px; }
+  body.teacher input[type=text], body.teacher input[type=password], body.teacher input[type=number], body.teacher input[type=datetime-local], body.teacher input[type=search], body.teacher select, body.teacher textarea { padding: 8px 14px; border-radius: 12px; }
+  body.teacher button:not(.big):not(.mini):not(.icon-btn):not(.chip):not(.del-x):not(.link) { padding: 8px 18px; }
+  body.teacher table.cards td { padding: 6px 8px; }
+  body.teacher table.cards td button.mini { min-height: 32px; padding: 4px 12px; font-size: 0.85rem; }
+}
+.stats { gap: 6px; }
+.stat { display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 9px 6px; border-radius: 12px; font-size: 0.85rem; }
+.stat b { display: inline; font-size: 1.2rem; line-height: 1.2; }
