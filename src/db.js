@@ -219,6 +219,8 @@ function openDb(path) {
   addColumn('rounds', 'auto_delete_days', 'INTEGER'); // 자동 삭제 날수(7·14·30·60·90·180). 비어 있으면 서버 기본
   addColumn('rounds', 'auto_delete', 'INTEGER'); // 결과 발표 뒤 자동 삭제: 1 켬 · 0 끔 · 비어 있으면 서버 기본값(AUTO_DELETE_DAYS 가 있으면 켬)
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS schools_invite ON schools(invite_hash) WHERE invite_hash IS NOT NULL');
+  // 학교 학생 주소(/s/…)는 학교마다 하나뿐. 예전 자료에 겹침이 있으면 서버는 그대로 켜고 알리기만 한다
+  try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS schools_slug ON schools(slug) WHERE slug IS NOT NULL'); } catch (e) { console.error('[주의] 학교 학생 주소가 겹치는 학교가 있습니다:', e.message); }
   // 주인이 없는 예전 모집·묶음은 그 학교를 처음 만든 선생님 것으로 둔다
   db.exec('UPDATE rounds SET owner_id = (SELECT MIN(id) FROM teachers WHERE teachers.school_id = rounds.school_id) WHERE owner_id IS NULL');
   db.exec('UPDATE groups SET owner_id = (SELECT MIN(id) FROM teachers WHERE teachers.school_id = groups.school_id) WHERE owner_id IS NULL');

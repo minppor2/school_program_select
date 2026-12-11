@@ -2372,9 +2372,11 @@ function createApp(opts = {}) {
   function schoolSlug(schoolId) {
     const row = db.get('SELECT slug FROM schools WHERE id = ?', schoolId);
     if (row.slug) return row.slug;
-    const slug = crypto.randomBytes(9).toString('base64url');
-    db.run('UPDATE schools SET slug = ? WHERE id = ?', slug, schoolId);
-    return slug;
+    // 무작위 72비트라 겹칠 일은 사실상 없지만, 데이터베이스가 겹침을 막으므로(UNIQUE) 만에 하나 겹치면 다시 뽑는다
+    for (let i = 0; ; i++) {
+      const slug = crypto.randomBytes(9).toString('base64url');
+      try { db.run('UPDATE schools SET slug = ? WHERE id = ?', slug, schoolId); return slug; } catch (e) { if (i >= 4 || !/UNIQUE/i.test(String(e && e.message))) throw e; }
+    }
   }
   // ───────── 여러 선생님: 초대 코드 · 선생님 목록 ─────────
   route('GET', '/api/teacher/school/teachers', (ctx) => {
