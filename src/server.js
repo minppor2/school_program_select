@@ -488,8 +488,11 @@ function createApp(opts = {}) {
     status: publicStatus(round),
   });
 
+  /** 이 모집에서 낼 수 있는 희망 수: 1(1지망만 · 단일 추첨) 또는 3 */
+  const prefLimit = (round) => (round && round.max_prefs === 1 ? 1 : engine.MAX_PREFS);
   function validatePrefs(roundId, studentId, raw) {
-    if (!Array.isArray(raw) || raw.length > engine.MAX_PREFS) throw bad('희망은 1지망부터 최대 3지망까지 고를 수 있습니다.', 'BAD_PREFS');
+    const most = prefLimit(db.get('SELECT max_prefs FROM rounds WHERE id = ?', roundId));
+    if (!Array.isArray(raw) || raw.filter((v) => v !== null && v !== '').length > most || raw.length > engine.MAX_PREFS) throw bad(most === 1 ? '이 모집은 1지망 하나만 고릅니다.' : '희망은 1지망부터 최대 3지망까지 고를 수 있습니다.', 'BAD_PREFS');
     const list = raw.map((v) => (v === null || v === '' ? null : Number(v)));
     while (list.length && list[list.length - 1] === null) list.pop();
     if (list.length === 0) throw bad('1지망은 반드시 골라야 합니다.', 'BAD_PREFS');
@@ -805,7 +808,7 @@ function createApp(opts = {}) {
     const year = ctx.body.year === undefined ? src.year : Number(ctx.body.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');
     return db.tx(() => {
-      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete', 'auto_delete_days'];
+      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete', 'auto_delete_days', 'max_prefs'];
       const cols = new Set(db.all('PRAGMA table_info(rounds)').map((c) => c.name));
       const use = keep.filter((c) => cols.has(c));
       const solo = isSolo(src);
@@ -883,7 +886,7 @@ function createApp(opts = {}) {
         authMode: round.auth_mode, classroom: !!round.classroom, deviceLock: !!round.device_lock, entryPin: round.auth_mode === 'PIN' ? round.entry_pin : null,
         viewUntil: round.view_until, viewEnded: viewEnded(round), notice: round.notice || '',
         autoDelete: autoDeleteOn(round), autoDeleteDays: daysOf(round), deleteDayChoices: DELETE_DAYS,
-        groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
+        groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, maxPrefs: prefLimit(round), fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
       },
       // 겹치지 않게 걸어 둔 모집과, 그 때문에 지금 빠지는 조합(학생×프로그램) 수
       avoid: avoidRounds(round).map((r) => ({ id: r.id, title: r.title, allocated: !!verifiedRun(r.id) })),
@@ -953,6 +956,17 @@ function createApp(opts = {}) {
   });
 
   // 신청 방식: 희망 조사·추첨(1~3지망을 받아 추첨) 또는 선착순(먼저 신청한 순서로 자리를 잡는다). 준비 단계에서만 바꾼다.
+  // 희망조사 · 추첨에서 받을 희망 수: 1(1지망만 · 단일 추첨) 또는 3(1~3지망)
+  route('PUT', '/api/teacher/rounds/:id/max-prefs', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    needStatus(round, 'PREP');
+    ownEdit(round);
+    if (![1, 3].includes(ctx.body.count)) throw bad('희망 수는 1 또는 3으로 골라 주세요.');
+    db.run('UPDATE rounds SET max_prefs = ? WHERE id = ?', ctx.body.count === 1 ? 1 : null, round.id);
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_MAX_PREFS', String(ctx.body.count));
+    return { ok: true, maxPrefs: ctx.body.count };
+  });
   route('PUT', '/api/teacher/rounds/:id/mode', (ctx) => {
     const t = needTeacher(ctx);
     const round = roundFor(t, ctx.params.id);
@@ -3005,17 +3019,19 @@ function createApp(opts = {}) {
   route('POST', '/api/student/portal/trial-claim', ({ body, req, res }) => {
     const school = db.get('SELECT * FROM schools WHERE slug = ?', String(body.slug || ''));
     if (!school || !school.trial_claim) throw new HttpError(404, 'NOT_FOUND', '지금은 체험 번호를 받을 수 없습니다.');
+    // 체험 중학교(가입 없는 가상 학교)는 학교 명단 전체에서 나눠 주고, 한 곳(학교 와이파이·줌)에서 몇 명이 들어와도 막지 않는다
+    const demo = !!school.demo_at;
     const ipKey = `trial:${school.id}:${clientIp(req)}`;
-    if (isLocked(ipKey, TRIAL_MAX + 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
+    if (!demo && isLocked(ipKey, TRIAL_MAX + 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     const got = db.tx(() => {
-      const x = db.get('SELECT * FROM school_students WHERE school_id = ? AND trial = 1 AND claimed_at IS NULL ORDER BY id LIMIT 1', school.id);
+      const x = db.get(`SELECT * FROM school_students WHERE school_id = ? ${demo ? '' : 'AND trial = 1 '}AND claimed_at IS NULL ORDER BY grade, class, number LIMIT 1`, school.id);
       if (!x) return null;
       const code = genCode();
       const ok = db.run('UPDATE school_students SET claimed_at = ?, code_hash = ?, code_version = code_version + 1 WHERE id = ? AND claimed_at IS NULL', iso(), schoolCodeHash(x.id, code), x.id).changes === 1;
       return ok ? { x, code } : null;
     });
     if (!got) throw new HttpError(409, 'TRIAL_EMPTY', '체험 번호가 모두 나갔습니다. 선생님께 알려 주세요.');
-    addFail(ipKey, 10 * 60000);
+    if (!demo) addFail(ipKey, 10 * 60000);
     openPortal(res, got.x);
     return { ok: true, code: got.code.slice(0, 4) + '-' + got.code.slice(4), grade: got.x.grade, class: got.x.class, number: got.x.number };
   });
@@ -3140,7 +3156,7 @@ function createApp(opts = {}) {
       consent: consentState(round, s),
       student: { grade: s.grade, class: s.class, number: s.number, name: s.name },
       programs,
-      maxPrefs: Math.min(engine.MAX_PREFS, programs.length),
+      maxPrefs: Math.min(prefLimit(round), programs.length),
       taken: all.filter((p) => taken.has(p.id)).map((p) => p.name),
       group: round.group_key ? { key: round.group_key, title: round.group_title, label: round.slot_label } : null,
       application: ended ? null : applicationView(app) || null,
@@ -3208,42 +3224,28 @@ function createApp(opts = {}) {
     const token = newSession('teacher_sessions', 'teacher_id', tid, DEMO_HOURS * 60);
     const ck = 'tt=' + token;
     try {
+      // 1학년 20반 × 25명 = 500명, 모두 코드 발급. 모집 셋은 모두 「준비」: 연수 중 강사가 하나씩 「접수 시작」을 누른다
       const students = [];
-      for (let c = 1; c <= 5; c++) for (let n = 1; n <= 25; n++) students.push({ grade: 1, class: c, number: n });
+      for (let c = 1; c <= 20; c++) for (let n = 1; n <= 25; n++) students.push({ grade: 1, class: c, number: n });
       await inner(ck, 'PUT', '/api/teacher/school/numbers', { students });
-      await inner(ck, 'POST', '/api/teacher/school/codes', { mode: 'missing' }); // 코드는 버린다(체험에서는 「학생으로 들어가 보기」나 다시 발급으로 쓴다)
+      await inner(ck, 'POST', '/api/teacher/school/codes', { mode: 'missing' }); // 코드는 버린다(학생 공통 QR로 들어오면 번호를 받아 새 코드가 생긴다)
+      db.run('UPDATE schools SET trial_claim = 1 WHERE id = ?', schoolId); // 학생 공통 QR: 번호 자동 발급 · 바로 입장
       const year = now().getFullYear();
       const programs = (list) => list.map(([name, place, target]) => ({ name, description: '', place, target, maxCapacity: null }));
-      // ① 희망 조사 동아리: 접수 중, 105명이 이미 냈다 → 마감·배정·발표를 바로 해 볼 수 있다
-      const a = (await inner(ck, 'POST', '/api/teacher/rounds', { title: '동아리 신청', year, grade: 1 })).id;
-      await inner(ck, 'PUT', `/api/teacher/rounds/${a}/school-students`, { students });
-      await inner(ck, 'PUT', `/api/teacher/rounds/${a}/programs`, { programs: programs(DEMO_CLUBS) });
-      await inner(ck, 'POST', `/api/teacher/rounds/${a}/open`, {});
-      const pids = programsOf(a).map((p) => p.id);
-      const weight = [9, 6, 6, 5, 5, 3, 4, 3, 4, 2]; // 인기 차이: 몰리는 곳과 남는 곳이 생긴다
-      const pick = () => { let r = crypto.randomInt(weight.reduce((x, y) => x + y, 0)); for (let i = 0; i < weight.length; i++) { r -= weight[i]; if (r < 0) return pids[i]; } return pids[0]; };
-      const rows = studentsOf(a);
-      rows.forEach((st, i) => {
-        if (i % 6 === 5) return; // 여섯에 하나는 아직 안 냈다
-        const prefs = [];
-        while (prefs.length < 3) { const p = pick(); if (!prefs.includes(p)) prefs.push(p); }
-        saveApplication({ roundId: a, student: st, actor: 'student', kind: 'SUBMITTED', prefs, note: '', requestId: 'demo-' + crypto.randomBytes(12).toString('hex'), baseVersion: 0 });
-      });
-      // ② 선착순 스포츠클럽: 준비까지만 → 「접수 시작」부터 해 볼 수 있다
-      const b = (await inner(ck, 'POST', '/api/teacher/rounds', { title: '스포츠클럽 (선착순)', year, grade: 1 })).id;
-      await inner(ck, 'PUT', `/api/teacher/rounds/${b}/mode`, { mode: 'FCFS' });
-      await inner(ck, 'PUT', `/api/teacher/rounds/${b}/school-students`, { students });
-      await inner(ck, 'PUT', `/api/teacher/rounds/${b}/programs`, { programs: programs(DEMO_SPORTS) });
-      // ③ 연수 시연: 6학년 1~20반 25명씩 체험 번호 500명 + 접수 중인 선착순 모집. 학생 공통 QR로 들어오면 번호를 자동으로 받는다
-      await inner(ck, 'POST', '/api/teacher/school/trial', { action: 'make', count: TRIAL_MAX });
-      await inner(ck, 'PUT', '/api/teacher/school/trial-claim', { on: true });
-      const trialKids = [];
-      for (let c = 1; c <= 20; c++) for (let n = 1; n <= 25; n++) trialKids.push({ grade: TRIAL_GRADE, class: c, number: n });
-      const e = (await inner(ck, 'POST', '/api/teacher/rounds', { title: '교무실 특권 뽑기 (선착순)', year, grade: TRIAL_GRADE })).id;
-      await inner(ck, 'PUT', `/api/teacher/rounds/${e}/mode`, { mode: 'FCFS' });
-      await inner(ck, 'PUT', `/api/teacher/rounds/${e}/school-students`, { students: trialKids });
-      await inner(ck, 'PUT', `/api/teacher/rounds/${e}/programs`, { programs: programs(DEMO_PERKS) });
-      await inner(ck, 'POST', `/api/teacher/rounds/${e}/open`, {});
+      // 정원 합이 500명이 되도록 늘린다(추첨은 모두에게 자리가 있어야 배정된다)
+      const fit = (list) => { const sum = list.reduce((x, p) => x + p[2], 0); return list.map(([n, p, t], i) => [n, p, Math.ceil((t * students.length) / sum)]); };
+      const make = async (title, mode, list, extra) => {
+        const id = (await inner(ck, 'POST', '/api/teacher/rounds', { title, year, grade: 1 })).id;
+        await inner(ck, 'PUT', `/api/teacher/rounds/${id}/mode`, { mode });
+        if (extra) await extra(id);
+        await inner(ck, 'PUT', `/api/teacher/rounds/${id}/school-students`, { students });
+        await inner(ck, 'PUT', `/api/teacher/rounds/${id}/programs`, { programs: programs(list) });
+        return id;
+      };
+      // 목록 위에서부터 ① ② ③ 으로 보이게 거꾸로 만든다
+      await make('동아리 신청', 'LOTTERY', fit(DEMO_CLUBS)); // ③ 1~3지망 · 추첨
+      await make('스포츠클럽', 'LOTTERY', fit(DEMO_SPORTS), (id) => inner(ck, 'PUT', `/api/teacher/rounds/${id}/max-prefs`, { count: 1 })); // ② 1지망만 · 단일 추첨
+      await make('교무실 특권 뽑기', 'FCFS', DEMO_PERKS); // ① 선착순 · 500자리
     } catch (e) {
       console.error('[demo]', e && e.message);
       deleteSchool(schoolId);

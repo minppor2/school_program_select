@@ -631,7 +631,7 @@
       round: { auth: d.round.authMode, slug: 'preview', schoolName: teacher.schoolName, year: d.round.year, title: d.round.title, groupKey: null, contact: d.round.contact, deadlineAt: d.round.deadlineAt, openAt: d.round.openAt, viewUntil: d.round.viewUntil, notice: '', status: state },
       student: (({ grade, class: c, number }) => ({ grade, class: c, number, name: '' }))(shown || d.students.slice().sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number)[0] || { grade: 1, class: 1, number: 1 }), // 화면에는 학번만
       programs: list.map((p) => ({ id: p.id, name: p.name, description: p.description, place: p.place })),
-      maxPrefs: Math.min(3, list.length), taken: [], group: null,
+      maxPrefs: Math.min(d.round.maxPrefs || 3, list.length), taken: [], group: null,
       application: shown && shown.app ? { kind: shown.app.kind, prefs: shown.app.prefs, version: shown.app.version, acceptedAt: shown.app.acceptedAt, receipt: '', byTeacher: !!shown.app.enteredBy, unsubmitted: /^미제출/.test(shown.app.note || '') } : null,
       result: got ? { programName: got.name, place: got.place } : null,
     } });
@@ -695,7 +695,14 @@
           const c = await api('POST', `/api/teacher/rounds/${r.id}/clone`, {});
           openRound(c.id);
         } catch (e) { if (!(e instanceof Cancel)) tell(e.message); }
-      } }, '복제'));
+      } }, '복제'),
+      el('button', { class: 'gray mini del-btn', title: '이 모집을 지웁니다(되돌릴 수 없습니다)', onclick: async () => {
+        try {
+          await ask(`정말 삭제할까요?\n「${label}」 모집의 명부·프로그램·신청·배정 결과가 모두 지워지고 되돌릴 수 없습니다.`, '삭제');
+          await api('POST', `/api/teacher/rounds/${r.id}/delete`, {});
+          await renderRounds();
+        } catch (e) { if (!(e instanceof Cancel)) tell(e.message); }
+      } }, '삭제'));
     // 자유학기 묶음은 시간대들을 한 카드에 모은다
     const groups = new Map();
     for (const r of rounds) if (r.groupKey && !r.configured && !r.solo) groups.set(r.groupKey, [...(groups.get(r.groupKey) || []), r]); // 예전 방식 묶음
@@ -1341,6 +1348,9 @@
         el('button', { type: 'button', class: now === 'FCFS' ? 'on' : '', onclick: pick('FCFS') }, '선착순'),
         el('button', { type: 'button', class: now === 'RANKED' ? 'on' : '', onclick: pick('RANKED') }, '선착순 · 1~3지망')),
       el('div', { class: 'muted small' }, now === 'RANKED' ? '1~3지망을 내는 순간, 자리가 있는 지망으로 바로 신청됩니다' : now === 'FCFS' ? '프로그램 하나를 누르면 바로 신청됩니다 · 정원이 차면 마감' : '배정 기준 · 1지망이 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 순 배정 · 접수 시각은 영향 없음'),
+      now === 'LOTTERY' ? el('label', { class: 'inline one-pref' }, el('input', { type: 'checkbox', checked: d.round.maxPrefs === 1, disabled: d.round.status !== 'PREP', onchange: action(box, async (ev) => {
+        await api('PUT', `${base()}/max-prefs`, { count: d.round.maxPrefs === 1 ? 3 : 1 }); await refresh();
+      }) }), '1지망만 받기 (단일 추첨)') : null,
       box);
   }
   function prepNext() {
@@ -2448,7 +2458,7 @@
         total - placed ? el('span', { class: 'need' }, ` · 미배정 ${total - placed}명`) : null,
         bad.length ? el('span', { class: 'need' }, ` · 확인 필요 ${bad.length}건`) : ' · 확인 필요 없음'),
       el('ul', { class: 'checks' }, [...bad, ...v.checks.filter((c) => c.ok)].map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.label))),
-      el('p', { class: 'muted small rule-line' }, d.round.fcfs ? '배정 기준 · 먼저 신청한 순서로 자리 확정 · 신청하지 않은 학생은 남은 자리에 무작위' : '배정 기준 · 1지망부터 차례로, 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 → 남은 자리 · 접수 시각은 영향 없음'),
+      el('p', { class: 'muted small rule-line' }, d.round.fcfs ? '배정 기준 · 먼저 신청한 순서로 자리 확정 · 신청하지 않은 학생은 남은 자리에 무작위' : (d.round.maxPrefs === 1 ? '배정 기준 · 1지망 하나만 받아, 정원을 넘으면 무작위 추첨 · 떨어지면 남은 자리 · 접수 시각은 영향 없음' : '배정 기준 · 1지망부터 차례로, 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 → 남은 자리 · 접수 시각은 영향 없음')),
       table,
       el('div', { class: 'row review-look' },
         el('button', { class: 'grow', onclick: toList('class') }, '반별 명단 확인'),

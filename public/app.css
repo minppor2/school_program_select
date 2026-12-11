@@ -1219,3 +1219,10 @@ button.step-back:hover:not(:disabled) { border-color: var(--brand); color: var(-
   .stats { grid-template-columns: repeat(2, 1fr); }
 }
 .appbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prog.row button.del-btn, .prog.row button.del-btn:hover:not(:disabled) { color: var(--rose); }
+/* ── v76 ── 대시보드 모집 줄: 좁은 화면에서는 이름 아래에 [열기] [복제] [삭제] 한 줄 */
+@media (max-width: 699px) {
+  .prog.row:has(> .del-btn) { flex-wrap: wrap; row-gap: 10px; }
+  .prog.row:has(> .del-btn) > .grow { flex: 1 1 100%; }
+  .prog.row:has(> .del-btn) > button { flex: 1 1 0; min-width: 0; }
+}
