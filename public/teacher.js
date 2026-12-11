@@ -123,7 +123,7 @@
         box.textContent = '받은 파일을 「대조표 열기」로 열어 보세요';
       } catch (e) { tell(e.message); }
     };
-    return el('div', { class: 'demo-bar no-print' }, el('b', {}, '체험 중'), el('span', {}, '가상 자료 · 3시간 뒤 지워집니다'),
+    return el('div', { class: 'demo-bar no-print' }, el('b', {}, '체험 중'), el('span', {}, '가상 자료'),
       el('button', { class: 'mini', onclick: asStudent }, '학생 화면 보기'), el('button', { class: 'mini gray', onclick: book }, '대조표 받기'), box);
   }
 
@@ -170,11 +170,11 @@
       text = at === 'school' ? '아래 「전교생 학번」에 명렬표(엑셀)를 올려 주세요.' : '먼저 전교생 학번을 등록합니다(학기 초에 한 번).';
       if (at === 'list') btn = el('button', { class: 'primary', onclick: goSchool }, '학번 등록하러 가기');
     } else if (cur === 1) {
-      text = at === 'school' ? '아래 「전교생 코드 발급」을 누른 뒤, 이어서 뜨는 「코드가 담긴 대조표 다운받기」를 눌러 주세요.' : `학번 ${school.students}명 등록됨. 이제 학생 코드를 발급합니다.`;
+      text = at === 'school' ? '아래 「전교생 코드 발급」을 누른 뒤, 이어서 뜨는 「대조표 받기」를 눌러 주세요.' : `학번 ${school.students}명 등록됨. 이제 학생 코드를 발급합니다.`;
       if (at === 'list') btn = el('button', { class: 'primary', onclick: goSchool }, '학생 코드 발급하러 가기');
     } else {
       const wait = at === 'school' && schoolIssued && schoolIssued.some((c) => c.fresh) && !bookSaved; // 방금 발급하고 아직 저장하지 않았다
-      text = at === 'school' ? (wait ? '새 코드는 지금만 볼 수 있습니다. 「코드가 담긴 대조표 다운받기」를 먼저 누른 뒤 첫 모집을 만드세요.' : '학생 준비가 끝났습니다. 이제 첫 모집을 만듭니다.') : '학생 준비가 끝났습니다. 아래 「새 모집」에 이름을 적고 「만들기」를 누르세요.';
+      text = at === 'school' ? (wait ? '새 코드는 지금만 볼 수 있습니다. 「대조표 받기」를 먼저 누른 뒤 첫 모집을 만드세요.' : '학생 준비가 끝났습니다. 이제 첫 모집을 만듭니다.') : '학생 준비가 끝났습니다. 아래 「새 모집」에 이름을 적고 「만들기」를 누르세요.';
       if (at === 'school') btn = el('button', { class: wait ? '' : 'primary', onclick: goNewRound }, '첫 모집 만들기 →');
     }
     return el('section', { class: 'card guide no-print', 'aria-label': '첫 설정 안내' }, el('h2', {}, '처음 한 번만 준비합니다'), steps,
@@ -663,7 +663,7 @@
     const assure = el('div', { class: 'assure no-print' }, el('span', { class: 'assure-badge' }, teacher.codeOnly ? '✓ 학생 이름은 서버에 저장되지 않습니다' : '✓ 연락처·주민등록번호는 받지 않습니다'), el('span', { class: 'grow' }), copy3,
       el('button', { class: 'mini gray', onclick: () => { tabAt.set('school', 'papers'); goSchool(); } }, '가정통신문 받기'));
     // 복구 코드 안내는 모집 목록을 가리지 않게 화면 맨 아래에 작게 둔다
-    const recoveryNote = teacher && !teacher.hasRecovery ? el('p', { class: 'recovery-note no-print' }, el('span', {}, '비밀번호를 잊었을 때 쓸 복구 코드가 아직 없습니다'), el('button', { class: 'link', onclick: () => issueRecovery().catch((e) => tell(e.message)) }, '복구 코드 만들기')) : null;
+    const recoveryNote = teacher && !teacher.hasRecovery && !teacher.demo ? el('p', { class: 'recovery-note no-print' }, el('span', {}, '비밀번호를 잊었을 때 쓸 복구 코드가 아직 없습니다'), el('button', { class: 'link', onclick: () => issueRecovery().catch((e) => tell(e.message)) }, '복구 코드 만들기')) : null;
     const { rounds, groups: setups = [], schoolUrl, school } = await api('GET', '/api/teacher/rounds');
     lastList = { rounds, setups };
     schoolBack = null; guiding = false;
@@ -1191,7 +1191,7 @@
     if (st === 'PREP' && !d.round.configured) parts.push(prepNext(), modeCard(), ...tabs([
       // 명부와 프로그램은 한 화면에서 각각 접고 편다(필요한 쪽만 펼쳐 놓고 일한다)
       { id: 'roster', label: '명부 · 프로그램', done: d.students.length > 0 && d.programs.length > 0, node: el('div', {},
-        fold(plain(schoolWay() ? schoolTargetCard() : (d.round.authMode === 'ANON' || teacher.codeOnly ? anonRosterCard() : rosterCard())), 'roster', true),
+        fold(plain(schoolWay() ? schoolTargetCard() : (d.round.authMode === 'ANON' || teacher.codeOnly ? anonRosterCard() : rosterCard())), 'roster', !d.students.length), // 명부가 들어 있으면 접어 두고 프로그램 칸을 바로 보인다
         bundleCard(),
         fold(plain(programsCard()), 'programs', true)) },
       schoolWay() ? null : { id: 'auth', label: '입장', done: true, node: el('div', {}, plain(authCard()), ['CODE', 'ANON'].includes(d.round.authMode) ? plain(codesIssueCard()) : null) },
@@ -1209,7 +1209,7 @@
       const [stats, anon, school, list] = resultCards();
       parts.push(reviewNext(), stats, ...tabs([
         { id: 'list', label: '명단', done: true, node: list },
-        { id: 'files', label: '내려받기 · 출석부', done: true, node: el('div', {}, [school, rosterFileCard(), attendanceCard(), anon].filter(Boolean)) },
+        { id: 'files', label: '내려받기 · 출석부', done: true, node: el('div', {}, [teacher.codeOnly ? el('p', { class: 'muted small files-note no-print' }, '받을 때마다 대조표(엑셀)를 고르면 학번으로 이름을 넣습니다 · 이름은 이 컴퓨터에서만 쓰고 서버로 보내지 않습니다') : null, school, rosterFileCard(), attendanceCard(), anon].filter(Boolean)) },
       ], { plain: true, key: 'result' + d.round.id }));
     }
     // 자동 삭제 설정은 한 화면에 한 번만: 준비 단계는 「시각」 탭 안, 배정 뒤에는 결과 아래(예정일과 함께)
@@ -1347,7 +1347,7 @@
         el('button', { type: 'button', class: now === 'LOTTERY' ? 'on' : '', onclick: pick('LOTTERY') }, '희망 조사 · 추첨'),
         el('button', { type: 'button', class: now === 'FCFS' ? 'on' : '', onclick: pick('FCFS') }, '선착순'),
         el('button', { type: 'button', class: now === 'RANKED' ? 'on' : '', onclick: pick('RANKED') }, '선착순 · 1~3지망')),
-      el('div', { class: 'muted small' }, now === 'RANKED' ? '1~3지망을 내는 순간, 자리가 있는 지망으로 바로 신청됩니다' : now === 'FCFS' ? '프로그램 하나를 누르면 바로 신청됩니다 · 정원이 차면 마감' : '배정 기준 · 1지망이 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 순 배정 · 접수 시각은 영향 없음'),
+      el('div', { class: 'muted small' }, now === 'RANKED' ? '1~3지망을 내는 순간, 자리가 있는 지망으로 바로 신청됩니다' : now === 'FCFS' ? '프로그램 하나를 누르면 바로 신청됩니다 · 정원이 차면 마감' : d.round.maxPrefs === 1 ? '배정 기준 · 1지망만 신청 · 정원을 넘으면 무작위 추첨' : '배정 기준 · 1지망이 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 순 배정 · 접수 시각은 영향 없음'),
       now === 'LOTTERY' ? el('label', { class: 'inline one-pref' }, el('input', { type: 'checkbox', checked: d.round.maxPrefs === 1, disabled: d.round.status !== 'PREP', onchange: action(box, async (ev) => {
         await api('PUT', `${base()}/max-prefs`, { count: d.round.maxPrefs === 1 ? 3 : 1 }); await refresh();
       }) }), '1지망만 받기 (단일 추첨)') : null,
@@ -1965,7 +1965,7 @@
     const draft = d.round.status === 'PUBLISHED' ? '' : ' (미확정)';
     return el('section', { class: 'card no-print name-card' }, el('h2', {}, '이름 넣어 내려받기'),
       !done ? el('p', { class: 'muted small' }, '배정이 끝나면 여기서 이름이 들어간 결과를 받습니다')
-        : [el('p', { class: 'muted small' }, teacher.codeOnly ? '받을 때마다 대조표(엑셀)를 고르면 학번으로 이름을 맞춰 넣습니다. 이름은 이 컴퓨터에서 파일을 만드는 동안만 쓰고 서버에 저장·전송하지 않습니다.' : '이름이 들어간 학생별 결과를 받습니다.'),
+        : [teacher.codeOnly ? null : el('p', { class: 'muted small' }, '이름이 들어간 학생별 결과를 받습니다.'),
           el('div', { class: 'row' }, el('button', { class: 'grow', onclick: action(box, final) }, `학생별 배정 결과 받기${draft}`),
             el('button', { class: 'gray', onclick: action(box, merged) }, '대조표에 결과 넣어 받기')), box]);
   }
@@ -2004,7 +2004,7 @@
       if (j.later.length) tell(`배정이 끝난 모집에는 그 모집의 명단에서 「전입생 추가」로 넣어 주세요\n${j.later.join(', ')}`);
     });
     return el('section', { class: 'card no-print' }, el('h2', {}, `학생 코드 · ${have}/${students.length}`),
-      brief('명단을 올리면 코드까지 한 번에 발급합니다. 발급 직후 「코드가 담긴 대조표」를 받아 두세요.',
+      brief('명단을 올리면 코드까지 한 번에 발급합니다. 발급 직후 「대조표 받기」로 코드가 담긴 대조표를 받아 두세요.',
         '모집이 달라도 학생은 같은 코드로 들어옵니다. 쪽지의 QR을 찍거나, 학교 공통 주소에서 신청코드만 넣습니다.',
         '코드 원문은 서버에 남지 않습니다. 대조표를 저장해 두지 않으면 다시 발급해야 합니다.'),
       box,
@@ -2014,7 +2014,7 @@
         ),
       el('label', { class: 'small', for: 'oneNo' }, '전입생 · 학번으로 바로 발급'),
       el('div', { class: 'row one-row' }, el('div', { class: 'grow' }, Object.assign(one, { id: 'oneNo' })), teacher.codeOnly ? el('div', { class: 'grow' }, oneName) : null, el('button', { onclick: reissue }, '이 학생만 발급')),
-      el('p', { class: 'muted small' }, '없는 학번이면 명단에 추가하고 코드를 발급합니다. 쪽지 1장이 바로 뜨고, 「코드가 담긴 대조표 다운받기」를 다시 누르면 이 학생이 들어간 파일을 받습니다.'),
+      el('p', { class: 'muted small' }, '없는 학번이면 명단에 추가하고 코드를 발급합니다. 쪽지 1장이 바로 뜨고, 「대조표 받기」를 다시 누르면 이 학생이 들어간 파일을 받습니다.'),
       teacher.admin && have ? el('div', { class: 'row card-aux' }, el('div', { class: 'grow' }), el('button', { class: 'link', onclick: run('all') }, '전체 다시 발급')) : null);
   }
   /** 연수·강당 시연용: 가짜 학번을 만들고, 학생 화면에서 한 명에 하나씩 받아 가게 한다(실제 학생과 섞이지 않는 6학년) */
@@ -2044,9 +2044,9 @@
     const li = (ok, title, text) => el('li', { class: ok ? 'done' : '' }, el('b', {}, ok ? '✓' : '·'), el('span', {}, el('strong', {}, title), ' ', text));
     let next, btn = null;
     if (!total) next = '아래 「전교생 학번」에서 「파일 올리기」로 대조표(또는 명렬표)를 올립니다.';
-    else if (have < total) next = `오른쪽 「학생 코드」에서 「${have ? `미발급 ${total - have}명 발급` : '전교생 코드 발급'}」을 누릅니다. 쪽지와 「코드가 담긴 대조표 다운받기」이 바로 뜹니다.`;
-    else if (codes === have && names === total) { next = bookSaved ? '준비 끝 · 대조표 파일을 잘 보관하고 모집을 만듭니다.' : '이름과 코드가 모두 이 창에 있습니다. 대조표를 저장해 두세요.'; btn = el('button', { class: bookSaved ? 'gray' : schoolIssued ? '' : 'primary', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; renderSchool(); } }, '코드가 담긴 대조표 다운받기 (선택)'); }
-    else if (codes < have) { next = `이 창은 ${have - codes}명의 코드를 모릅니다(코드 원문은 서버에 없습니다). 발급 때 저장한 대조표를 열어 주세요. 그 파일이 없으면 「전체 다시 발급」을 해야 합니다.`; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
+    else if (have < total) next = `오른쪽 「학생 코드」에서 「${have ? `미발급 ${total - have}명 발급` : '전교생 코드 발급'}」을 누릅니다. 쪽지와 「대조표 받기」이 바로 뜹니다.`;
+    else if (codes === have && names === total) { next = bookSaved ? '준비 끝 · 대조표 파일을 잘 보관하고 모집을 만듭니다.' : '이름과 코드가 모두 이 창에 있습니다. 대조표를 저장해 두세요.'; btn = el('button', { class: bookSaved ? 'gray' : schoolIssued ? '' : 'primary', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; renderSchool(); } }, '대조표 받기'); }
+    else if (codes < have) { next = `이 창은 ${have - codes}명의 코드를 모릅니다(코드 원문은 서버에 없습니다). 발급 때 저장한 대조표를 열어 주세요. 그 파일이 없으면 「전체 다시 발급」을 해야 합니다.`; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
     else { next = '이름이 이 창에 없습니다. 이름을 적은 대조표를 열면 이름과 코드가 한 파일로 합쳐집니다.'; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
     return el('section', { class: 'card ready no-print', 'aria-label': '학생 준비 현황' },
       el('ol', { class: 'ready-list' },
@@ -2063,11 +2063,11 @@
     for (const c of schoolIssued) { const k = `${c.grade}학년 ${c.class}반`; if (!classes.has(k)) classes.set(k, []); classes.get(k).push(c); }
     const card = el('section', { class: 'card print-area' },
       el('div', { class: 'no-print' }, el('h2', {}, `쪽지 ${schoolIssued.length}명${fresh ? ` · 새로 발급 ${fresh}명` : ' · 코드는 그대로'}`),
-        fresh ? el('div', { class: 'banner warn' }, '새 코드는 지금만 볼 수 있어요 · 「코드가 담긴 대조표 다운받기」로 내 컴퓨터에 받아 두고 쪽지를 인쇄하세요') : null,
+        fresh ? el('div', { class: 'banner warn' }, '새 코드는 지금만 볼 수 있어요 · 「대조표 받기」로 내 컴퓨터에 받아 두고 쪽지를 인쇄하세요') : null,
         fresh && unknown ? el('div', { class: 'banner info' }, `이 창이 코드를 모르는 학생이 ${unknown}명 있습니다. 가지고 있는 대조표를 「대조표 열기」로 먼저 열면 한 파일로 합쳐 저장합니다. 열지 않으면 저장한 파일에 그 학생들의 코드 칸은 비어 있습니다.`) : null,
         el('div', { class: 'row' },
           el('button', { class: (fresh && !bookSaved) || guiding ? '' : 'primary', onclick: () => printArea() }, '쪽지 인쇄'),
-          el('button', { class: fresh && !bookSaved ? 'primary' : '', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; after(); } }, '코드가 담긴 대조표 다운받기 (선택)'),
+          el('button', { class: fresh && !bookSaved ? 'primary' : '', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; after(); } }, '대조표 받기'),
           el('button', { class: 'link', onclick: () => { schoolIssued = null; after(); } }, '닫기')),
         el('p', { class: 'muted small slip-url' }, '쪽지의 QR을 찍으면 코드를 적지 않고 바로 자기 목록으로 들어갑니다', schoolUrl ? ` · 주소로 들어오면 코드 입력: ${schoolUrl}` : '')),
       el('div', { class: 'slip-scroll' }, [...classes].map(([k, list]) => el('div', { class: 'slip-class' }, el('h3', {}, `${k} · ${list.length}명`), el('p', { class: 'cut-note' }, '✂ 점선을 따라 잘라 한 명씩 나눠 주세요'),
@@ -2183,12 +2183,18 @@
       if (seg) for (const b of seg.children) { const on = b.getAttribute('data-k') === linkPick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
     };
     draw();
+    const said = el('p', { class: 'copied', role: 'status', 'aria-live': 'polite' });
+    const copy = el('button', { class: 'no-print link-copy', onclick: async () => {
+      const ok = await copyText(links.find((x) => x[0] === linkPick)[3]);
+      said.textContent = ok ? '학생 접속 주소를 복사했습니다 · 학급 단체방이나 알림장에 붙여 넣으세요' : '복사하지 못했습니다. 주소를 길게 눌러 복사해 주세요.';
+      if (ok) { copy.textContent = '✓ 복사됨'; clearTimeout(copy.t); copy.t = setTimeout(() => { copy.textContent = '링크 복사'; }, 1800); }
+    } }, '링크 복사');
     return el('section', { class: 'card link-share-card' }, el('h2', {}, d.round.status === 'PREP' ? '④ QR' : 'QR'), seg,
       el('div', { class: 'row' }, img,
         el('div', { class: 'grow' }, url, hint,
           d.round.authMode === 'PIN' && d.round.entryPin ? el('div', { class: 'pin' }, el('span', { class: 'muted' }, '입장 번호'), el('b', {}, d.round.entryPin)) : null,
           /^http:\/\/(localhost|127\.)/.test(d.joinUrl) ? el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소') : null,
-          big)));
+          el('div', { class: 'row qr-actions' }, copy, big), said)));
   }
 
   // ───────── 접수 확인 ─────────
@@ -2216,27 +2222,7 @@
     const box = msgBox();
     const miss = unresolved().length;
     const deadline = el('input', { type: 'datetime-local', id: 'openDeadline', value: toLocalInput(d.round.deadlineAt) });
-    // 접수를 열면 가장 먼저 할 일은 학생에게 주소를 보내는 것. 아직 낼 학생이 남아 있는 동안에는 「접수 마감」보다 링크 복사를 강조한다
-    const share = miss > 0 && !d.round.deadlinePassed;
-    // 기본은 학교 공통 주소: 모집을 새로 열어도 바뀌지 않아, 학생에게 QR·주소를 한 번만 주면 된다. 이 모집만 여는 주소는 필요할 때 고른다
-    const links = roundLinks();
-    if (!links.some((l) => l[0] === linkPick)) linkPick = links[0][0];
-    const said = el('p', { class: 'copied link-said', role: 'status', 'aria-live': 'polite' });
-    const urlBox = el('div', { class: 'url link-url' });
-    const hint = el('p', { class: 'muted small link-hint' });
-    const seg = links.length > 1 ? el('div', { class: 'seg link-seg', role: 'group', 'aria-label': '복사할 주소 고르기' }, links.map(([k, label]) => el('button', { type: 'button', 'data-k': k, onclick: () => { linkPick = k; drawLink(); said.textContent = ''; } }, label))) : null;
-    const drawLink = () => {
-      const l = links.find((x) => x[0] === linkPick);
-      urlBox.textContent = l[3]; hint.textContent = l[2];
-      if (seg) for (const b of seg.children) { const on = b.getAttribute('data-k') === linkPick; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-    };
-    drawLink();
-    const copyBtn = el('button', { type: 'button', class: 'link-copy', onclick: async () => {
-      const l = links.find((x) => x[0] === linkPick);
-      const ok = await copyText(l[3]);
-      said.textContent = ok ? '학생 접속 주소를 복사했습니다 · 학급 단체방이나 알림장에 붙여 넣으세요' : '복사하지 못했습니다. 아래 주소를 길게 눌러 복사해 주세요.';
-      if (ok) { copyBtn.textContent = '✓ 복사됨'; copyBtn.classList.add('done'); clearTimeout(copyBtn.t); copyBtn.t = setTimeout(() => { copyBtn.textContent = '링크 복사'; copyBtn.classList.remove('done'); }, 1800); }
-    } }, '링크 복사');
+    // 학생에게 줄 주소·QR·링크 복사는 아래 「QR」 탭 한 곳에 둔다
     const total = d.students.length, sent = total - miss;
     const meterBar = el('i', {});
     meterBar.style.width = (total ? Math.round((sent / total) * 100) : 0) + '%'; // 인라인 style 속성은 CSP가 막으므로 스크립트로 넣는다
@@ -2248,7 +2234,6 @@
           d.round.deadlineAt ? el('span', { class: 'h2-sub' }, `마감 ${fmtShort(d.round.deadlineAt)}`) : null),
         el('button', { class: 'mini', onclick: refresh }, '새로 고침')),
       d.round.scheduled || !total ? null : el('div', { class: 'meter', role: 'progressbar', 'aria-label': '제출 현황', 'aria-valuemin': '0', 'aria-valuemax': String(total), 'aria-valuenow': String(sent) }, meterBar),
-      el('div', { class: 'link-share' }, seg, el('div', { class: 'link-line' }, urlBox, copyBtn), said, hint),
       box,
       el('button', { class: 'primary big', onclick: action(box, async () => {
         await ask(miss ? `미제출 ${miss}명이 있습니다.\n마감 후에도 선생님이 대신 입력할 수 있습니다. 마감할까요?` : '접수를 마감할까요?');
@@ -2357,7 +2342,7 @@
         el('details', { open: pendFind.trim() && dn.length ? '' : null }, el('summary', {}, `제출 ${dn.length}명`), dn.length ? table(dn) : null)].filter(Boolean));
     };
     draw();
-    return el('section', { class: 'card' }, el('h2', {}, `미제출 ${miss.length}명`), box, chips,
+    return el('section', { class: 'card' }, box, chips, // 제목은 탭 이름(미제출 N)이 대신한다
       el('div', { class: 'row pend-filter no-print' }, el('div', { class: 'grow pend-find' }, find), el('div', { class: 'pend-sel' }, gSel), el('div', { class: 'pend-sel' }, cSel)),
       teacher.codeOnly && d.round.authMode === 'SCHOOL' ? matchBar(() => renderRound(), true) : null,
       d.round.status === 'OPEN' ? el('p', { class: 'pend-links no-print' }, el('button', { class: 'link', onclick: () => classLinksDialog() }, '담임 선생님용 · 반별 현황 링크 복사')) : null,
@@ -2460,9 +2445,6 @@
       el('ul', { class: 'checks' }, [...bad, ...v.checks.filter((c) => c.ok)].map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.label))),
       el('p', { class: 'muted small rule-line' }, d.round.fcfs ? '배정 기준 · 먼저 신청한 순서로 자리 확정 · 신청하지 않은 학생은 남은 자리에 무작위' : (d.round.maxPrefs === 1 ? '배정 기준 · 1지망 하나만 받아, 정원을 넘으면 무작위 추첨 · 떨어지면 남은 자리 · 접수 시각은 영향 없음' : '배정 기준 · 1지망부터 차례로, 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 → 남은 자리 · 접수 시각은 영향 없음')),
       table,
-      el('div', { class: 'row review-look' },
-        el('button', { class: 'grow', onclick: toList('class') }, '반별 명단 확인'),
-        el('button', { class: 'grow', onclick: toList('program') }, '프로그램별 명단 확인')),
       box,
       published ? noticeCopy() : el('button', { class: 'primary big', onclick: action(box, async () => {
         await ask('이 결과를 학생에게 공개할까요?\n학생이 바로 자기 배정 결과를 볼 수 있습니다.\n잘못 공개했다면 ‘공개 전으로 돌아가기’로 거둘 수 있지만, 이미 본 학생은 기억합니다.', '공개');
@@ -2505,8 +2487,7 @@
           FORMATS.map(([value, label]) => el('option', { value, selected: value === exportFormat }, label))),
         el('button', { class: 'grow', onclick: action(box, () => exportRoster('class')) }, `학급별${draft}`),
         el('button', { class: 'grow', onclick: action(box, () => exportRoster('program')) }, `프로그램별${draft}`)),
-      teacher.codeOnly ? el('p', { class: 'muted small' }, '누를 때마다 대조표(엑셀)를 고르면 학번으로 이름을 맞춰 넣습니다 · 이름은 서버로 보내지 않습니다') : null,
-      draft ? el('p', { class: 'muted small' }, '아직 공개 전이라 파일 이름과 제목에 (미확정)이 붙습니다. 「결과 공개」 뒤에 받으면 빠집니다.') : null,
+      draft && !teacher.codeOnly ? el('p', { class: 'muted small' }, '아직 공개 전이라 파일 이름과 제목에 (미확정)이 붙습니다. 「결과 공개」 뒤에 받으면 빠집니다.') : null,
       box);
   }
   async function exportRoster(by) {
@@ -2632,7 +2613,7 @@
             for (const c of out.codes) schoolCodes.set(sKey(c), c.code);
             bookSaved = false;
             again();
-            notice('새 코드를 발급했습니다 · 학교 설정에서 「코드가 담긴 대조표 다운받기」를 다시 해 두세요');
+            notice('새 코드를 발급했습니다 · 학교 설정에서 「대조표 받기」를 다시 해 두세요');
           }) }, '새 코드 발급') : null)];
     }
     const dlg = el('dialog', { class: 'code-slip' }, el('h2', {}, sName(s)), body);
@@ -2846,7 +2827,7 @@
     const locked = teacher.codeOnly ? el('div', { class: 'banner info school-note' }, brief('학생 이름은 서버에 저장하지 않습니다.',
       '서버에는 학번과 코드 확인값만 둡니다. 이름은 선생님 컴퓨터의 대조표(엑셀)로만 맞춥니다.',
       teacher.autoDeleteDays ? `결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다(모집 화면 아래에서 모집마다 끌 수 있습니다).` : null),
-      matchBar(() => renderSchool().catch((e) => tell(e.message)), true)) : null;
+      teacher.admin ? null : matchBar(() => renderSchool().catch((e) => tell(e.message)), true)) : null; // 관리자는 아래 「③ 대조표(이 컴퓨터)」 카드에서 연다
     const have = students.filter((x) => x.hasCode).length;
     const cols = (...cards) => el('div', { class: 'school-cols' }, cards.filter(Boolean));
     const noRoster = el('section', { class: 'card' }, el('h2', {}, `${teacher.codeOnly ? '전교생 학번' : '학교 명단'} · ${students.length}명`), el('p', { class: 'muted' }, '명단은 관리자 선생님이 등록합니다.'));
@@ -2859,7 +2840,7 @@
       schoolBack ? el('button', { class: 'link back-link', onclick: () => { const id = schoolBack.id; schoolBack = null; openRound(id); } }, `「${schoolBack.title}」 모집으로 돌아가기`) : null), box,
       guide, locked, wipe,
       tabs([
-        { id: 'students', label: `학생 · 코드 ${have}/${students.length}`, done: true, node: el('div', {}, readyCard(students), schoolIssued && slipsAt === 'school' ? schoolSlipsCard(schoolUrl, students) : null, cols(teacher.admin ? rosterBox : noRoster, students.length ? schoolCodesCard(students) : el('section', { class: 'card' }, el('h2', {}, '학생 코드'), el('p', { class: 'muted' }, '학번을 먼저 등록하면 학생마다 코드를 발급할 수 있습니다.'))), teacher.admin && teacher.codeOnly ? trialCard(trial || { count: 0, claimed: 0, claimOn: false }, box) : null) },
+        { id: 'students', label: `학생 · 코드 ${have}/${students.length}`, done: true, node: el('div', {}, readyCard(students), schoolIssued && slipsAt === 'school' ? schoolSlipsCard(schoolUrl, students) : null, cols(teacher.admin ? rosterBox : noRoster, students.length ? schoolCodesCard(students) : el('section', { class: 'card' }, el('h2', {}, '학생 코드'), el('p', { class: 'muted' }, '학번을 먼저 등록하면 학생마다 코드를 발급할 수 있습니다.'))), teacher.admin && teacher.codeOnly && !teacher.demo ? trialCard(trial || { count: 0, claimed: 0, claimOn: false }, box) : null) },
         { id: 'staff', label: '선생님', done: true, node: el('div', {}, staff) },
         { id: 'papers', label: '동의 · 가정통신문', done: true, node: cols(notice, teacher.codeOnly ? null : consentCard) },
         { id: 'etc', label: '검사 · 계정', done: true, node: cols(record, account) },
@@ -3076,7 +3057,7 @@
         el('button', { class: 'grow', onclick: action(box, async () => { const n = await pickNames(); if (n === false) return; downloadBlob(file('hwpx'), new Blob([HwpxForm.buildAttendanceHwpx(model(n))], { type: 'application/hwp+zip' })); namedNote(n, attended()); }) }, '한글(hwpx)'),
         el('button', { class: 'grow', onclick: action(box, async () => { const n = await pickNames(); if (n === false) return; downloadBlob(file('xlsx'), xlsxBlob(WorkbookForm.buildAttendanceBook(pages(n)))); namedNote(n, attended()); }) }, '엑셀')),
       box,
-      local ? el('p', { class: 'muted small' }, '누를 때마다 대조표(엑셀)를 고르면 이름이 들어갑니다 · 이름은 서버로 보내지 않습니다 · PDF는 인쇄 창에서 「PDF로 저장」') : null);
+      local ? el('p', { class: 'muted small' }, 'PDF는 인쇄 창에서 「PDF로 저장」') : null);
   }
 
   // ───────── 파일 · 인쇄 ─────────

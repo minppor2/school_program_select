@@ -15,7 +15,7 @@
   const FAQ = [
     ['일찍 신청해야 유리한가요?', '아니요. 신청 기간 안에 접수된 신청은 접수 시각 때문에 우선되지 않습니다.'],
     ['1지망에 무조건 들어가나요?', '정원이 초과되면 추첨하며, 다른 희망이나 남은 프로그램에 배정될 수 있습니다.'],
-    ['신청이 됐는지 어떻게 아나요?', '‘접수 완료’와 접수번호가 표시되어야 합니다. 다시 접속해 제출 내용을 확인할 수 있습니다.'],
+    ['신청이 됐는지 어떻게 아나요?', '‘접수 완료’와 접수 시각이 표시되어야 합니다. 다시 접속해 제출 내용을 확인할 수 있습니다.'],
     ['희망하지 않은 곳도 갈 수 있나요?', '모든 프로그램에 정해진 인원을 배정하므로 그럴 수 있습니다.'],
     ['입력 오류나 참여하기 어려운 사정이 있나요?', '학교가 안내한 담당자에게 확인을 요청하세요. 안전과 관련된 문제는 신청 기간이 끝난 뒤에도 알릴 수 있습니다.'],
   ];
@@ -290,8 +290,7 @@
       celebrate ? el('div', { class: 'confetti', 'aria-hidden': 'true' }, Array.from({ length: 14 }, () => el('i'))) : null,
       el('div', { class: 'badge', 'aria-hidden': 'true' }, '✓'),
       el('h1', {}, '접수 완료'),
-      el('div', { class: 'receipt' }, a.receipt),
-      el('div', { class: 'muted small when' }, whenOf(a.acceptedAt), a.byTeacher ? ' · 선생님 입력' : ''),
+      el('div', { class: 'muted small when' }, '접수 ', whenOf(a.acceptedAt), a.byTeacher ? ' · 선생님 입력' : ''),
       a.kind === 'SUBMITTED' ? prefList(a.prefs) : el('p', {}, '희망 없음 · 남은 곳 배정')),
     open ? el('button', { class: 'big', onclick: () => { draft = a.kind === 'SUBMITTED' ? [...a.prefs] : []; renderForm(); } }, '수정') : null];
   }
@@ -308,7 +307,7 @@
     // 발표 뒤에도 내가 무엇을 냈는지 함께 보여 준다
     a ? el('section', { class: 'card' }, el('h2', {}, '내가 낸 희망'),
       a.kind === 'SUBMITTED' ? prefList(a.prefs) : el('p', {}, a.unsubmitted ? '신청하지 않음' : '희망 없음'),
-      a.unsubmitted ? null : el('div', { class: 'muted small when' }, el('span', { class: 'receipt-no' }, a.receipt), ' · ', whenOf(a.acceptedAt), a.byTeacher ? ' · 선생님 입력' : '')) : null];
+      a.unsubmitted ? null : el('div', { class: 'muted small when' }, '접수 ', whenOf(a.acceptedAt), a.byTeacher ? ' · 선생님 입력' : '')) : null];
   }
 
   /** 알림 창(확인만) */
