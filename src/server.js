@@ -2408,7 +2408,7 @@ function createApp(opts = {}) {
     const t = needAdmin(ctx);
     const x = db.get('SELECT * FROM teachers WHERE id = ? AND school_id = ?', Number(ctx.params.tid), t.school_id);
     if (!x) throw new HttpError(404, 'NOT_FOUND', '선생님을 찾을 수 없습니다.');
-    const dept = String(ctx.body.dept == null ? '' : ctx.body.dept).normalize('NFKC').replace(/s+/g, ' ').trim();
+    const dept = String(ctx.body.dept == null ? '' : ctx.body.dept).normalize('NFKC').replace(/\s+/g, ' ').trim();
     if (dept.length > 20) throw bad('부서 이름은 20자 이내로 적어 주세요.');
     db.run('UPDATE teachers SET dept = ? WHERE id = ?', dept, x.id);
     audit(t.school_id, null, `teacher:${t.id}`, 'TEACHER_DEPT', `${x.name} → ${dept || '(없음)'}`);
@@ -3394,7 +3394,8 @@ function createApp(opts = {}) {
         if (!String(req.headers['content-type'] || '').startsWith('application/json')) throw new HttpError(415, 'JSON_ONLY', 'JSON 요청만 받습니다.');
         const raw = await readBody(req);
         try {
-          body = raw ? JSON.parse(raw) : {};
+          // toString·valueOf 를 덮어쓴 객체는 String() 에서 터지므로(500) 그 키는 버린다
+          body = raw ? JSON.parse(raw, (k, v) => (k === 'toString' || k === 'valueOf' ? undefined : v)) : {};
         } catch {
           throw bad('요청 형식이 올바르지 않습니다.');
         }

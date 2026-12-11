@@ -168,3 +168,16 @@ test('터널·프록시 뒤: TRUST_PROXY 를 켰을 때만 실제 접속자 주�
     assert.equal(await mk(false), 3); // 꺼져 있으면 머리말을 믿지 않아 속일 수 없다
   } finally { delete process.env.OPEN_JOIN_PER_IP; }
 });
+
+test('toString 을 덮어쓴 객체를 보내도 서버 오류(500)가 아니라 그냥 틀린 것으로 처리한다', async () => {
+  const { send, stop } = await start();
+  try {
+    const bodies = [
+      { loginId: 'someone', password: { toString: 1 } },
+      { loginId: { valueOf: 1, toString: 1 }, password: 'x' },
+    ];
+    for (const body of bodies) assert.equal((await send('POST', '/api/teacher/login', { body })).status, 401);
+    const r = await send('POST', '/api/teacher/recover', { body: { loginId: 'someone', recoveryCode: { toString: 1 }, newPassword: 'Fine-pass-2026' } });
+    assert.equal(r.status, 401);
+  } finally { stop(); }
+});
