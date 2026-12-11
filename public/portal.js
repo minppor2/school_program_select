@@ -62,7 +62,7 @@
         msg.replaceChildren(fail(e)); b.disabled = false;
       }
     } }, saved ? `내 체험 번호로 들어가기 (${saved})` : '내 체험 번호 바로 받기');
-    return el('div', { class: 'trial-box' }, el('p', { class: 'muted small' }, '연수·체험용입니다. 실제 학생은 선생님께 받은 신청코드를 쓰세요.'), b);
+    return el('div', { class: 'trial-box' }, tip('연수·체험용입니다. 실제 학생은 선생님께 받은 신청코드를 쓰세요.'), b);
   }
   async function logout() {
     try { await api('POST', '/api/student/logout', {}); } catch (e) { /* 화면은 어쨌든 비운다 */ }

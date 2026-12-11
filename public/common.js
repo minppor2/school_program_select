@@ -187,3 +187,57 @@ function consentScreen(c, onAnswer) {
       el('button', { class: 'gray', onclick: answer(false) }, '동의하지 않습니다'),
       el('button', { class: 'primary grow', onclick: answer(true) }, '동의합니다')));
 }
+
+/**
+ * 작은 설명 글은 화면에 늘어놓지 않고 작은 「?」 단추 뒤에 둔다. 궁금할 때만 눌러서 본다.
+ * tip('설명', ...) 로 만든 문단은 바로 앞 제목·문장(또는 줄) 끝에 「?」가 붙고, 누르면 그 자리에서 펼쳐진다(가리지 않음).
+ * 같은 자리에 tip 이 여러 개면 「?」 하나로 함께 펼친다.
+ */
+function tip(...texts) {
+  const list = texts.flat().filter(Boolean);
+  if (!list.length) return null;
+  return list.length === 1 ? el('p', { class: 'tip' }, list[0]) : list.map((t) => el('p', { class: 'tip' }, t));
+}
+function attachTip(p) {
+  if (p.dataset.q) return;
+  p.dataset.q = '1';
+  p.hidden = true;
+  let prev = p.previousElementSibling;
+  while (prev && prev.classList.contains('tip')) prev = prev.previousElementSibling;
+  let host = null;
+  if (prev && !prev.classList.contains('q-solo')) {
+    if (/^(H1|H2|H3|H4|P|LABEL|B)$/.test(prev.tagName)) host = prev;
+    else if (prev.matches('.row, .title-row, .brief')) host = prev.querySelector('h1, h2, h3, p:not(.tip)') || (prev.matches('.row') ? prev : null);
+  }
+  let btn = host ? host.querySelector(':scope > button.q') : (prev && prev.classList.contains('q-solo') ? prev.querySelector('button.q') : null);
+  if (!btn) {
+    btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'q';
+    btn.textContent = '?';
+    btn.setAttribute('aria-label', '설명 보기');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('data-view', '');
+    btn._pops = [];
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      btn.setAttribute('aria-label', open ? '설명 닫기' : '설명 보기');
+      for (const x of btn._pops) x.hidden = !open;
+    });
+    if (host) host.append(btn);
+    else { const solo = document.createElement('div'); solo.className = 'q-solo'; solo.append(btn); p.before(solo); }
+  }
+  btn._pops.push(p);
+  if (btn.getAttribute('aria-expanded') === 'true') p.hidden = false;
+}
+function attachTips(root) {
+  if (root.nodeType !== 1) return;
+  if (root.matches('p.tip')) attachTip(root);
+  for (const p of root.querySelectorAll('p.tip:not([data-q])')) attachTip(p);
+}
+new MutationObserver((records) => {
+  for (const r of records) for (const n of r.addedNodes) attachTips(n);
+}).observe(document.documentElement, { childList: true, subtree: true });

@@ -1271,7 +1271,7 @@ table.prog-edit button.del-x:hover:not(:disabled), table.prog-edit button.del-x:
 @media (min-width: 700px) {
   body.teacher { --tap: 44px; }
   body.teacher input[type=text], body.teacher input[type=password], body.teacher input[type=number], body.teacher input[type=datetime-local], body.teacher input[type=search], body.teacher select, body.teacher textarea { padding: 8px 14px; border-radius: 12px; }
-  body.teacher button:not(.big):not(.mini):not(.icon-btn):not(.chip):not(.del-x):not(.link) { padding: 8px 18px; }
+  body.teacher button:not(.big):not(.mini):not(.icon-btn):not(.chip):not(.del-x):not(.link):not(.q) { padding: 8px 18px; }
   body.teacher table.cards td { padding: 6px 8px; }
   body.teacher table.cards td button.mini { min-height: 32px; padding: 4px 12px; font-size: 0.85rem; }
 }
@@ -1301,8 +1301,24 @@ button.link.fold-btn { padding: 4px 6px; min-height: 0; color: var(--brand-press
 .school-page .card h2, .school-page details.card.fold > summary { font-size: 1.05rem; }
 .school-page .card p { font-size: 0.92rem; line-height: 1.55; }
 .school-page .card p.small, .school-page .card .muted.small { font-size: 0.84rem; }
-.school-page button:not(.mini):not(.link):not(.icon-btn):not(.chip):not(.big) { font-size: 0.92rem; }
+.school-page button:not(.mini):not(.link):not(.icon-btn):not(.chip):not(.big):not(.q) { font-size: 0.92rem; }
 @media (min-width: 700px) {
-  .school-page button:not(.mini):not(.link):not(.icon-btn):not(.chip):not(.big) { min-height: 40px; padding: 6px 16px; }
+  .school-page button:not(.mini):not(.link):not(.icon-btn):not(.chip):not(.big):not(.q) { min-height: 40px; padding: 6px 16px; }
   .school-page input[type=text], .school-page input[type=number], .school-page select { min-height: 40px; font-size: 0.95rem; }
 }
+
+/* 「?」 설명 단추: 작은 설명 글은 숨겨 두고 궁금할 때만 펼친다(v82) */
+button.q { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; min-height: 0; min-width: 0; padding: 0; margin-left: 6px; vertical-align: 0.1em; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 0.72rem; font-weight: 700; line-height: 1; cursor: pointer; position: relative; box-shadow: none; transition: background 0.15s, color 0.15s, border-color 0.15s; }
+button.q::after { content: ''; position: absolute; inset: -10px; }
+button.q:hover { color: var(--brand-press); border-color: var(--brand); }
+button.q[aria-expanded="true"] { background: var(--brand-press); border-color: var(--brand-press); color: #fff; }
+.q-solo { margin: 4px 0; }
+p.tip { margin: 6px 0 8px; padding: 9px 12px; border-radius: 10px; background: var(--bg); color: var(--ink); font-size: 0.92rem; line-height: 1.55; animation: tip-in 0.18s ease; }
+p.tip + p.tip { margin-top: -4px; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { p.tip { animation: none; } }
+/* 다른 단추 규칙(누르기 칸 44px 등)이 덮지 않게 */
+body button.q, body.teacher button.q { width: 20px; height: 20px; min-height: 0; min-width: 0; padding: 0; font-size: 0.72rem; flex: none; }
+p.tip:has(+ p.tip) { margin-bottom: 0; padding-bottom: 4px; border-radius: 10px 10px 0 0; }
+p.tip + p.tip { margin-top: 0; padding-top: 4px; border-radius: 0 0 10px 10px; }
+p.tip:has(+ p.tip) + p.tip:has(+ p.tip) { border-radius: 0; }

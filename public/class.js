@@ -21,7 +21,7 @@
           el('p', { class: 'muted small' }, v.status === 'closed' ? '접수가 마감되었습니다' : v.deadlineAt ? `마감 ${fmtShort(v.deadlineAt)}` : '접수 중')),
         el('section', { class: 'card' }, el('h2', {}, v.missing.length ? `아직 내지 않은 학생 ${v.missing.length}명` : '모두 냈습니다'),
           v.missing.length ? el('ul', { class: 'class-miss' }, v.missing.map((n) => el('li', {}, `${n}번`))) : null),
-        el('p', { class: 'muted small class-foot' }, '이 화면은 보기 전용입니다 · 학번만 보이고 이름과 신청 내용은 나오지 않습니다'));
+        tip('이 화면은 보기 전용입니다 · 학번만 보이고 이름과 신청 내용은 나오지 않습니다'));
     } catch (e) {
       mount(root, el('div', { class: 'banner bad', role: 'alert' }, e.message));
     }

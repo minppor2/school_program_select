@@ -220,7 +220,7 @@
       el('section', { class: 'card' }, form),
       // 시작·마감 시각은 창을 띄우지 않고 화면에 바로 보여 준다
       ['before', 'scheduled', 'open', 'paused'].includes(round.status) && round.deadlineAt ? el('p', { class: 'enter-when' }, `신청 마감 ${fmtShort(round.deadlineAt)}`) : null,
-      el('p', { class: 'muted small privacy' }, round.auth === 'ANON' ? '이 모집은 이름·학년·반을 받지 않습니다. 코드로만 신청합니다' : round.codeOnly ? '학번은 이 신청과 배정에만 씁니다' : '학년·반·번호·이름은 이 신청과 배정에만 씁니다', round.schoolSlug ? [' · ', el('a', { href: '/privacy/' + round.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
+      tip(round.auth === 'ANON' ? '이 모집은 이름·학년·반을 받지 않습니다. 코드로만 신청합니다' : round.codeOnly ? '학번은 이 신청과 배정에만 씁니다' : '학년·반·번호·이름은 이 신청과 배정에만 씁니다', round.schoolSlug ? [' · ', el('a', { href: '/privacy/' + round.schoolSlug, target: '_blank', rel: 'noopener' }, '처리방침')] : null),
       ['before', 'scheduled', 'open', 'paused'].includes(round.status) ? el('button', { class: 'link', onclick: () => { noticeShown = false; showNotice(round, true); } }, round.notice ? '안내 다시 보기' : '신청 안내 보기') : null,
       foot(round));
     showNotice(round);
