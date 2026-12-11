@@ -1200,3 +1200,10 @@ dialog .grade-pick { margin: 4px 0 10px; }
 .row.auto-del { flex-wrap: nowrap; align-items: center; gap: 8px; }
 .row.auto-del > select { flex: none; width: auto; min-width: 92px; margin: 0; }
 .row.auto-del > span, .row.auto-del > label { flex: none; white-space: nowrap; margin: 0; }
+/* ── v74 ── 전 단계로 돌아가기: 흐린 글자 대신 테두리 있는 보조 단추(눈에 띄되 주 단추보다 약하게) */
+button.step-back, button.link.step-back, button.gray.step-back, button.step-back:hover:not(:disabled) {
+  flex: none; width: auto; min-height: 44px; padding: 0 18px; border-radius: 12px;
+  background: #fff; color: var(--ink); border: 1px solid #c9d3cf; font-weight: 650; font-size: 0.95rem; text-decoration: none; box-shadow: none;
+}
+button.step-back:hover:not(:disabled) { border-color: var(--brand); color: var(--brand-press); }
+.card.next .next-aux > button.link.step-back { min-height: 44px; padding: 0 18px; font-size: 0.95rem; }

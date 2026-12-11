@@ -415,7 +415,7 @@
     const bar = el('ol', { class: 'steps tabs no-print', role: 'tablist' }, thumb, lis);
     bar.style.setProperty('--n', list.length);
     const body = el('div', { class: 'tab-body' });
-    const prev = el('button', { class: 'gray', onclick: () => go(cur - 1) }, '← 이전');
+    const prev = el('button', { class: 'gray step-back', onclick: () => go(cur - 1) }, '← 이전');
     const next = el('button', { class: 'gray', onclick: () => go(cur + 1) }, '다음 →');
     const go = (i, first) => {
       const dir = i >= cur ? 'from-right' : 'from-left';
@@ -1808,7 +1808,7 @@
     const on = schoolNames.size > 0; // 이름을 알고 있다 = 대조표(명단)를 이 창에서 읽었다
     const only = !on && schoolCodes.size; // 방금 발급한 코드만 아는 상태
     return el('div', { class: 'match-bar no-print' },
-      el('span', { class: on ? 'match-on' : 'muted' }, on ? `✓ 이름 대조표 연결됨 · 내려받기 시 이름이 자동 포함됩니다` : only ? `방금 발급한 코드 ${schoolCodes.size}명만 알고 있습니다 · 가지고 있는 대조표를 열면 한 파일로 합칩니다` : short ? '대조표를 열면 이 화면에서 이름과 코드를 함께 봅니다(서버로 보내지 않습니다)' : '이름은 화면에 나오지 않습니다 · 대조표는 쪽지와 결과 엑셀을 만들 때만 엽니다'),
+      el('span', { class: on ? 'match-on' : 'muted' }, on ? `✓ 대조표 열림 · 쪽지에 코드를 넣습니다 · 명단·출석부는 받을 때마다 대조표를 고릅니다` : only ? `방금 발급한 코드 ${schoolCodes.size}명만 알고 있습니다 · 가지고 있는 대조표를 열면 한 파일로 합칩니다` : short ? '화면에는 학번만 나옵니다 · 대조표를 열면 쪽지에 기존 코드를 넣습니다(서버로 보내지 않습니다)' : '이름은 화면에 나오지 않습니다 · 대조표는 쪽지와 결과 엑셀을 만들 때만 엽니다'),
       el('span', { class: 'grow' }),
       el('button', { class: on ? 'gray mini' : 'mini', onclick: () => openMatchFile(after) }, on ? '다른 대조표 열기' : '대조표 열기'),
       on || only ? el('button', { class: 'link', onclick: () => { schoolNames = new Map(); schoolCodes = new Map(); after(); } }, '비우기') : null);
@@ -2249,7 +2249,7 @@
         el('div', { class: 'row' }, el('div', { class: 'grow' }, deadline),
           el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/deadline`, { deadlineAt: fromLocalInput(deadline.value) }); await refresh(); }) }, '저장'))),
       // 이전 단계로: 접수를 멈추고 준비 단계로 돌아간다. 학생은 자기 신청을 볼 수만 있다.
-      el('button', { class: 'link', onclick: action(box, async () => {
+      el('button', { class: 'link step-back', onclick: action(box, async () => {
         await ask('준비 단계로 돌아갈까요?\n접수를 멈춥니다. 학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다.\n명부·프로그램을 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다. 이미 낸 신청은 그대로 남습니다.', '돌아가기');
         await api('POST', `${base()}/pause`, {}); await refresh();
       }) }, '← 준비 단계로 돌아가기')));
@@ -2268,7 +2268,7 @@
           await api('POST', `/api/teacher/groups/${d.round.groupKey}/allocate`, {});
           await refresh();
         }) }, '배정하기') : el('button', { class: 'primary big', onclick: () => { location.hash = ''; renderRounds(); } }, '모집 목록으로'),
-        el('div', { class: 'row' }, el('button', { class: 'link', onclick: action(box, async () => {
+        el('div', { class: 'row' }, el('button', { class: 'link step-back', onclick: action(box, async () => {
           await ask('접수를 다시 열까요?\n학생이 다시 자리를 잡고 바꿀 수 있습니다. 이미 잡은 자리는 그대로 남습니다.', '다시 열기');
           await api('POST', `${base()}/reopen`, {}); await refresh();
         }) }, '← 접수 중으로 돌아가기')));
@@ -2285,7 +2285,7 @@
       }) }, '배정하기'),
       // 이전 단계로: 배정하기 전이면 접수 중이나 준비 단계로 바로 돌아갈 수 있다
       el('div', { class: 'row' },
-        el('button', { class: 'link', onclick: action(box, async () => {
+        el('button', { class: 'link step-back', onclick: action(box, async () => {
           await ask('접수를 다시 열까요?\n학생이 다시 신청하고 고칠 수 있습니다. 이미 낸 신청은 그대로 남습니다.\n마감 시각은 지워지며, 다시 ‘접수 마감’을 눌러 닫습니다.', '다시 열기');
           await api('POST', `${base()}/reopen`, {}); await refresh();
         }) }, '← 접수 중으로 돌아가기')));
@@ -2472,11 +2472,11 @@
           d.round.fcfs || d.round.solo ? null : el('button', { class: 'gray', onclick: action(box, async () => {
             await ask('이미 공개된 결과를 바꾸고, 학생이 본 결과가 바뀔 수 있습니다. 계속할까요?\n공개를 거두고 배정 결과를 지운 뒤 ‘접수 마감’으로 돌아갑니다. 그다음 「배정하기」를 다시 누릅니다.', '다시 배정하기');
             await api('POST', `${base()}/unpublish`, {}); await api('POST', `${base()}/unallocate`, {}); await refresh();
-          }) }, '다시 배정하기'))) : d.round.solo ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: action(box, async () => {
+          }) }, '다시 배정하기'))) : d.round.solo ? el('div', { class: 'row' }, el('button', { class: 'link step-back', onclick: action(box, async () => {
           await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소');
           await api('POST', `/api/teacher/groups/${d.round.groupKey}/unallocate`, {}); await refresh();
         }) }, '← 접수 마감으로 돌아가기')) : d.round.fcfs ? el('p', { class: 'muted' }, '배정 취소는 묶음 화면에서') : el('div', { class: 'row' },
-        el('button', { class: 'link', onclick: action(box, async () => {
+        el('button', { class: 'link step-back', onclick: action(box, async () => {
           await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n지금 배정 결과는 지워집니다. 미제출로 배정했던 학생은 다시 미제출이 됩니다.\n신청이 바뀌지 않았다면 다시 배정해도 같은 결과가 나옵니다.', '배정 취소');
           await api('POST', `${base()}/unallocate`, {}); await refresh();
         }) }, '← 접수 마감으로 돌아가기')));
