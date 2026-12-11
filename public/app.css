@@ -737,7 +737,10 @@ table.roster-nums td.num { white-space: nowrap; color: var(--muted); width: 1%; 
   .att-print .print-page p { font-size: 9.5pt; margin: 0 0 5pt; }
   .att-print table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 9pt; }
   .att-print th, .att-print td, .att-print tr:last-child td { border: 1px solid #000; padding: 3pt 2pt; text-align: center; height: 15pt; overflow: hidden; white-space: nowrap; }
-  .att-print th:nth-child(1) { width: 5%; } .att-print th:nth-child(2) { width: 9%; } .att-print th:nth-child(3) { width: 12%; } .att-print th:last-child { width: 8%; }
+  .att-print th:nth-child(1) { width: 4%; } .att-print th:nth-child(2) { width: 9%; } .att-print th:nth-child(3) { width: 12%; } .att-print th:last-child { width: 6%; }
+  .att-print thead th { height: 24pt; line-height: 1.15; vertical-align: middle; white-space: normal; }
+  .att-print th.att-date { font-size: 8pt; padding: 2pt 0; }
+  .att-print th.att-date span { white-space: nowrap; }
   .att-print td:nth-child(3) { text-align: left; padding-left: 4pt; }
 }
 
@@ -1207,3 +1210,12 @@ button.step-back, button.link.step-back, button.gray.step-back, button.step-back
 }
 button.step-back:hover:not(:disabled) { border-color: var(--brand); color: var(--brand-press); }
 .card.next .next-aux > button.link.step-back { min-height: 44px; padding: 0 18px; font-size: 0.95rem; }
+/* ── v75 ── 모바일(360~430px): 상단 바는 한 줄(학교 이름이 길면 말줄임), 4칸 요약은 2×2 */
+@media (max-width: 699px) {
+  .appbar, .appbar.no-print { flex-wrap: nowrap; row-gap: 0; }
+  .appbar > .row:first-child, .appbar.no-print > .row:first-child { flex: 1 1 auto; min-width: 0; }
+  .appbar > .row:last-child:not(:first-child), .appbar.no-print > .row:last-child:not(:first-child) { flex: none; margin-left: 0; }
+  .appbar-title { min-width: 0; overflow: hidden; }
+  .stats { grid-template-columns: repeat(2, 1fr); }
+}
+.appbar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

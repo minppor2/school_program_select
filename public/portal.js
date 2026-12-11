@@ -111,12 +111,38 @@
     try { await api('POST', '/api/student/portal/login', { slug, code: m[1] }); return null; } catch (e) { return e; }
   }
   let qrError = null; // 쪽지 QR의 코드가 맞지 않을 때 한 번 보여 준다
+  // 연수·시연(체험 번호 자동 입장을 켠 학교): 코드 입력 없이 번호를 받아 바로 들어간다.
+  // 이 기기에 받아 둔 번호가 있으면 그 번호로, 없으면 서버가 안 나간 번호 하나를 거래 하나로 골라 준다(중복 없음)
+  let autoTried = false, autoErr = null;
+  async function autoTrial() {
+    autoTried = true;
+    let saved = null;
+    try { saved = localStorage.getItem(TRIAL_KEY); } catch (e) { /* 기억하지 못해도 된다 */ }
+    try {
+      if (saved) {
+        try { await api('POST', '/api/student/portal/login', { slug, code: saved }); return true; } catch (e) {
+          if (e.status !== 401) throw e;
+          try { localStorage.removeItem(TRIAL_KEY); } catch (x) { /* 무시 */ } // 지워진 번호: 새로 받는다
+        }
+      }
+      const got = await api('POST', '/api/student/portal/trial-claim', { slug });
+      try { localStorage.setItem(TRIAL_KEY, got.code); } catch (e) { /* 무시 */ }
+      return true;
+    } catch (e) { autoErr = e; return false; }
+  }
 
   async function start() {
     if (framed) window.parent.postMessage({ previewAt: location.pathname }, location.origin); // 교사 화면에 지금 위치만 알린다
     try {
       school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}`);
+      if (school.trialClaim && !school.me && !framed && !autoTried && await autoTrial()) {
+        school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}`);
+        // 막 들어왔고 아직 안 낸 신청이 하나뿐이면 그 신청 화면으로 바로 간다(목록으로 돌아오면 다시 넘기지 않는다)
+        const todo = school.me ? school.items.filter((it) => it.status === 'open' && !it.submitted) : [];
+        if (todo.length === 1) return location.replace(todo[0].url);
+      }
       draw();
+      if (autoErr && !school.me) { const box = root.querySelector('form'); if (box) box.prepend(fail(autoErr)); autoErr = null; }
       if (qrError && !school.me) { const box = root.querySelector('form'); if (box) box.prepend(el('div', { class: 'banner bad', role: 'alert' }, '쪽지의 QR이 예전 것입니다. 새 쪽지를 받거나 신청코드를 직접 넣어 주세요.')); }
       qrError = null;
     } catch (e) {

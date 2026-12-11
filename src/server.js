@@ -2038,7 +2038,7 @@ function createApp(opts = {}) {
     if (codeOnly && students.some((x) => x.name !== '')) throw bad(NAMES_LOCKED, 'NAMES_LOCKED');
     const existing = new Map(db.all('SELECT id, grade, class, number, name FROM school_students WHERE school_id = ? AND trial = 0', schoolId).map((x) => [`${x.grade}-${x.class}-${x.number}`, x]));
     const trialKeys = new Set(db.all('SELECT grade, class, number FROM school_students WHERE school_id = ? AND trial = 1', schoolId).map((x) => `${x.grade}-${x.class}-${x.number}`));
-    if (students.some((x) => trialKeys.has(`${x.grade}-${x.class}-${x.number}`))) throw bad('체험용 가짜 학번(9학년)과 겹치는 학번이 있습니다. 학교 설정에서 가짜 학번을 먼저 지워 주세요.');
+    if (students.some((x) => trialKeys.has(`${x.grade}-${x.class}-${x.number}`))) throw bad('체험용 가짜 학번(6학년)과 겹치는 학번이 있습니다. 학교 설정에서 가짜 학번을 먼저 지워 주세요.');
     let added = 0;
     for (const x of students) {
       const key = `${x.grade}-${x.class}-${x.number}`;
@@ -2104,8 +2104,8 @@ function createApp(opts = {}) {
     });
     return { ok: true, count: students.length, ...merged };
   });
-  // 연수·강당 시연용 가짜 학번: 9학년 N반 N번으로 만든다(실제 학생과 섞이지 않게). 학생 화면에서 한 명에 하나씩 받아 간다
-  const TRIAL_GRADE = 9, TRIAL_MAX = 500;
+  // 연수·강당 시연용 가짜 학번: 6학년 N반 N번으로 만든다(실제 학생과 섞이지 않게). 학생 화면에서 한 명에 하나씩 받아 간다
+  const TRIAL_GRADE = 6, TRIAL_MAX = 500;
   route('POST', '/api/teacher/school/trial', (ctx) => {
     const t = needAdmin(ctx);
     if (ctx.body.action === 'clear') {
@@ -2116,7 +2116,7 @@ function createApp(opts = {}) {
     if (ctx.body.action !== 'make') throw bad('만들기 또는 지우기를 골라 주세요.');
     const count = Number(ctx.body.count);
     if (!Number.isInteger(count) || count < 1 || count > TRIAL_MAX) throw bad(`가짜 학번은 1~${TRIAL_MAX}명까지 만듭니다.`);
-    if (db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND trial = 0 AND grade = ? LIMIT 1', t.school_id, TRIAL_GRADE)) throw bad('9학년에 실제 학번이 있어 가짜 학번을 만들 수 없습니다.');
+    if (db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND trial = 0 AND grade = ? LIMIT 1', t.school_id, TRIAL_GRADE)) throw bad('6학년에 실제 학번이 있어 가짜 학번을 만들 수 없습니다.');
     db.tx(() => {
       db.run('DELETE FROM school_students WHERE school_id = ? AND trial = 1', t.school_id);
       for (let i = 0; i < count; i++) db.run('INSERT INTO school_students (school_id, grade, class, number, name, trial) VALUES (?,?,?,?,?,1)', t.school_id, TRIAL_GRADE, Math.floor(i / 25) + 1, (i % 25) + 1, '');
@@ -3188,6 +3188,9 @@ function createApp(opts = {}) {
   }
   const DEMO_CLUBS = [['축구부', '운동장', 16], ['농구부', '체육관', 14], ['배드민턴부', '강당', 14], ['밴드부', '음악실', 10], ['댄스부', '무용실', 12],
     ['미술부', '미술실', 12], ['코딩부', '컴퓨터실', 14], ['보드게임부', '2-3 교실', 14], ['요리부', '가사실', 12], ['독서토론부', '도서관', 12]];
+  // 연수 시연(줌 400명): 6학년 체험 번호 500명이 받아 가 선착순으로 신청한다
+  const DEMO_PERKS = [['생기부 AI 빙의 프리패스', '내 자리 컴퓨터', 3], ['교장선생님 투명인간 모드', '교무실 사각지대', 5], ['4시 30분 00초 순간이동권', '학교 정문', 5],
+    ["공문서 기안 '반려 없음' 부적", '탕비실', 7], ['월요일 1교시 자체 휴강 소망권', '교사 휴게실', 10], ['열정 만렙 교무실 지킴이', '교무실 본진', 470]];
   const DEMO_SPORTS = [['풋살', '운동장', 25], ['피구', '체육관', 25], ['줄넘기', '강당', 25], ['탁구', '탁구실', 25], ['플라잉디스크', '운동장', 25]];
   route('POST', '/api/demo/start', async ({ req, res }) => {
     if (!demoOn) throw new HttpError(404, 'NOT_FOUND', '찾을 수 없습니다.');
@@ -3231,6 +3234,16 @@ function createApp(opts = {}) {
       await inner(ck, 'PUT', `/api/teacher/rounds/${b}/mode`, { mode: 'FCFS' });
       await inner(ck, 'PUT', `/api/teacher/rounds/${b}/school-students`, { students });
       await inner(ck, 'PUT', `/api/teacher/rounds/${b}/programs`, { programs: programs(DEMO_SPORTS) });
+      // ③ 연수 시연: 6학년 1~20반 25명씩 체험 번호 500명 + 접수 중인 선착순 모집. 학생 공통 QR로 들어오면 번호를 자동으로 받는다
+      await inner(ck, 'POST', '/api/teacher/school/trial', { action: 'make', count: TRIAL_MAX });
+      await inner(ck, 'PUT', '/api/teacher/school/trial-claim', { on: true });
+      const trialKids = [];
+      for (let c = 1; c <= 20; c++) for (let n = 1; n <= 25; n++) trialKids.push({ grade: TRIAL_GRADE, class: c, number: n });
+      const e = (await inner(ck, 'POST', '/api/teacher/rounds', { title: '교무실 특권 뽑기 (선착순)', year, grade: TRIAL_GRADE })).id;
+      await inner(ck, 'PUT', `/api/teacher/rounds/${e}/mode`, { mode: 'FCFS' });
+      await inner(ck, 'PUT', `/api/teacher/rounds/${e}/school-students`, { students: trialKids });
+      await inner(ck, 'PUT', `/api/teacher/rounds/${e}/programs`, { programs: programs(DEMO_PERKS) });
+      await inner(ck, 'POST', `/api/teacher/rounds/${e}/open`, {});
     } catch (e) {
       console.error('[demo]', e && e.message);
       deleteSchool(schoolId);

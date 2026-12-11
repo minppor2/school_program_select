@@ -359,8 +359,8 @@ test('체험해 보기: 가입 없이 가상 학교(125명·동아리 10개)가 
     const me = (await d('GET', '/api/teacher/me')).data.teacher;
     assert.equal(me.demo, true);
     const rounds = (await d('GET', '/api/teacher/rounds')).data.rounds;
-    assert.deepEqual(rounds.map((r) => [r.title, r.status]).sort(), [['동아리 신청', 'OPEN'], ['스포츠클럽 (선착순)', 'PREP']]);
-    const club = (await d('GET', `/api/teacher/rounds/${rounds.find((r) => r.status === 'OPEN').id}`)).data;
+    assert.deepEqual(rounds.map((r) => [r.title, r.status]).sort(), [['교무실 특권 뽑기 (선착순)', 'OPEN'], ['동아리 신청', 'OPEN'], ['스포츠클럽 (선착순)', 'PREP']]);
+    const club = (await d('GET', `/api/teacher/rounds/${rounds.find((r) => r.title === '동아리 신청').id}`)).data;
     assert.equal(club.students.length, 125);
     assert.equal(club.programs.length, 10);
     assert.equal(club.students.filter((x) => x.app).length, 105);

@@ -184,7 +184,7 @@ function openDb(path) {
   addColumn('schools', 'self_grade', 'INTEGER NOT NULL DEFAULT 3'); // 이 학년 이상은 학생 본인 온라인 동의(만 14세 이상), 그 아래는 보호자 종이 동의(0 이면 모두 종이)
   addColumn('schools', 'record_names', 'INTEGER NOT NULL DEFAULT 1'); // 생활기록부 기재요령: 프로그램 이름의 영문 검사(학업성적관리위원회 심의를 거쳤으면 끌 수 있다)
   addColumn('schools', 'privacy', "TEXT NOT NULL DEFAULT '{}'"); // 개인정보 처리방침에 넣을 학교별 내용(보호책임자·보유 기간 등)
-  addColumn('school_students', 'trial', 'INTEGER NOT NULL DEFAULT 0'); // 연수·체험용 가짜 학번(9학년). 실제 학생이 아니다
+  addColumn('school_students', 'trial', 'INTEGER NOT NULL DEFAULT 0'); // 연수·체험용 가짜 학번(6학년). 실제 학생이 아니다
   addColumn('school_students', 'claimed_at', 'TEXT'); // 체험 번호를 학생 화면에서 받아 간 때(한 번만 나간다)
   addColumn('schools', 'trial_claim', 'INTEGER NOT NULL DEFAULT 0'); // 학생 화면에 「내 체험 번호 바로 받기」를 보인다
   addColumn('rounds', 'classroom', 'INTEGER NOT NULL DEFAULT 0'); // 교실 모드: 같은 와이파이에서 스스로 들어오는 학생 상한 15 → 500

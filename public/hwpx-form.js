@@ -126,6 +126,11 @@
    * → [{ name, sub, head:[...], rows:[[...]] }] (엑셀·한글·인쇄가 같은 내용을 쓴다)
    */
   const PER = 20;
+  /** 출석부 날짜 머리: 「12/23」을 「12/」과 「23」 두 줄로(좁은 칸에서 숫자 가운데가 끊기지 않게). 날짜 꼴이 아니면 한 줄 그대로 */
+  function dateLines(t) {
+    const m = /^\s*(\d{1,2})\s*[/.]\s*(\d{1,2})\s*$/.exec(String(t || ''));
+    return m ? [`${m[1]}/`, m[2]] : [String(t || ''), ''];
+  }
   function attendancePages(m) {
     const n = Math.min(80, Math.max(1, Number(m.sessions) || 17));
     const dates = (m.dates || []).map((x) => String(x || '').trim());
@@ -151,11 +156,12 @@
       out.push(w.p(pg.name, 1, 1, first, pi === 0 ? 0 : 1));
       out.push(w.p(pg.sub, 3, 0));
       const k = pg.head.length - 4; // 날짜 칸 수
-      const fixed = [2600, 4700, 6200], note = 3600;
+      const fixed = [2100, 4700, 6200], note = 2800; // 연번·비고는 조금 좁혀 날짜 칸에 나눠 준다
       const each = Math.floor((W - fixed[0] - fixed[1] - fixed[2] - note) / k);
       const widths = [...fixed, ...Array.from({ length: k }, () => each), W - fixed[0] - fixed[1] - fixed[2] - each * k];
       out.push(w.table([
-        pg.head.map((t) => ({ paras: [[t, 7, 1]], fill: true })),
+        // 머리줄은 모두 두 줄 높이로 맞춘다: 날짜는 「월/」 위, 「일」 아래
+        pg.head.map((t, i) => ({ paras: i >= 3 && i < pg.head.length - 1 ? dateLines(t).map((x) => [x || ' ', 7, 1]) : [[t, 7, 1], [' ', 7, 1]], fill: true })),
         ...pg.rows.map((r) => r.map((t, ci) => ({ paras: [[t, 6, ci === 2 ? 0 : 1]] }))),
       ], widths, { rowH: 1500, pad: [120, 100] }));
     });
@@ -163,5 +169,5 @@
     return pack(out.join(''), '출석부');
   }
 
-  return { NS, XML, esc, PAGE, W, header, writer, secPr, pack, attendancePages, buildAttendanceHwpx };
+  return { NS, XML, esc, PAGE, W, header, writer, secPr, pack, dateLines, attendancePages, buildAttendanceHwpx };
 });

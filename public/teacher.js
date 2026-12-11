@@ -124,7 +124,7 @@
       } catch (e) { tell(e.message); }
     };
     return el('div', { class: 'demo-bar no-print' }, el('b', {}, '체험 중'), el('span', {}, '가상 자료 · 3시간 뒤 지워집니다'),
-      el('button', { class: 'mini', onclick: asStudent }, '학생으로 들어가 보기'), el('button', { class: 'mini gray', onclick: book }, '가상 대조표 받기'), box);
+      el('button', { class: 'mini', onclick: asStudent }, '학생 화면 보기'), el('button', { class: 'mini gray', onclick: book }, '대조표 받기'), box);
   }
 
   async function boot() {
@@ -192,7 +192,7 @@
     return el('header', { class: 'appbar no-print' },
       el('div', { class: 'row' },
         back ? el('button', { class: 'mini gray', 'aria-label': '뒤로', onclick: () => { if (schoolBack && location.hash === '#school') { const id = schoolBack.id; schoolBack = null; return openRound(id); } openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '←') : null,
-        el('div', { class: 'appbar-title' }, teacher.schoolName)),
+        el('div', { class: 'appbar-title' }, el('span', { class: 'appbar-name' }, teacher.schoolName))),
       el('div', { class: 'row' },
         inbox.btn || null, // 문의 단추는 위쪽 줄에(화면 구석에 떠서 내용을 가리지 않게)
         el('button', { class: 'mini gray', onclick: () => { if (where === 'round' && d) schoolBack = { id: d.round.id, title: d.round.title }; goSchool(); } }, '학교 설정'),
@@ -2007,22 +2007,22 @@
       el('p', { class: 'muted small' }, '없는 학번이면 명단에 추가하고 코드를 발급합니다. 쪽지 1장이 바로 뜨고, 「코드가 담긴 대조표 다운받기」를 다시 누르면 이 학생이 들어간 파일을 받습니다.'),
       teacher.admin && have ? el('div', { class: 'row card-aux' }, el('div', { class: 'grow' }), el('button', { class: 'link', onclick: run('all') }, '전체 다시 발급')) : null);
   }
-  /** 연수·강당 시연용: 가짜 학번을 만들고, 학생 화면에서 한 명에 하나씩 받아 가게 한다(실제 학생과 섞이지 않는 9학년) */
+  /** 연수·강당 시연용: 가짜 학번을 만들고, 학생 화면에서 한 명에 하나씩 받아 가게 한다(실제 학생과 섞이지 않는 6학년) */
   function trialCard(trial, box) {
     const cb = el('input', { type: 'checkbox', checked: trial.claimOn, disabled: !trial.count });
-    cb.onchange = action(box, async () => { const on = cb.checked; try { await api('PUT', '/api/teacher/school/trial-claim', { on }); } catch (e) { cb.checked = !on; throw e; } notice(on ? '학생 화면에 「내 체험 번호 바로 받기」가 보입니다' : '체험 번호 받기를 껐습니다'); await renderSchool(); });
+    cb.onchange = action(box, async () => { const on = cb.checked; try { await api('PUT', '/api/teacher/school/trial-claim', { on }); } catch (e) { cb.checked = !on; throw e; } notice(on ? '학생 공통 QR로 들어오면 체험 번호를 자동으로 받아 바로 들어갑니다' : '체험 번호 자동 입장을 껐습니다'); await renderSchool(); });
     return el('details', { class: 'card fold trial-card no-print' }, el('summary', {}, `연수 · 강당 시연용 가짜 학번${trial.count ? ` · ${trial.count}명 중 ${trial.claimed}명 받아 감` : ''}`),
-      el('p', { class: 'muted small' }, '실제 학생 없이 여러 명이 동시에 신청해 보는 연수·발표용입니다. 9학년 1~20반에 가짜 학번을 만들고, 켜 두면 학생 화면 신청코드 칸 아래에 「내 체험 번호 바로 받기」가 나타납니다. 한 사람에 하나씩, 같은 번호가 두 번 나가지 않습니다.'),
+      el('p', { class: 'muted small' }, '실제 학생 없이 여러 명이 동시에 신청해 보는 연수·발표용입니다. 6학년 1~20반에 가짜 학번을 만들고, 켜 두면 학생 공통 QR로 들어오는 사람마다 체험 번호를 하나씩 자동으로 받아 코드 입력 없이 바로 들어갑니다. 같은 번호가 두 번 나가지 않고, 받은 번호는 그 기기에 기억됩니다.'),
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: action(box, async () => {
           if (trial.count) await ask(`가짜 학번을 새로 만들까요?\n지금 있는 가짜 학번 ${trial.count}명(받아 간 ${trial.claimed}명 포함)은 지워집니다.`, '새로 만들기');
-          await api('POST', '/api/teacher/school/trial', { action: 'make', count: 500 }); notice('가짜 학번 500명을 만들었습니다 · 모집의 대상에서 9학년을 고르세요'); await renderSchool();
+          await api('POST', '/api/teacher/school/trial', { action: 'make', count: 500 }); notice('가짜 학번 500명을 만들었습니다 · 모집의 대상에서 6학년을 고르세요'); await renderSchool();
         }) }, trial.count ? '가짜 학번 500명 다시 만들기' : '가짜 학번 500명 생성'),
         trial.count ? el('button', { class: 'link', onclick: action(box, async () => {
           await ask(`가짜 학번 ${trial.count}명을 지울까요?\n받아 간 체험 번호로는 더 들어올 수 없습니다.`, '지우기');
           await api('POST', '/api/teacher/school/trial', { action: 'clear' }); await renderSchool();
         }) }, '가짜 학번 지우기') : null),
-      el('label', { class: 'inline' }, cb, '학생 화면에 「내 체험 번호 바로 받기」 버튼 표시'),
+      el('label', { class: 'inline' }, cb, '학생 공통 QR로 들어오면 체험 번호 자동 발급 · 바로 입장'),
       trial.claimOn ? el('div', { class: 'banner warn' }, '켜져 있는 동안은 학교 학생 주소를 아는 누구나 체험 번호를 받을 수 있습니다. 연수가 끝나면 끄거나 가짜 학번을 지워 주세요.') : null);
   }
   /** 학생 준비 현황: 서버에 무엇이 들어 있고, 이 창이 무엇을 알고 있고, 다음에 무엇을 누르는지 한 카드에 */
@@ -2753,7 +2753,7 @@
     where = 'list';
     const [{ students: everyone, trial }, settings, consent, { schoolUrl, school, rounds: myRounds, groups: myGroups = [] }] = await Promise.all([api('GET', '/api/teacher/school/roster'), api('GET', '/api/teacher/school/settings'), api('GET', '/api/teacher/school/consent'), api('GET', '/api/teacher/rounds')]);
     const byGrade = new Map();
-    const students = everyone.filter((x) => !x.trial); // 체험용 가짜 학번(9학년)은 학교 명단 숫자에서 뺀다
+    const students = everyone.filter((x) => !x.trial); // 체험용 가짜 학번(6학년)은 학교 명단 숫자에서 뺀다
     for (const x of students) byGrade.set(x.grade, (byGrade.get(x.grade) || 0) + 1);
     const box = msgBox();
     const guide = setupGuide(school, myRounds.length + myGroups.length, 'school');
@@ -3052,7 +3052,7 @@
     // PDF: 이름이 서버에 없으면 인쇄 창에서 「PDF로 저장」(이름이 서버를 거치지 않는다)
     const printOut = (names) => {
       const sheet = el('div', { class: 'print-root att-print' }, pages(names).map((pg) => el('div', { class: 'print-page' }, el('h3', {}, pg.name), el('p', {}, pg.sub),
-        el('table', {}, el('thead', {}, el('tr', {}, pg.head.map((h) => el('th', {}, h)))), el('tbody', {}, pg.rows.map((r) => el('tr', {}, r.map((v) => el('td', {}, v)))))))));
+        el('table', {}, el('thead', {}, el('tr', {}, pg.head.map((h, i) => (i >= 3 && i < pg.head.length - 1 ? el('th', { class: 'att-date' }, ...HwpxForm.dateLines(h).flatMap((x, k) => (k ? [el('br'), el('span', {}, x)] : [el('span', {}, x)]))) : el('th', {}, h))))), el('tbody', {}, pg.rows.map((r) => el('tr', {}, r.map((v) => el('td', {}, v)))))))));
       printSheet(sheet);
     };
     return el('section', { class: 'card no-print' }, el('h2', {}, '출석부'),

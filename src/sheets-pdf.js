@@ -145,7 +145,7 @@ function buildAttendance(doc) {
   const W = A4[1], H = A4[0]; // 가로
   const M = 26;
   const inner = W - M * 2;
-  const fixed = [24, 52, 74]; // 번호, 학번, 이름
+  const fixed = [20, 52, 74]; // 번호, 학번, 이름(번호 칸은 조금 좁혀 날짜 칸에 나눠 준다)
   const fixedW = fixed.reduce((a, b) => a + b, 0);
   const minCol = 15;
   const perPage = Math.max(1, Math.floor((inner - fixedW) / minCol));
@@ -182,8 +182,12 @@ function buildAttendance(doc) {
         for (let k = 0; k < n; k++) {
           const cx = xs[3] + colW * k + colW / 2;
           const date = (doc.dates[c0 + k] || '').trim();
-          p.text(String(c0 + k + 1), cx, tableTop - 9, 6, { color: GRAY, align: 'center' }); // 차시 번호(작게)
-          if (date) p.text(date, cx, tableTop - 20.5, colW < 20 ? 6.3 : 7.5, { align: 'center', max: colW - 1.5 });
+          p.text(String(c0 + k + 1), cx, tableTop - 8, 5.5, { color: GRAY, align: 'center' }); // 차시 번호(작게)
+          // 날짜는 「월/」 위, 「일」 아래 두 줄로 고정(좁은 칸에서도 숫자 가운데가 끊기지 않게)
+          const dm = /^(\d{1,2})\s*[/.]\s*(\d{1,2})$/.exec(date);
+          const fs2 = colW < 20 ? 6.3 : 7.2;
+          if (dm) { p.text(`${dm[1]}/`, cx, tableTop - 15.5, fs2, { align: 'center', max: colW - 1.5 }); p.text(dm[2], cx, tableTop - 22.5, fs2, { align: 'center', max: colW - 1.5 }); }
+          else if (date) p.text(date, cx, tableTop - 20.5, fs2, { align: 'center', max: colW - 1.5 });
         }
         const slice = rows.slice(rp * rowsPerPage, (rp + 1) * rowsPerPage);
         const bodyRows = Math.max(slice.length, 1);

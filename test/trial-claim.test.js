@@ -37,14 +37,14 @@ test('체험 번호: 켜야만 받고, 동시에 몰려도 같은 번호가 두 
     assert.equal((await t('PUT', '/api/teacher/school/trial-claim', { on: true })).status, 200);
     const pub = (await session()('GET', `/api/public/schools/${slug}`)).data;
     assert.equal(pub.trialClaim, true);
-    // 35명이 한꺼번에(같은 공유기) 누른다: 30명만 받고, 번호는 모두 다르며 9학년뿐이다
+    // 35명이 한꺼번에(같은 공유기) 누른다: 30명만 받고, 번호는 모두 다르며 6학년뿐이다
     const res = await Promise.all(Array.from({ length: 35 }, () => session()('POST', '/api/student/portal/trial-claim', { slug })));
     const ok = res.filter((r) => r.status === 200).map((r) => r.data);
     assert.equal(ok.length, 30);
     assert.equal(res.filter((r) => r.status === 409).length, 5);
     assert.equal(new Set(ok.map((x) => `${x.grade}-${x.class}-${x.number}`)).size, 30);
     assert.equal(new Set(ok.map((x) => x.code)).size, 30);
-    assert.ok(ok.every((x) => x.grade === 9));
+    assert.ok(ok.every((x) => x.grade === 6));
     // 받은 코드로 다시 들어올 수 있다
     assert.equal((await session()('POST', '/api/student/portal/login', { slug, code: ok[0].code })).status, 200);
     // 학교 명단 숫자·코드 일괄 발급에는 끼지 않는다
@@ -52,10 +52,10 @@ test('체험 번호: 켜야만 받고, 동시에 몰려도 같은 번호가 두 
     assert.equal(ros.students.filter((x) => !x.trial).length, 5);
     assert.deepEqual([ros.trial.count, ros.trial.claimed, ros.trial.claimOn], [30, 30, true]);
     assert.equal((await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes.length, 5);
-    // 명단을 다시 올려도 가짜 학번은 지워지지 않고, 9학년과 겹치면 거절
+    // 명단을 다시 올려도 가짜 학번은 지워지지 않고, 6학년과 겹치면 거절
     await t('PUT', '/api/teacher/school/numbers', { students: numbers(1, 1, 4) });
     assert.equal(app.db.all('SELECT COUNT(*) AS n FROM school_students WHERE trial = 1')[0].n, 30);
-    assert.equal((await t('PUT', '/api/teacher/school/numbers', { students: [...numbers(1, 1, 4), { grade: 9, class: 1, number: 1 }] })).status, 400);
+    assert.equal((await t('PUT', '/api/teacher/school/numbers', { students: [...numbers(1, 1, 4), { grade: 6, class: 1, number: 1 }] })).status, 400);
     // 이름은 어디에도 없다
     assert.equal(app.db.all("SELECT COUNT(*) AS n FROM school_students WHERE name <> ''")[0].n, 0);
     // 지우면 받기도 꺼지고, 받아 간 코드로 못 들어온다
@@ -65,11 +65,11 @@ test('체험 번호: 켜야만 받고, 동시에 몰려도 같은 번호가 두 
   } finally { close(); }
 });
 
-test('체험 번호: 관리자가 아니면 만들거나 켤 수 없고, 9학년에 실제 학번이 있으면 만들지 않는다', async () => {
+test('체험 번호: 관리자가 아니면 만들거나 켤 수 없고, 6학년에 실제 학번이 있으면 만들지 않는다', async () => {
   const { t, session, close } = await setup({ codeOnly: true });
   try {
     assert.equal((await session()('POST', '/api/teacher/school/trial', { action: 'make', count: 10 })).status, 401);
-    await t('PUT', '/api/teacher/school/numbers', { students: [{ grade: 9, class: 1, number: 1 }] });
+    await t('PUT', '/api/teacher/school/numbers', { students: [{ grade: 6, class: 1, number: 1 }] });
     assert.equal((await t('POST', '/api/teacher/school/trial', { action: 'make', count: 10 })).status, 400);
   } finally { close(); }
 });
