@@ -2618,7 +2618,10 @@ function createApp(opts = {}) {
     }
     if (failure) {
       audit(t.school_id, id, `teacher:${t.id}`, 'ALLOCATION_FAILED', failure.code);
-      throw new HttpError(422, 'ALLOCATION_FAILED', failure.message + ' 결과는 만들어지지 않았습니다.');
+      // 누가·왜 막혔는지 함께 알려 준다(이름은 서버에 없으므로 학번으로). 예전 결과가 있었다면 그대로 남는다
+      const stuck = ((failure.details && failure.details.studentsWithoutOption) || []).map((sid) => db.get('SELECT grade, class, number FROM students WHERE id = ? AND round_id = ?', sid, id)).filter(Boolean);
+      const who = stuck.length ? ` 참여 제한 때문에 갈 수 있는 프로그램이 없는 학생 ${stuck.length}명: ${stuck.slice(0, 10).map((x) => (x.grade || x.class ? `${x.grade}-${x.class}-${x.number}` : `${x.number}번`)).join(', ')}${stuck.length > 10 ? ' 외' : ''}.` : '';
+      throw new HttpError(422, 'ALLOCATION_FAILED', failure.message + who + ' 결과는 만들어지지 않았습니다.', { code: failure.code, stuck: stuck.length });
     }
     return { runId };
   });
@@ -2633,6 +2636,9 @@ function createApp(opts = {}) {
       const run = verifiedRun(id);
       if (!run || run.id !== Number(ctx.body.runId)) throw new HttpError(409, 'RUN_MISMATCH', '검토한 결과와 현재 결과가 다릅니다. 화면을 새로 고쳐 주세요.');
       if (buildSnapshot(round).hash !== run.snapshot_hash) throw new HttpError(409, 'INPUT_CHANGED', '배정 뒤 입력이 달라져 공개할 수 없습니다.');
+      // 배정되지 않은 학생이 있는 결과는 공개하지 않는다(다른 확인 필요 항목은 화면에서 경고하고 교사가 정한다)
+      const placed = db.get('SELECT COUNT(*) AS n FROM results WHERE run_id = ?', run.id).n, total = db.get('SELECT COUNT(*) AS n FROM students WHERE round_id = ?', id).n;
+      if (placed < total) throw new HttpError(409, 'INCOMPLETE', `배정되지 않은 학생이 ${total - placed}명 있어 공개할 수 없습니다. 명단에서 배정하거나 다시 배정해 주세요.`);
       // 활성 결과 포인터를 한 번에 바꾼다. 학생마다 반쪽 결과를 보는 일이 없다.
       db.run("UPDATE rounds SET status = 'PUBLISHED', active_run_id = ? WHERE id = ?", run.id, id);
       db.run('UPDATE runs SET published_at = ? WHERE id = ?', iso(), run.id);

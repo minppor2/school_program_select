@@ -1322,3 +1322,39 @@ body button.q, body.teacher button.q { width: 20px; height: 20px; min-height: 0;
 p.tip:has(+ p.tip) { margin-bottom: 0; padding-bottom: 4px; border-radius: 10px 10px 0 0; }
 p.tip + p.tip { margin-top: 0; padding-top: 4px; border-radius: 0 0 10px 10px; }
 p.tip:has(+ p.tip) + p.tip:has(+ p.tip) { border-radius: 0; }
+
+/* 접수 시작 전 검증(2차 점검): 저장 상태 · 시작을 막는 조건과 고칠 곳 */
+.save-row { align-items: center; gap: 10px; }
+.save-state { font-size: 0.88rem; color: var(--muted); }
+.save-state.saved::before { content: '✓ '; color: var(--brand); }
+.save-state.dirty, .save-state.failed { color: var(--sun); font-weight: 600; }
+ul.start-warn { list-style: none; margin: 10px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--sun-soft); display: grid; gap: 6px; font-size: 0.92rem; text-align: left; }
+ul.start-warn button.link { padding: 0 2px; min-height: 0; font-weight: 650; color: var(--brand-press); text-decoration: underline; }
+
+/* 2차 점검: 540px 이하 날짜·시간 입력란은 한 줄에 하나, 전폭, 줄바꿈 없음 */
+table.prog-edit td[hidden], table.prog-edit th[hidden] { display: none !important; }
+input[type=datetime-local], input[type=date] { white-space: nowrap; }
+@media (max-width: 540px) {
+  .row:has(> .grow > input[type=datetime-local]), .row:has(> input[type=datetime-local]), .row:has(> input[type=date]) { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
+  .row:has(> .grow > input[type=datetime-local]) > .grow { flex: none; width: 100%; }
+  input[type=datetime-local], input[type=date] { width: 100%; min-width: 0; box-sizing: border-box; }
+  .row.auto-del { flex-wrap: wrap; }
+  .row.auto-del > label { white-space: normal; flex: 1 1 100%; }
+}
+
+/* 내려받기 · 출석부: 명단과 출석부의 단추를 같은 크기·모서리·무게로 */
+.row.export { gap: 8px; align-items: stretch; }
+.row.export > button, .row.export > select { min-height: 44px; border-radius: 12px; margin: 0; font-size: 0.95rem; }
+.row.export > button { flex: 1 1 120px; }
+/* 긴 명단: 반마다 접기 */
+.class-folds { display: grid; gap: 6px; }
+details.class-fold { border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+details.class-fold > summary { padding: 10px 14px; cursor: pointer; font-size: 0.95rem; color: var(--muted); }
+details.class-fold > summary b { color: var(--ink); }
+details.class-fold[open] > summary { border-bottom: 1px solid var(--line); }
+details.class-fold > .table-wrap { margin: 0; }
+table.grouped tr.group td:has(> .group-toggle) { padding: 0; }
+button.group-toggle { display: block; width: 100%; min-height: 40px; padding: 9px 10px; text-align: left; background: none; border: 0; border-radius: 0; box-shadow: none; color: var(--muted); font-size: 0.88rem; font-weight: 400; cursor: pointer; }
+button.group-toggle b { color: var(--ink); }
+button.group-toggle::before { content: '▸ '; color: var(--brand-press); }
+button.group-toggle[aria-expanded="true"]::before { content: '▾ '; }
