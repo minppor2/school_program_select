@@ -1296,3 +1296,13 @@ button.link.fold-btn { padding: 4px 6px; min-height: 0; color: var(--brand-press
 .class-tile.odd { border-color: #f0d58a; background: var(--sun-soft); }
 @media (prefers-reduced-motion: reduce) { .grow-fold, .class-tile { transition: none; } }
 .grade-lines .gap-note { color: var(--sun); font-weight: 600; }
+
+/* 학교 설정: 다른 화면보다 컸던 본문·단추·제목 글씨를 맞춘다(v81) */
+.school-page .card h2, .school-page details.card.fold > summary { font-size: 1.05rem; }
+.school-page .card p { font-size: 0.92rem; line-height: 1.55; }
+.school-page .card p.small, .school-page .card .muted.small { font-size: 0.84rem; }
+.school-page button:not(.mini):not(.link):not(.icon-btn):not(.chip):not(.big) { font-size: 0.92rem; }
+@media (min-width: 700px) {
+  .school-page button:not(.mini):not(.link):not(.icon-btn):not(.chip):not(.big) { min-height: 40px; padding: 6px 16px; }
+  .school-page input[type=text], .school-page input[type=number], .school-page select { min-height: 40px; font-size: 0.95rem; }
+}
