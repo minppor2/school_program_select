@@ -1230,3 +1230,26 @@ button.step-back:hover:not(:disabled) { border-color: var(--brand); color: var(-
 .link-share-card .qr-actions { gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .link-share-card .copied:empty { display: none; }
 .files-note { margin: 12px 2px 10px; }
+
+/* ② 프로그램 표: 칸을 낮추고 이름 칸을 넓힌다. 삭제는 글자 단추, 합계는 단추 줄 오른쪽 한 줄(v78) */
+@media (min-width: 700px) {
+  table.prog-edit th:nth-child(1) { width: 30%; }
+  table.prog-edit th:nth-child(3) { width: 22%; }
+  table.prog-edit th:nth-child(4), table.prog-edit th:nth-child(5) { width: 68px; }
+  table.prog-edit th:nth-child(6) { width: 52px; }
+  table.prog-edit th { padding: 0 4px 2px 12px; font-size: 0.82rem; font-weight: 550; color: var(--muted); }
+  table.prog-edit td { padding: 3px 3px; }
+  table.prog-edit td input[type=text], table.prog-edit td input[type=number] { min-height: 40px; padding: 5px 11px; font-size: 15px; border-radius: 10px; }
+  table.prog-edit td input[type=number] { padding: 5px 4px; text-align: center; }
+  table.prog-edit td:nth-child(1) input { font-weight: 600; }
+}
+table.prog-edit button.del-x, table.prog-edit button.del-x:hover:not(:disabled) { width: auto; min-height: 36px; padding: 4px 8px; background: none; box-shadow: none; color: var(--muted); font-size: 0.86rem; font-weight: 550; }
+table.prog-edit button.del-x:hover:not(:disabled), table.prog-edit button.del-x:focus-visible { color: var(--rose); }
+.prog-tools { margin-top: 8px; }
+.prog-tools .prog-sum { margin-left: auto; font-size: 0.92rem; font-weight: 600; }
+.prog-sum.ok { color: var(--brand-press); }
+.prog-sum.warn { color: var(--sun); }
+@media (max-width: 699px) {
+  table.prog-edit tr { padding: 10px 0; gap: 6px; }
+  table.prog-edit td input[type=text], table.prog-edit td input[type=number] { min-height: 42px; padding: 5px 11px; border-radius: 10px; }
+}
