@@ -7,7 +7,8 @@
   const slug = location.pathname.split('/')[2];
   const framed = window.top !== window.self;
   const LABEL = { scheduled: '시작 예정', open: '신청 중', published: '결과 발표' };
-  const gradeName = (g) => (g ? `${g}학년` : '전교생');
+  const gradeName = (g) => (g ? `${String(g).split('').join('·')}학년` : '전교생'); // 12 → 1·2학년
+  const gradesIn = (it) => it.grades || (it.grade ? String(it.grade).split('').map(Number) : []);
   const fail = (e) => el('div', { class: 'banner bad', role: 'alert' }, e.message);
   let school = null;
   let grade = 0; // 고른 학년(0 = 전체 보기)
@@ -71,10 +72,10 @@
   function draw() {
     if (school.codeLogin && !school.me && !framed) return drawLogin();
     if (school.me) grade = 0; // 들어온 학생에게는 자기 모집만 온다
-    const grades = [...new Set(school.items.map((it) => it.grade).filter(Boolean))].sort((a, b) => a - b);
+    const grades = [...new Set(school.items.flatMap(gradesIn))].sort((a, b) => a - b);
     if (grade && !grades.includes(grade)) grade = 0;
     // 내 학년 모집과 전교생 대상 모집을 함께 보여 준다
-    const mine = school.items.filter((it) => !grade || !it.grade || it.grade === grade);
+    const mine = school.items.filter((it) => !grade || !it.grade || gradesIn(it).includes(grade));
     const row = (it) => {
       const inner = [
         el('div', { class: 'grow' }, el('b', {}, it.title),

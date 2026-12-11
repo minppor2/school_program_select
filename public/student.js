@@ -26,7 +26,7 @@
   let pending = null; // 전송 중이거나 결과를 확인하지 못한 제출 { requestId, prefs, baseVersion }
 
   /** 모집 목록(학생 공통 화면)으로. 교사 화면의 미리보기에서는 교사 화면을 모집 목록으로 돌린다 */
-  const aboutMe = () => ({ title: me.round.title, who: whoKey(me.student) }); // 테스트 쪽지에 적을 모집·학생
+  const aboutMe = () => ({ title: me.round.title, who: sNo(me.student) }); // 테스트 쪽지에 적을 모집·학생(학번만)
   // 미리보기: 학생마다 기록을 따로 둔다. 다른 학생으로 들어가면 아무것도 하지 않은 처음 화면, 같은 학생으로 다시 들어가면 하던 그대로.
   let previewFresh = null; // 교사 화면이 넣어 준 처음 상태
   let previewKey = null; // 이 모집의 미리보기 기록 이름
@@ -43,8 +43,7 @@
   const wear = (student) => {
     if (!previewAs) return;
     for (const k of Object.keys(previewAs)) if (previewAs[k]) student[k] = previewAs[k];
-    const hit = !previewAs.name && previewRoster && previewRoster.find((r) => r[0] === student.grade && r[1] === student.class && r[2] === student.number);
-    if (hit) student.name = hit[3];
+    if (!previewAs.name) student.name = ''; // 이름은 찾아 붙이지 않는다(화면은 학번만)
   };
   /** 미리보기: 지금 학생을 정하고, 그 학생이 미리보기에서 낸 신청이 있으면 이어서 보여 준다(마감 뒤에는 접수 내역, 발표 뒤에는 예시 결과) */
   const settle = () => {
@@ -75,7 +74,7 @@
       withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null);
   const progress = (now) => el('ol', { class: 'progress', 'aria-label': `3단계 중 ${now + 1}단계` },
     [0, 1, 2].map((i) => el('li', { class: i < now ? 'done' : i === now ? 'now' : '' })));
-  const who = () => el('div', { class: 'who' }, whoKey(me.student));
+  const who = () => el('div', { class: 'who' }, sNo(me.student)); // 학생 화면에는 학번만(이름은 띄우지 않는다)
   const foot = (round) => (round.contact ? el('footer', { class: 'foot' }, `문의 · ${round.contact}`) : null);
   const more = () =>
     el('details', { class: 'more-info' }, el('summary', {}, '자세히'), el('div', { class: 'prog rule' }, el('b', {}, '배정 기준'), el('span', {}, NOTICE)),

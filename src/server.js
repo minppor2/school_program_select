@@ -132,16 +132,19 @@ function createApp(opts = {}) {
   /** 결과를 발표하고 정한 날수가 지난 모집을 지운다(딸린 명부·신청·결과·문의도 함께). 한 시간에 한 번만 살핀다 */
   let purgedOldAt = 0;
   const deleteDays = autoDeleteDays || 30; // 모집마다 켜고 끌 수 있다. 서버에 날수를 정하지 않았으면 30일
+  const DELETE_DAYS = [7, 14, 30, 60, 90, 180]; // 고를 수 있는 날수
+  const daysOf = (round) => (DELETE_DAYS.includes(round.auto_delete_days) ? round.auto_delete_days : deleteDays);
   const autoDeleteOn = (round) => (round.auto_delete === null || round.auto_delete === undefined ? autoDeleteDays > 0 : !!round.auto_delete);
   const purgeOld = (force) => {
     if (!force && now().getTime() - purgedOldAt < 3600000) return 0;
     purgedOldAt = now().getTime();
-    const before = new Date(now().getTime() - deleteDays * 86400000).toISOString();
-    const old = db.all("SELECT DISTINCT r.id, r.school_id, r.status, r.auto_delete FROM rounds r JOIN runs u ON u.round_id = r.id WHERE r.status = 'PUBLISHED' AND u.published_at IS NOT NULL AND u.published_at <= ?", before).filter(autoDeleteOn);
+    // 모집마다 날수를 고를 수 있다(비어 있으면 서버 기본 날수)
+    const old = db.all("SELECT r.id, r.school_id, r.status, r.auto_delete, r.auto_delete_days, MIN(u.published_at) AS published_at FROM rounds r JOIN runs u ON u.round_id = r.id WHERE r.status = 'PUBLISHED' AND u.published_at IS NOT NULL GROUP BY r.id")
+      .filter((r) => autoDeleteOn(r) && r.published_at <= new Date(now().getTime() - daysOf(r) * 86400000).toISOString());
     for (const r of old) db.tx(() => {
       db.run('DELETE FROM inquiries WHERE round_id = ? AND school_id = ?', r.id, r.school_id);
       db.run('DELETE FROM rounds WHERE id = ?', r.id);
-      audit(r.school_id, r.id, 'system', 'ROUND_AUTO_DELETED', `결과 발표 후 ${deleteDays}일`);
+      audit(r.school_id, r.id, 'system', 'ROUND_AUTO_DELETED', `결과 발표 후 ${daysOf(r)}일`);
     });
     return old.length;
   };
@@ -744,12 +747,20 @@ function createApp(opts = {}) {
     return { demoOn, teacher: { demo: isDemo(t.school_id), name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
-  /** 대상 학년: 0 은 전교생, 1~6 은 그 학년 */
+  /** 대상 학년: 0 은 전교생, 그 밖에는 고른 학년을 작은 것부터 이어 쓴 수(1 = 1학년, 12 = 1·2학년, 456 = 4·5·6학년).
+      예전 값(0~6)이 그대로 맞는 값이라 저장된 모집을 바꿀 필요가 없다. 배열([1,2])로 보내도 받는다 */
   const cleanGrade = (v) => {
-    const g = v === undefined || v === null || v === '' ? 0 : Number(v);
-    if (!Number.isInteger(g) || g < 0 || g > 6) throw bad('대상 학년을 골라 주세요.');
-    return g;
+    if (v === undefined || v === null || v === '') return 0;
+    const list = Array.isArray(v) ? v.map(Number) : (Number.isInteger(Number(v)) && Number(v) >= 0 ? String(Number(v)).split('').map(Number) : [NaN]);
+    if (Array.isArray(v) && !v.length) return 0;
+    if (list.length === 1 && list[0] === 0) return 0;
+    const sorted = [...new Set(list)].sort((a, b) => a - b);
+    if (list.length > 6 || sorted.length !== list.length || !sorted.every((g) => Number.isInteger(g) && g >= 1 && g <= 6) || (!Array.isArray(v) && sorted.join('') !== list.join(''))) throw bad('대상 학년을 골라 주세요.');
+    return Number(sorted.join(''));
   };
+  const gradesOf = (g) => (g ? String(g).split('').map(Number) : []); // 0 → [] (전교생)
+  const inGrade = (g, x) => !g || gradesOf(g).includes(x);
+  const gradeLabel = (g) => (g ? `${gradesOf(g).join('·')}학년` : '전교생');
 
   // ── 모집 ──
   route('GET', '/api/teacher/rounds', (ctx) => {
@@ -794,7 +805,7 @@ function createApp(opts = {}) {
     const year = ctx.body.year === undefined ? src.year : Number(ctx.body.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');
     return db.tx(() => {
-      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete'];
+      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete', 'auto_delete_days'];
       const cols = new Set(db.all('PRAGMA table_info(rounds)').map((c) => c.name));
       const use = keep.filter((c) => cols.has(c));
       const solo = isSolo(src);
@@ -871,7 +882,7 @@ function createApp(opts = {}) {
         allowNoPref: !!round.allow_no_pref, status: round.status, deadlinePassed: !!round.deadline_at && iso() >= round.deadline_at,
         authMode: round.auth_mode, classroom: !!round.classroom, deviceLock: !!round.device_lock, entryPin: round.auth_mode === 'PIN' ? round.entry_pin : null,
         viewUntil: round.view_until, viewEnded: viewEnded(round), notice: round.notice || '',
-        autoDelete: autoDeleteOn(round), autoDeleteDays: deleteDays,
+        autoDelete: autoDeleteOn(round), autoDeleteDays: daysOf(round), deleteDayChoices: DELETE_DAYS,
         groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
       },
       // 겹치지 않게 걸어 둔 모집과, 그 때문에 지금 빠지는 조합(학생×프로그램) 수
@@ -912,9 +923,12 @@ function createApp(opts = {}) {
     const t = needTeacher(ctx);
     const round = roundFor(t, ctx.params.id);
     if (typeof ctx.body.on !== 'boolean') throw bad('켜기 또는 끄기를 골라 주세요.');
+    if (ctx.body.days !== undefined && !DELETE_DAYS.includes(ctx.body.days)) throw bad(`삭제 날수는 ${DELETE_DAYS.join('·')}일 중에서 골라 주세요.`);
     db.run('UPDATE rounds SET auto_delete = ? WHERE id = ?', ctx.body.on ? 1 : 0, round.id);
-    audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_AUTO_DELETE_SET', ctx.body.on ? `켬(결과 발표 후 ${deleteDays}일)` : '끔');
-    return { ok: true, autoDelete: ctx.body.on, autoDeleteDays: deleteDays };
+    if (ctx.body.days !== undefined) db.run('UPDATE rounds SET auto_delete_days = ? WHERE id = ?', ctx.body.days, round.id);
+    const days = daysOf(db.get('SELECT auto_delete_days FROM rounds WHERE id = ?', round.id));
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_AUTO_DELETE_SET', ctx.body.on ? `켬(결과 발표 후 ${days}일)` : '끔');
+    return { ok: true, autoDelete: ctx.body.on, autoDeleteDays: days };
   });
 
   route('PUT', '/api/teacher/rounds/:id/settings', (ctx) => {
@@ -2194,7 +2208,7 @@ function createApp(opts = {}) {
     const k = studentKey(ctx.body);
     if (!schoolStudent(t.school_id, k.grade, k.class, k.number)) throw new HttpError(404, 'NOT_FOUND', '등록되지 않은 학번입니다.');
     const mine = db.all("SELECT * FROM rounds WHERE school_id = ? AND auth_mode = 'SCHOOL' ORDER BY id", t.school_id)
-      .filter((r) => owns(t, r) && (!r.grade || r.grade === k.grade) && !db.get('SELECT 1 AS x FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', r.id, k.grade, k.class, k.number));
+      .filter((r) => owns(t, r) && inGrade(r.grade, k.grade) && !db.get('SELECT 1 AS x FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', r.id, k.grade, k.class, k.number));
     const now = mine.filter((r) => ['PREP', 'OPEN', 'CLOSED'].includes(r.status));
     const out = { rounds: now.map((r) => r.title), later: mine.filter((r) => ['REVIEW', 'PUBLISHED'].includes(r.status)).map((r) => r.title) };
     if (ctx.body.dry === true) return out;
@@ -2325,7 +2339,7 @@ function createApp(opts = {}) {
       if (r.group_key && !isSolo(r)) { if (seenGroups.has(r.group_key)) continue; seenGroups.add(r.group_key); }
       const name = r.group_key && !isSolo(r) ? r.group_title : r.title;
       const when = r.open_at || r.deadline_at ? `${whenText(r.open_at) || '지금'} ~ ${whenText(r.deadline_at)}` : '선생님이 따로 안내';
-      schedule.push({ title: name, target: r.grade ? `${r.grade}학년` : '전교생', when });
+      schedule.push({ title: name, target: gradeLabel(r.grade), when });
     }
     const notice = {
       kind, codeOnly, school: school.name, no: field('no', 20), dept: field('dept', 20), tel: field('tel', 20), date: field('date', 30), title: field('title', 60),
@@ -2461,7 +2475,7 @@ function createApp(opts = {}) {
     const me = portalStudent(ctx.req, school.id); // 신청코드로 들어온 학생(없으면 null)
     const rowIn = (r) => db.get('SELECT * FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', r.id, me.grade, me.class, me.number);
     // 들어온 학생에게는 자기가 대상인 모집만 보여 준다. 학교 공통 코드 모집은 명부에 있어야 하고, 다른 방식의 모집은 학년이 맞으면 보인다
-    const mine = (r, rounds) => !me || (r.auth_mode === 'SCHOOL' ? rounds.some((x) => rowIn(x)) : !r.grade || r.grade === me.grade);
+    const mine = (r, rounds) => !me || (r.auth_mode === 'SCHOOL' ? rounds.some((x) => rowIn(x)) : inGrade(r.grade, me.grade));
     const extra = (r) => {
       const st = me && r.auth_mode === 'SCHOOL' ? rowIn(r) : null;
       if (!st) return {};
@@ -2481,11 +2495,11 @@ function createApp(opts = {}) {
         seen.add(r.group_key);
         const all = groupRounds(r.group_key).map(publicStatus);
         const status = all.includes('open') ? 'open' : all.includes('scheduled') ? 'scheduled' : all.length && all.every((x) => x === 'published') ? 'published' : null;
-        if (status) items.push({ title: r.group_title, grade: r.grade, status, url: `/g/${r.group_key}`, deadlineAt: r.deadline_at, openAt: r.open_at });
+        if (status) items.push({ title: r.group_title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/g/${r.group_key}`, deadlineAt: r.deadline_at, openAt: r.open_at });
         continue;
       }
       const status = publicStatus(r);
-      if (show.has(status)) items.push({ title: r.title, grade: r.grade, status, url: `/r/${r.slug}`, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) });
+      if (show.has(status)) items.push({ title: r.title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/r/${r.slug}`, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) });
     }
     return { schoolName: school.name, items,
       codeLogin: !!db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL LIMIT 1', school.id) || !!school.trial_claim, // 코드를 나눠 준 학교: 코드로 먼저 들어온다

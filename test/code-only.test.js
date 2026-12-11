@@ -142,6 +142,41 @@ test('자동 삭제를 모집마다 켜고 끈다: 끈 모집은 남고, 서버�
   } finally { close(); }
 });
 
+test('자동 삭제 날수를 모집마다 고른다(7·14·30·60·90·180일): 7일을 고른 모집은 8일 뒤 지워지고, 고르지 않은 모집은 30일', async () => {
+  let clock = new Date('2026-03-02T00:00:00Z');
+  const { app, t, session, close } = await setup({ now: () => clock });
+  try {
+    const make = async (title) => {
+      const { data: { id } } = await t('POST', '/api/teacher/rounds', { title, year: 2026 });
+      const R = `/api/teacher/rounds/${id}`;
+      await t('PUT', `${R}/auth`, { authMode: 'ANON', count: 1 });
+      await t('PUT', `${R}/programs`, { programs: [{ name: '축구', target: 1 }] });
+      const { data: { codes } } = await t('POST', `${R}/codes`, { mode: 'missing' });
+      await t('POST', `${R}/open`, {});
+      const d = (await t('GET', R)).data, slug = d.joinUrl.split('/r/')[1];
+      const s = session(); await s('POST', '/api/student/login', { slug, code: codes[0].code }); await s('POST', '/api/student/application', { prefs: [d.programs[0].id, null, null], requestId: `days-del-${id}-aaaaaaaa`, baseVersion: 0 });
+      await t('POST', `${R}/close`, {}); await t('POST', `${R}/allocate`, {});
+      assert.equal((await t('POST', `${R}/publish`, { runId: (await t('GET', R)).data.run.id })).status, 200);
+      return { id, R };
+    };
+    const week = await make('일주일'), month = await make('한 달');
+    for (const bad of [0, 5, 31, 365, '7', -7]) assert.equal((await t('PUT', `${week.R}/auto-delete`, { on: true, days: bad })).status, 400, String(bad));
+    assert.equal((await t('PUT', `${week.R}/auto-delete`, { on: true, days: 7 })).status, 200);
+    assert.equal((await t('PUT', `${month.R}/auto-delete`, { on: true })).status, 200);
+    const w = (await t('GET', week.R)).data.round;
+    assert.equal(w.autoDeleteDays, 7);
+    assert.deepEqual(w.deleteDayChoices, [7, 14, 30, 60, 90, 180]);
+    assert.equal((await t('GET', month.R)).data.round.autoDeleteDays, 30);
+    clock = new Date('2026-03-08T00:00:00Z'); // 6일 뒤
+    assert.equal(app.purgeOld(true), 0);
+    clock = new Date('2026-03-10T00:00:00Z'); // 8일 뒤: 일주일 모집만
+    assert.equal(app.purgeOld(true), 1);
+    assert.deepEqual(app.db.all('SELECT id FROM rounds').map((r) => r.id), [month.id]);
+    clock = new Date('2026-04-02T00:00:00Z'); // 31일 뒤
+    assert.equal(app.purgeOld(true), 1);
+  } finally { close(); }
+});
+
 test('서버에 자동 삭제 날수를 정해 두면 기본은 켜짐이고, 끈 모집만 남는다', async () => {
   const { app, t, close } = await setup({ codeOnly: true, autoDeleteDays: 30 });
   try {
