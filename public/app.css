@@ -1278,3 +1278,21 @@ table.prog-edit button.del-x:hover:not(:disabled), table.prog-edit button.del-x:
 .stats { gap: 6px; }
 .stat { display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 9px 6px; border-radius: 12px; font-size: 0.85rem; }
 .stat b { display: inline; font-size: 1.2rem; line-height: 1.2; }
+
+/* ① 명부(번호만): 학년마다 한 줄 요약 + 반 칸을 「반별 보기」로 펼친다. 높이는 grid-template-rows 0fr→1fr 로 부드럽게(v80) */
+.roster-sum h2 { margin: 0; }
+.grade-lines { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; font-size: 0.95rem; color: var(--muted); }
+.grade-lines b { color: var(--ink); font-weight: 650; }
+button.link.fold-btn { padding: 4px 6px; min-height: 0; color: var(--brand-press); font-size: 0.9rem; }
+.grow-fold { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.28s ease, margin-top 0.28s ease; margin-top: 0; }
+.grow-fold.open { grid-template-rows: 1fr; margin-top: 12px; }
+.grow-fold > div { overflow: hidden; min-height: 0; }
+.class-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; }
+.class-tile { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 7px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); line-height: 1.25; opacity: 0; transform: translateY(4px); transition: opacity 0.25s ease, transform 0.25s ease; }
+.grow-fold.open .class-tile { opacity: 1; transform: none; }
+.class-tile b { font-size: 0.9rem; font-weight: 650; }
+.class-tile span { font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.class-tile small { font-size: 0.72rem; color: var(--sun); }
+.class-tile.odd { border-color: #f0d58a; background: var(--sun-soft); }
+@media (prefers-reduced-motion: reduce) { .grow-fold, .class-tile { transition: none; } }
+.grade-lines .gap-note { color: var(--sun); font-weight: 600; }

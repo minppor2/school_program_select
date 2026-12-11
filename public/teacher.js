@@ -1322,9 +1322,26 @@
       for (let i = 0; i < nums.length; i++) { let j = i; while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++; out.push(j > i ? `${nums[i]}~${nums[j]}` : String(nums[i])); i = j; }
       return out.join(', ');
     };
-    return el('section', { class: 'card' }, el('h2', {}, `① 명부 · ${d.students.length}명`),
-      el('div', { class: 'table-wrap scroll-box' }, el('table', { class: 'roster-nums' }, el('tbody', {}, [...byClass].map(([name, nums]) =>
-        el('tr', {}, el('th', {}, name), el('td', { class: 'num' }, `${nums.length}명`), el('td', {}, ranges(nums) + '번')))))));
+    // 학년마다 한 줄 요약. 반은 작은 칸으로 모아 「반별 보기」로 펼친다(번호가 비는 반이 있으면 처음부터 펼치고 노랗게)
+    const grades = new Map();
+    for (const [name, nums] of byClass) { const [g, c] = name.match(/\d+/g).map(Number); if (!grades.has(g)) grades.set(g, []); grades.get(g).push({ c, nums, r: ranges(nums) }); }
+    // 결번·제적으로 중간 번호가 빈 반: 1번부터 마지막 번호 사이에 없는 번호를 그대로 보여 준다
+    const gaps = (x) => { const have = new Set(x.nums), out = []; for (let n = 1; n <= x.nums[x.nums.length - 1]; n++) if (!have.has(n)) out.push(n); return out; };
+    const odd = (x) => gaps(x).length > 0;
+    const gapText = (x) => { const g = gaps(x); return '빈 번호 ' + (g.length > 3 ? g.slice(0, 3).join(', ') + ' 외 ' + (g.length - 3) : g.join(', ')); };
+    const anyOdd = [...grades.values()].some((l) => l.some(odd));
+    const lines = [...grades].map(([g, list]) => {
+      const same = list.every((x) => x.r === list[0].r);
+      const total = list.reduce((a, x) => a + x.nums.length, 0);
+      if (g === 0) return el('li', {}, el('b', {}, '번호만'), ` · ${total}명(${list[0].r}번)`); // 학년·반 없이 번호만 쓰는 명부
+      return el('li', {}, el('b', {}, `${g}학년`), ` · ${list.length}개 반 · `, same ? `반마다 ${list[0].nums.length}명(${list[0].r}번)` : `${total}명`, list.some(odd) ? el('span', { class: 'gap-note' }, ` · 번호 빈 반 ${list.filter(odd).length}개`) : null);
+    });
+    const tiles = el('div', { class: 'class-tiles' }, [...grades].filter(([g]) => g > 0).flatMap(([g, list]) => list.map((x) =>
+      el('div', { class: 'class-tile' + (odd(x) ? ' odd' : ''), title: `${g}학년 ${x.c}반 · ${x.r}번${odd(x) ? ' · ' + gapText(x) : ''}` }, el('b', {}, grades.size > 1 ? `${g}-${x.c}` : `${x.c}반`), el('span', {}, `${x.nums.length}명`), odd(x) ? el('small', {}, gapText(x)) : null))));
+    const fold = el('div', { class: 'grow-fold' + (anyOdd ? ' open' : '') }, el('div', {}, tiles));
+    const toggle = el('button', { type: 'button', class: 'link fold-btn', 'data-view': '', 'aria-expanded': String(anyOdd), onclick: () => { const on = fold.classList.toggle('open'); toggle.setAttribute('aria-expanded', String(on)); toggle.textContent = on ? '반별 접기' : '반별 보기'; } }, anyOdd ? '반별 접기' : '반별 보기');
+    return el('section', { class: 'card roster-sum' }, el('div', { class: 'row' }, el('h2', { class: 'grow' }, `① 명부 · ${d.students.length}명`), toggle),
+      el('ul', { class: 'grade-lines' }, lines), fold);
   }
 
   // ───────── 준비 ─────────
