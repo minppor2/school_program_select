@@ -80,6 +80,7 @@ function createApp(opts = {}) {
   const inviteHash = (code) => crypto.createHmac('sha256', secret).update(`school-invite:${code}`).digest('hex');
   const ownerName = (id) => (db.get('SELECT name FROM teachers WHERE id = ?', id) || { name: '(지운 선생님)' }).name;
   const codeHash = (studentId, code) => crypto.createHmac('sha256', secret).update(`student-code:${studentId}:${code}`).digest('hex');
+  const schoolCodeKey = (schoolId, code) => crypto.createHmac('sha256', secret).update(`school-code-key:${schoolId}:${code}`).digest('hex');
   const schoolCodeHash = (schoolStudentId, code) => crypto.createHmac('sha256', secret).update(`school-code:${schoolStudentId}:${code}`).digest('hex');
   const genCode = () => Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
   const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -237,14 +238,23 @@ function createApp(opts = {}) {
     if (!allowed.includes(round.status)) throw new HttpError(409, 'WRONG_STATUS', '현재 단계에서는 할 수 없는 작업입니다. 화면을 새로 고쳐 주세요.');
   };
 
+  // 이 컴퓨터의 와이파이 주소: 묻는 데 시간이 걸려(윈도) 30초 동안 기억해 둔다. 모집이 많은 대시보드에서 모집마다 물으면 느려진다
+  let lanCache = { at: 0, addr: null };
+  const lanAddress = () => {
+    if (Date.now() - lanCache.at > 30000) {
+      const n = Object.values(os.networkInterfaces()).flat().find((x) => x && x.family === 'IPv4' && !x.internal);
+      lanCache = { at: Date.now(), addr: n ? n.address : null };
+    }
+    return lanCache.addr;
+  };
   function joinUrl(req, slug, kind = 'r') {
     if (opts.baseUrl) return `${opts.baseUrl.replace(/\/$/, '')}/${kind}/${slug}`;
     let host = String(req.headers.host || 'localhost');
     const m = host.match(/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/);
     if (m) {
       // 교사가 localhost 로 접속해도 학생 휴대전화가 열 수 있는 주소를 안내한다.
-      const lan = Object.values(os.networkInterfaces()).flat().find((n) => n && n.family === 'IPv4' && !n.internal);
-      if (lan) host = lan.address + (m[2] || '');
+      const lan = lanAddress();
+      if (lan) host = lan + (m[2] || '');
     }
     return `${opts.tls ? 'https' : 'http'}://${host}/${kind}/${slug}`;
   }
@@ -2069,7 +2079,7 @@ function createApp(opts = {}) {
     db.tx(() => {
       for (const x of list) {
         const code = genCode();
-        db.run('UPDATE school_students SET code_hash = ?, code_version = code_version + 1 WHERE id = ?', schoolCodeHash(x.id, code), x.id);
+        db.run('UPDATE school_students SET code_hash = ?, code_key = ?, code_version = code_version + 1 WHERE id = ?', schoolCodeHash(x.id, code), schoolCodeKey(teacher.school_id, code), x.id);
         db.run('DELETE FROM portal_sessions WHERE school_student_id = ?', x.id);
         db.run("DELETE FROM student_sessions WHERE student_id IN (SELECT st.id FROM students st JOIN rounds r ON r.id = st.round_id WHERE r.school_id = ? AND r.auth_mode = 'SCHOOL' AND st.grade = ? AND st.class = ? AND st.number = ?)", teacher.school_id, x.grade, x.class, x.number);
         out.push({ grade: x.grade, class: x.class, number: x.number, name: x.name, code: code.slice(0, 4) + '-' + code.slice(4) });
@@ -2976,14 +2986,24 @@ function createApp(opts = {}) {
   /** 학교 공통 코드만으로 학생 찾기. 학번을 받지 않으므로 전교생의 확인값과 하나씩 견준다(찾은 뒤에도 끝까지 견줘 걸리는 시간이 같다).
       틀리면 이 접속한 곳과 학교 전체의 틀린 횟수를 세어, 여러 번 틀리면 5분 잠근다 */
   function schoolStudentByCode(schoolId, rawCode, req) {
-    const all = db.all('SELECT * FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL', schoolId);
+    const coded = db.get('SELECT COUNT(*) AS n FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL', schoolId).n;
     const ipKey = `pip:${schoolId}:${clientIp(req)}`;
     const allKey = `plogin:${schoolId}`;
-    const limit = Math.max(300, 10 * all.length); // 학교 공유기 뒤에서는 전교생이 한 주소로 보인다
+    const limit = Math.max(300, 10 * coded); // 학교 공유기 뒤에서는 전교생이 한 주소로 보인다
     if (isLocked(ipKey, limit) || isLocked(allKey, limit * 5)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도하거나 선생님께 알려 주세요.');
     const code = normCode(rawCode).slice(0, 40);
     let hit = null;
-    for (const x of all) if (crypto.timingSafeEqual(Buffer.from(schoolCodeHash(x.id, code), 'hex'), Buffer.from(x.code_hash, 'hex'))) hit = x;
+    if (code.length === CODE_LENGTH) {
+      const same = (x) => crypto.timingSafeEqual(Buffer.from(schoolCodeHash(x.id, code), 'hex'), Buffer.from(x.code_hash, 'hex'));
+      const key = schoolCodeKey(schoolId, code);
+      // 열쇠로 바로 찾는다(학생 수와 상관없이 한 번). 맞는지는 원래 해시로 다시 확인한다
+      for (const x of db.all('SELECT * FROM school_students WHERE school_id = ? AND code_key = ? AND code_hash IS NOT NULL', schoolId, key)) if (same(x)) hit = x;
+      if (!hit) {
+        // 열쇠가 생기기 전에 나눠 준 코드: 예전처럼 하나씩 견주고, 맞으면 열쇠를 채워 다음부터는 바로 찾는다
+        for (const x of db.all('SELECT * FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL AND code_key IS NULL', schoolId)) if (same(x)) hit = x;
+        if (hit) db.run('UPDATE school_students SET code_key = ? WHERE id = ?', key, hit.id);
+      }
+    }
     if (!hit || code.length !== CODE_LENGTH) {
       addFail(ipKey, 5 * 60000);
       addFail(allKey, 5 * 60000);
@@ -3029,7 +3049,7 @@ function createApp(opts = {}) {
       const x = db.get(`SELECT * FROM school_students WHERE school_id = ? ${demo ? '' : 'AND trial = 1 '}AND claimed_at IS NULL ORDER BY grade, class, number LIMIT 1`, school.id);
       if (!x) return null;
       const code = genCode();
-      const ok = db.run('UPDATE school_students SET claimed_at = ?, code_hash = ?, code_version = code_version + 1 WHERE id = ? AND claimed_at IS NULL', iso(), schoolCodeHash(x.id, code), x.id).changes === 1;
+      const ok = db.run('UPDATE school_students SET claimed_at = ?, code_hash = ?, code_key = ?, code_version = code_version + 1 WHERE id = ? AND claimed_at IS NULL', iso(), schoolCodeHash(x.id, code), schoolCodeKey(school.id, code), x.id).changes === 1;
       return ok ? { x, code } : null;
     });
     if (!got) throw new HttpError(409, 'TRIAL_EMPTY', '체험 번호가 모두 나갔습니다. 선생님께 알려 주세요.');

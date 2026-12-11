@@ -522,3 +522,23 @@ test('반별 현황 링크: 로그인 없이 자기 반의 제출률과 미제�
     assert.deepEqual([after.status, after.total, after.missing], ['done', null, []]); // 접수가 끝나면 숫자를 주지 않는다
   } finally { close(); }
 });
+
+test('학교 코드는 열쇠로 바로 찾는다: 새 코드는 열쇠가 생기고, 열쇠 없이 예전에 나눠 준 코드도 들어오면 열쇠가 채워진다', async () => {
+  const { app, t, session, close } = await setup({ codeOnly: true });
+  try {
+    await t('PUT', '/api/teacher/school/numbers', { students: numbers(1, 1, 3) });
+    const codes = (await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes;
+    assert.equal(app.db.get('SELECT COUNT(*) AS n FROM school_students WHERE code_key IS NOT NULL').n, 3);
+    const school = (await t('GET', '/api/teacher/rounds')).data.schoolUrl.split('/s/')[1];
+    const enter = (code) => session()('POST', '/api/student/portal/login', { slug: school, code });
+    assert.equal((await enter(codeOf(codes, 1, 1, 1))).status, 200);
+    // 열쇠가 없던 시절의 코드처럼 만든다
+    app.db.run('UPDATE school_students SET code_key = NULL');
+    assert.equal((await enter(codeOf(codes, 1, 1, 2))).status, 200);
+    assert.equal(app.db.get('SELECT COUNT(*) AS n FROM school_students WHERE code_key IS NOT NULL').n, 1); // 들어온 학생만 채워짐
+    assert.equal((await enter(codeOf(codes, 1, 1, 2))).status, 200); // 다음부터는 열쇠로
+    assert.equal((await enter('ZZZZ-ZZZZ')).status, 401);
+    // 열쇠는 코드 원문이 아니다
+    assert.ok(!app.db.all('SELECT code_key FROM school_students WHERE code_key IS NOT NULL').some((x) => x.code_key.includes(codeOf(codes, 1, 1, 2).replace('-', ''))));
+  } finally { close(); }
+});

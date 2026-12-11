@@ -215,6 +215,9 @@ function openDb(path) {
   addColumn('schools', 'invite_at', 'TEXT');
   addColumn('school_students', 'code_hash', 'TEXT'); // 학교 공통 학생 코드(원문은 저장하지 않는다). 모집이 달라도 같은 코드를 쓴다
   addColumn('school_students', 'code_version', 'INTEGER NOT NULL DEFAULT 0');
+  // 코드로 바로 찾는 열쇠(서버 비밀값으로 만든 HMAC, 원문 아님). 없으면 학교 학생 전체와 하나씩 견줘야 해서 동시 입장이 느려진다
+  addColumn('school_students', 'code_key', 'TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS school_students_code_key ON school_students(school_id, code_key)');
   addColumn('rounds', 'max_prefs', 'INTEGER'); // 1 = 1지망만(단일 추첨) · 비어 있으면 1~3지망
   addColumn('rounds', 'auto_delete_days', 'INTEGER'); // 자동 삭제 날수(7·14·30·60·90·180). 비어 있으면 서버 기본
   addColumn('rounds', 'auto_delete', 'INTEGER'); // 결과 발표 뒤 자동 삭제: 1 켬 · 0 끔 · 비어 있으면 서버 기본값(AUTO_DELETE_DAYS 가 있으면 켬)
