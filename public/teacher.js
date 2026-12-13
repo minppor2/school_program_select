@@ -1631,6 +1631,7 @@
             const made = auto ? await auto() : 0;
             issued = null;
             if (custom && custom.done) await custom.done(); else await refresh();
+            if (made && custom && custom.afterIssued) await custom.afterIssued(made);
             if (custom && custom.school) notice(auto ? `학번 ${r.students.length}명 · 새 코드 ${made}명 발급 · 아래에서 쪽지를 인쇄하고 대조표를 받아 두세요` : count ? `명단을 바꿨습니다 · ${r.students.length}명` : `${teacher.codeOnly ? '학번' : '명단'} ${r.students.length}명을 등록했습니다 · 다음은 코드 발급입니다`);
           }) }, label);
           // 학교 명단: 지금 등록된 명단과 견준다(같으면 바꿀 것이 없고, 이름만 이 창에 잇는다)
@@ -1641,7 +1642,7 @@
           const named = r.students.filter((x) => x.name).length;
           if (!added && !removed) return [
             el('div', { class: 'banner info' }, `이미 등록된 ${teacher.codeOnly ? '학번' : '명단'} ${count}명과 같습니다 · 서버에서 바꿀 것이 없습니다`),
-            el('div', { class: 'row' }, custom.keepNames && named ? el('button', { class: 'primary grow', onclick: action(box, async () => { custom.keepNames(r.students); out.replaceChildren(); const slips = custom.afterSame ? await custom.afterSame() : 0; await custom.done(); notice(`이름 ${named}명을 이 창에 연결했습니다(서버로 보내지 않습니다)${slips ? ` · 아래에서 쪽지 ${slips}명을 바로 인쇄할 수 있습니다` : ''}`); }) }, `이름 ${named}명을 이 창에 연결`) : null, cancel)];
+            el('div', { class: 'row' }, custom.keepNames && named ? el('button', { class: 'primary grow', onclick: action(box, async () => { custom.keepNames(r.students); out.replaceChildren(); const slips = custom.afterSame ? await custom.afterSame() : 0; await custom.done(); if (slips && bookSaved === false && custom.afterIssued && schoolIssued && schoolIssued.some((c) => c.fresh)) await custom.afterIssued(slips); notice(`이름 ${named}명을 이 창에 연결했습니다(서버로 보내지 않습니다)${slips ? ` · 아래에서 쪽지 ${slips}명을 바로 인쇄할 수 있습니다` : ''}`); }) }, `이름 ${named}명을 이 창에 연결`) : null, cancel)];
           return [el('div', { class: 'banner warn' }, `지금 명단과 다릅니다 · 새로 들어오는 학생 ${added}명 · 빠지는 학생 ${removed}명${removed ? '(학교 명단에서 빠지고 그 학생의 코드는 더 쓸 수 없습니다 · 이미 만든 모집의 결과는 그대로)' : ''}`),
             el('div', { class: 'row' }, save(custom.afterSave && added ? `명단 맞추기 · 새 학생 ${added}명 코드 발급` : '명단 맞추기', 'primary grow'), cancel)];
         })(),
@@ -2004,8 +2005,9 @@
       const closeBtn = el('button', { class: 'gray', 'data-role': 'cancel' });
       const bookBtn = el('button', { class: 'primary grow', 'data-role': 'book' }, '대조표 받기 (엑셀)');
       const printBtn = el('button', { class: 'grow', 'data-role': 'print' }, '쪽지 인쇄 · PDF로 저장');
+      const named = schoolNames.size;
       const draw = () => {
-        state.textContent = bookSaved ? '✓ 대조표를 받았습니다 · 내려받기 폴더의 「찜콩_학생_대조표.xlsx」를 잘 보관하세요' : '이 파일이 없으면 코드를 다시 볼 수 없습니다(코드 원문은 서버에 없습니다)';
+        state.textContent = bookSaved ? '✓ 대조표를 받았습니다 · 내려받기 폴더의 「찜콩_학생_대조표.xlsx」를 잘 보관하세요' : named ? `이름 ${named}명은 서버에 저장하지 않고 이 창에만 있습니다 · 이름이 든 대조표는 지금만 받을 수 있습니다` : '이 파일이 없으면 코드를 다시 볼 수 없습니다(코드 원문은 서버에 없습니다)';
         state.classList.toggle('ok', bookSaved);
         closeBtn.textContent = bookSaved ? '닫기' : '대조표 없이 닫기';
         bookBtn.className = bookSaved ? 'grow' : 'primary grow';
@@ -2021,7 +2023,7 @@
       closeBtn.onclick = leave;
       const dlg = el('dialog', { class: 'confirm issued' }, el('h2', {}, `${count}명 코드 발급 완료`),
         el('ol', { class: 'issued-steps' },
-          el('li', {}, el('b', {}, '① 대조표 받기'), el('span', {}, '코드가 담긴 엑셀 파일을 내 컴퓨터에 저장합니다 (필수)'), bookBtn),
+          el('li', {}, el('b', {}, '① 대조표 받기'), el('span', {}, schoolNames.size ? '이름과 코드가 담긴 엑셀 파일을 내 컴퓨터에 저장합니다 (필수 · 지금만)' : '코드가 담긴 엑셀 파일을 내 컴퓨터에 저장합니다 (필수)'), bookBtn),
           el('li', {}, el('b', {}, '② 쪽지 나눠 주기'), el('span', {}, '반별 쪽지를 인쇄하거나 PDF로 저장합니다'), printBtn)),
         state, el('div', { class: 'row' }, closeBtn));
       dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); leave(); }); // Esc
@@ -2228,11 +2230,6 @@
       await renderSchool(); toSlips();
       if (r.missing) await tell(lacking(r.missing));
     });
-    const bookAll = withBook('대조표를 다시 받습니다', async (r) => {
-      saveBook(students); await renderSchool();
-      notice(`대조표를 받았습니다 · 코드 ${r.known.length}명${schoolNames.size ? ` · 이름 ${schoolNames.size}명` : ''}`);
-      if (r.missing) await tell(lacking(r.missing));
-    });
     const some = () => pickFromSchool(async (chosen) => { try { await makeSlips(chosen, 'school'); await renderSchool(); } catch (e) { if (e && e.message) box.replaceChildren(fail(e)); } },
       { raw: true, title: '쪽지를 뽑을 학생', okLabel: '쪽지 만들기', help: '반을 통째로 체크하거나 학번으로 찾아 고릅니다.',
         note: (x) => (!x.hasCode ? '미발급 → 새로 발급' : schoolCodes.has(sKey(x)) ? '' : '코드 모름 → 새로 발급') }).catch((e) => box.replaceChildren(fail(e)));
@@ -2264,16 +2261,15 @@
       box,
       have ? el('div', { class: 'code-get' }, el('b', {}, '학생 코드 받기'),
         el('div', { class: 'row' },
-          el('button', { class: 'primary grow', onclick: slipsAll }, '쪽지 인쇄 · PDF로 저장'),
-          el('button', { class: 'grow', onclick: bookAll }, '대조표 받기 (엑셀)')),
-        tip(teacher.demo ? '체험 학교에서는 누르면 바로 받습니다.' : '이 창(탭)을 닫기 전에는 새로 고쳐도 언제든지 바로 받습니다. 창을 닫았거나 다른 컴퓨터라면 발급 때 받은 대조표 파일을 열면 이어서 합니다. 코드를 새로 만들지 않습니다.')) : null,
+          el('button', { class: 'primary grow', onclick: slipsAll }, '쪽지 인쇄 · PDF로 저장')),
+        tip(teacher.demo ? '체험 학교에서는 누르면 바로 받습니다. 쪽지에는 학번·코드·QR만 있고 이름은 없습니다.' : '쪽지에는 학번·코드·QR만 있고 이름은 없습니다. 이 창(탭)을 닫기 전에는 새로 고쳐도 언제든지 바로 받습니다. 이름이 든 대조표는 명렬표를 올린 직후에만 받을 수 있습니다(이름은 서버에 저장하지 않습니다).')) : null,
       el('div', { class: 'row' },
         teacher.admin && have < students.length ? el('button', { class: have ? '' : 'primary', disabled: !students.length, onclick: run('missing') }, have ? `미발급 ${students.length - have}명 발급` : '전교생 코드 발급') : null,
         el('button', { disabled: !students.length, onclick: some }, '학생 골라 쪽지 뽑기'),
         ),
       el('label', { class: 'small', for: 'oneNo' }, '전입생 · 학번으로 바로 발급'),
       el('div', { class: 'row one-row' }, el('div', { class: 'grow' }, Object.assign(one, { id: 'oneNo' })), teacher.codeOnly ? el('div', { class: 'grow' }, oneName) : null, el('button', { onclick: reissue }, '이 학생만 발급')),
-      tip('없는 학번이면 명단에 추가하고 코드를 발급합니다. 쪽지 1장이 바로 뜨고, 「대조표 받기」를 다시 누르면 이 학생이 들어간 파일을 받습니다.'),
+      tip('없는 학번이면 명단에 추가하고 코드를 발급합니다. 쪽지 1장이 바로 뜨고, 쪽지 위의 「대조표 받기」로 이 학생의 코드가 든 파일을 받습니다.'),
       teacher.admin && have ? el('details', { class: 'danger-zone code-danger' }, el('summary', {}, '위험한 작업'),
         el('p', { class: 'small' }, '대조표 파일을 잃어버렸을 때만 씁니다. 이미 나눠 준 쪽지는 모두 쓸 수 없게 됩니다.'),
         el('button', { class: 'link', onclick: run('all') }, '코드 전부 새로 만들기 (나눠 준 쪽지 무효)')) : null);
@@ -2328,7 +2324,7 @@
         fresh && unknown ? el('div', { class: 'banner info' }, `이 창이 코드를 모르는 학생이 ${unknown}명 있습니다. 가지고 있는 대조표를 「대조표 열기」로 먼저 열면 한 파일로 합쳐 저장합니다. 열지 않으면 저장한 파일에 그 학생들의 코드 칸은 비어 있습니다.`) : null,
         el('div', { class: 'row' },
           el('button', { class: (fresh && !bookSaved) || guiding ? '' : 'primary', onclick: () => printSlips() }, '쪽지 인쇄 · PDF로 저장'),
-          el('button', { class: fresh && !bookSaved ? 'primary' : '', onclick: () => { saveBook(students); after(); } }, '대조표 받기'),
+          fresh || schoolNames.size ? el('button', { class: fresh && !bookSaved ? 'primary' : '', onclick: () => { saveBook(students); after(); } }, '대조표 받기') : null,
           el('button', { class: 'link', onclick: () => { schoolIssued = null; after(); } }, '닫기')),
         el('p', { class: 'muted small slip-url' }, '쪽지의 QR을 찍으면 코드를 적지 않고 바로 자기 목록으로 들어갑니다', schoolUrl ? ` · 주소로 들어오면 코드 입력: ${schoolUrl}` : '')),
       el('div', { class: 'slip-scroll' }, [...classes].map(([k, list]) => el('div', { class: 'slip-class' }, el('h3', {}, `${k} · ${list.length}명`), el('p', { class: 'cut-note' }, '✂ 점선을 따라 잘라 한 명씩 나눠 주세요'),
@@ -3072,6 +3068,11 @@
     const rosterBox = rosterCard({ school: true, title: `${teacher.codeOnly ? '전교생 학번' : '학교 명단'} · ${students.length}명`, count: students.length, save: teacher.codeOnly ? saveNumbers : (csv) => api('PUT', '/api/teacher/school/roster', { csv }), done: () => renderSchool(), onMatch: (m) => { for (const [k, v] of m.codes) schoolCodes.set(k, v); },
       current: new Set(students.map(sKey)),
       afterSave: teacher.codeOnly && teacher.admin ? async () => { const out = await api('POST', '/api/teacher/school/codes', { mode: teacher.demo && !schoolCodes.size ? 'all' : 'missing' }); if (out.codes.length) { for (const c of out.codes) schoolCodes.set(sKey(c), c.code); schoolIssued = out.codes.map((c) => ({ ...c, fresh: true })); slipsAt = 'school'; bookSaved = false; } return out.codes.length; } : null,
+      // 올려서 코드가 새로 나온 직후: 이름은 이 창에만 있으므로 대조표를 지금 저장하게 한다
+      afterIssued: async (n) => {
+        if (await issuedDialog([], n)) { const c = document.querySelector('.print-area'); if (c) c.scrollIntoView({ block: 'start' }); await printSlips(); }
+        await renderSchool();
+      },
       // 같은 명단을 다시 올렸을 때: 이 창이 코드를 알면 쪽지를 바로 띄운다. 체험 학교는 모르면 새로 만들어 띄운다(가상 자료)
       afterSame: teacher.codeOnly && teacher.admin ? async () => {
         const all = students.length > 0 && students.every((x) => schoolCodes.has(sKey(x)));
