@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>찜콩 사용설명서</title>
+<link rel="stylesheet" href="../../node_modules/pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<style>
+  @font-face { font-family: 'Dongle'; font-weight: 700; src: url('../../node_modules/@fontsource/dongle/files/dongle-korean-700-normal.woff2') format('woff2'); }
+  @page { size: A4; margin: 0; }
+  :root { --ink:#16211e; --muted:#6a7773; --line:#dfe7e3; --brand:#0a9f76; --dark:#0a5c45; --deep:#06231b; --tint:#e6f6f0; --bg:#f6faf8; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html, body { margin: 0; }
+  body { font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', sans-serif; color: var(--ink); line-height: 1.55; letter-spacing: -0.01em; }
+  .page { width: 210mm; height: 297mm; padding: 20mm 18mm 16mm; position: relative; page-break-after: always; overflow: hidden; background: #fff; }
+  .page:last-child { page-break-after: auto; }
+  .foot { position: absolute; left: 18mm; right: 18mm; bottom: 9mm; display: flex; justify-content: space-between; font-size: 8.5pt; color: var(--muted); }
+  .eyebrow { font-size: 10pt; font-weight: 700; color: var(--brand); letter-spacing: 0.02em; margin: 0 0 3mm; }
+  h1 { font-size: 25pt; line-height: 1.2; margin: 0 0 3mm; letter-spacing: -0.03em; }
+  .lead { font-size: 12.5pt; color: var(--muted); margin: 0 0 8mm; }
+  .shot { border: 1px solid var(--line); border-radius: 4mm; overflow: hidden; background: var(--bg); box-shadow: 0 2mm 6mm rgba(10, 60, 45, .08); }
+  .shot img { display: block; width: 100%; }
+  ol.do { list-style: none; margin: 8mm 0 0; padding: 0; counter-reset: n; display: grid; gap: 4.5mm; }
+  ol.do li { counter-increment: n; display: grid; grid-template-columns: 9mm 1fr; gap: 4mm; align-items: start; font-size: 12.5pt; }
+  ol.do li::before { content: counter(n); width: 9mm; height: 9mm; border-radius: 50%; background: var(--brand); color: #fff; font-weight: 700; font-size: 11pt; display: grid; place-items: center; }
+  ol.do b { font-weight: 700; }
+  ol.do small { display: block; font-size: 10pt; color: var(--muted); margin-top: 0.6mm; }
+  .key { margin-top: 8mm; background: var(--tint); border-radius: 3mm; padding: 4.5mm 5.5mm; font-size: 11pt; color: var(--dark); }
+  .key b { color: var(--deep); }
+  kbd { font-family: inherit; font-weight: 700; background: #fff; border: 1px solid var(--line); border-radius: 2mm; padding: 0.2mm 2mm; font-size: 0.92em; white-space: nowrap; color: var(--ink); }
+
+  /* 표지 */
+  .cover { background: var(--deep); color: #fff; padding: 30mm 22mm; display: flex; flex-direction: column; }
+  .cover .logo { font-family: 'Dongle', sans-serif; font-size: 44pt; color: #2fd3a0; line-height: 1; }
+  .cover h1 { font-size: 40pt; margin: 46mm 0 6mm; }
+  .cover p { font-size: 15pt; color: #b9d8cd; margin: 0; }
+  .cover .steps { margin-top: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 3mm; }
+  .cover .steps div { border-top: 2px solid #2fd3a0; padding-top: 3mm; font-size: 11.5pt; font-weight: 600; }
+  .cover .steps span { display: block; font-size: 9pt; color: #8fb8aa; font-weight: 500; margin-bottom: 1mm; }
+  .cover .ver { margin-top: 10mm; font-size: 9pt; color: #7ea596; }
+
+  /* 한눈에 */
+  .flow { display: grid; gap: 4mm; margin-top: 10mm; }
+  .flow .row { display: grid; grid-template-columns: 34mm 1fr 34mm; align-items: center; gap: 5mm; padding: 5mm 6mm; border: 1px solid var(--line); border-radius: 4mm; }
+  .flow .row b { font-size: 15pt; }
+  .flow .row b i { font-style: normal; color: var(--brand); margin-right: 2mm; }
+  .flow .row span { font-size: 11.5pt; color: var(--ink); }
+  .flow .row em { font-style: normal; justify-self: end; font-size: 10pt; font-weight: 700; color: var(--dark); background: var(--tint); border-radius: 99mm; padding: 1.2mm 4mm; white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; margin-top: 8mm; }
+  .two div { background: var(--bg); border-radius: 3mm; padding: 5mm 6mm; font-size: 11pt; }
+  .two b { display: block; font-size: 12pt; margin-bottom: 1mm; }
+
+  /* 학생 화면 */
+  .phones { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7mm; margin-top: 4mm; }
+  .phones figure { margin: 0; }
+  .phones .shot { border-radius: 6mm; }
+  .phones figcaption { margin-top: 3.5mm; font-size: 11.5pt; text-align: center; }
+  .phones figcaption b { display: block; font-size: 12.5pt; }
+  .phones figcaption span { color: var(--muted); font-size: 10pt; }
+
+  /* 묻고 답하기 */
+  dl.qa { margin: 8mm 0 0; display: grid; gap: 4.5mm; }
+  dl.qa div { border-bottom: 1px solid var(--line); padding-bottom: 4.5mm; }
+  dl.qa dt { font-size: 12.5pt; font-weight: 700; }
+  dl.qa dd { margin: 1mm 0 0; font-size: 11pt; color: #3d4a46; }
+</style>
+</head>
+<body>
+
+<section class="page cover">
+  <div class="logo">찜콩</div>
+  <h1>사용설명서</h1>
+  <p>QR 하나로 신청받고, 버튼 하나로 배정합니다.</p>
+  <div class="steps">
+    <div><span>1</span>준비</div><div><span>2</span>접수</div><div><span>3</span>마감</div><div><span>4</span>배정 검토</div><div><span>5</span>공개</div>
+  </div>
+  <div class="ver">선생님용 · 2026년 12월</div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">한눈에 보기</p>
+  <h1>다섯 단계, 단계마다 버튼 하나</h1>
+  <p class="lead">화면 위쪽의 단계 줄을 따라 왼쪽에서 오른쪽으로 가면 됩니다.</p>
+  <div class="flow">
+    <div class="row"><b><i>1</i>준비</b><span>학생 명단과 프로그램·정원을 넣습니다</span><em>접수 시작</em></div>
+    <div class="row"><b><i>2</i>접수</b><span>QR을 보여 주면 학생이 휴대전화로 신청합니다</span><em>접수 마감</em></div>
+    <div class="row"><b><i>3</i>마감</b><span>안 낸 학생을 확인합니다</span><em>배정하기</em></div>
+    <div class="row"><b><i>4</i>배정 검토</b><span>자동 검사 4가지와 명단을 확인합니다</span><em>결과 공개</em></div>
+    <div class="row"><b><i>5</i>공개</b><span>학생이 결과를 보고, 선생님은 명단을 받습니다</span><em>내려받기</em></div>
+  </div>
+  <div class="two">
+    <div><b>학생 이름은 서버에 두지 않습니다</b>서버에는 학번과 신청·배정 정보만 있고, 이름은 선생님 PC의 대조표 파일에 있습니다.</div>
+    <div><b>안 낸 학생도 모두 배정됩니다</b>신청하지 않은 학생은 남은 자리에 자동으로 들어갑니다.</div>
+  </div>
+  <div class="foot"><span>찜콩 사용설명서</span><span>2</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">시작하기</p>
+  <h1>먼저 가상 학교로 해 보세요</h1>
+  <p class="lead">가입 없이 500명짜리 가상 학교에서 처음부터 끝까지 눌러 볼 수 있습니다.</p>
+  <div class="shot"><img src="img/t01.png" alt="첫 화면"></div>
+  <ol class="do">
+    <li><div><b>가상 학교로 체험하기</b><small>교사 운영과 학생 신청을 모두 해 봅니다. 실제 자료와 섞이지 않습니다.</small></div></li>
+    <li><div><b>우리 학교 처음 만들기</b><small>학교에서 처음 쓰는 선생님이 만듭니다. 개설 코드가 필요할 수 있습니다.</small></div></li>
+    <li><div><b>기존 학교에 합류</b><small>이미 쓰는 학교라면 관리자 선생님께 초대 코드를 받습니다.</small></div></li>
+  </ol>
+  <div class="foot"><span>찜콩 사용설명서</span><span>3</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">학기 초에 한 번</p>
+  <h1>학교 설정: 명단과 학생 코드</h1>
+  <p class="lead">오른쪽 위 <kbd>학교 설정</kbd>에서 전교생을 한 번만 넣어 두면 모집마다 다시 쓰지 않습니다.</p>
+  <div class="shot"><img src="img/t03.png" alt="학교 설정"></div>
+  <ol class="do">
+    <li><div><b>명렬표 파일 올리기</b><small>이름은 선생님 PC에서 떼어 내고, 학년·반·번호만 서버에 저장합니다.</small></div></li>
+    <li><div><b>전교생 코드 발급</b><small>학생마다 신청코드가 하나씩 만들어집니다.</small></div></li>
+    <li><div><b>대조표 받기 · 쪽지 인쇄</b><small>대조표(엑셀)는 PC에 보관하고, 쪽지는 학생에게 나눠 줍니다.</small></div></li>
+  </ol>
+  <div class="key"><b>대조표는 꼭 보관하세요.</b> 이름이 들어간 명단과 출석부를 받을 때 이 파일이 필요합니다. 코드는 발급 직후에만 볼 수 있습니다.</div>
+  <div class="foot"><span>찜콩 사용설명서</span><span>4</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">1단계 · 준비</p>
+  <h1>모집을 만들고 프로그램을 넣습니다</h1>
+  <p class="lead">첫 화면 아래 <kbd>새 모집</kbd>에 이름을 적고 대상 학년을 고른 뒤 <kbd>만들기</kbd>.</p>
+  <div class="shot"><img src="img/t05.png" alt="프로그램 표"></div>
+  <ol class="do">
+    <li><div><b>신청 방식 고르기</b><small>희망 조사 후 추첨, 또는 먼저 신청한 순서(선착순).</small></div></li>
+    <li><div><b>프로그램 이름·장소·인원 적기</b><small>엑셀 양식으로 한 번에 넣을 수도 있습니다. <kbd>균등 분배</kbd>는 학생 수를 고르게 나눕니다.</small></div></li>
+    <li><div><b>저장</b><small>합계가 학생 수와 맞으면 초록색으로 바뀝니다.</small></div></li>
+  </ol>
+  <div class="foot"><span>찜콩 사용설명서</span><span>5</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">2단계 · 접수</p>
+  <h1>접수를 시작하고 QR을 보여 줍니다</h1>
+  <p class="lead"><kbd>접수 시작</kbd>을 누르면 학생 수·정원·방식·시각을 한 번 더 확인합니다.</p>
+  <div class="shot"><img src="img/t07.png" alt="접수 시작 확인"></div>
+  <ol class="do">
+    <li><div><b>접수 시작 → 시작</b><small>조건이 안 맞으면 단추 아래에 이유와 바로가기가 나옵니다.</small></div></li>
+    <li><div><b>QR 탭을 화면에 띄우기</b><small>학교 공통 QR 하나로 모든 학생이 들어옵니다. 쪽지의 개인 QR은 코드 입력 없이 바로 들어갑니다.</small></div></li>
+    <li><div><b>현황 지켜보기</b><small>제출·미제출 수가 실시간으로 바뀝니다. 미제출 학생은 반별로 볼 수 있습니다.</small></div></li>
+  </ol>
+  <div class="foot"><span>찜콩 사용설명서</span><span>6</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">학생 화면</p>
+  <h1>학생은 휴대전화로 세 번 누릅니다</h1>
+  <p class="lead">앱 설치도 가입도 없습니다. 화면에는 학번만 나오고 이름은 나오지 않습니다.</p>
+  <div class="phones">
+    <figure><div class="shot"><img src="img/s03.png" alt="학생 목록"></div><figcaption><b>① QR 찍기</b><span>내가 대상인 신청만 보입니다</span></figcaption></figure>
+    <figure><div class="shot"><img src="img/s01.png" alt="학생 신청"></div><figcaption><b>② 고르고 제출</b><span>마감 전에는 고칠 수 있습니다</span></figcaption></figure>
+    <figure><div class="shot"><img src="img/s02.png" alt="학생 결과"></div><figcaption><b>③ 결과 확인</b><span>공개 뒤 같은 QR로 봅니다</span></figcaption></figure>
+  </div>
+  <div class="key"><b>휴대전화가 없는 학생</b>은 선생님이 현황 화면에서 대신 입력할 수 있습니다.</div>
+  <div class="foot"><span>찜콩 사용설명서</span><span>7</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">3단계 · 마감</p>
+  <h1>마감하고 배정합니다</h1>
+  <p class="lead"><kbd>접수 마감</kbd>을 누르면 그 순간의 제출 수를 다시 확인해 알려 줍니다.</p>
+  <div class="shot"><img src="img/t08.png" alt="접수 현황"></div>
+  <ol class="do">
+    <li><div><b>접수 마감</b><small>미제출 학생이 있어도 마감할 수 있습니다. 남은 자리에 배정됩니다.</small></div></li>
+    <li><div><b>배정하기</b><small>추첨은 1지망부터 차례로, 정원을 넘으면 무작위로 뽑습니다.</small></div></li>
+  </ol>
+  <div class="key"><b>잘못 마감했다면</b> 배정하기 전에는 <kbd>접수 중으로 돌아가기</kbd>로 되돌릴 수 있습니다.</div>
+  <div class="foot"><span>찜콩 사용설명서</span><span>8</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">4단계 · 배정 검토</p>
+  <h1>공개하기 전에 확인합니다</h1>
+  <p class="lead">이 단계의 결과는 선생님만 봅니다. 학생에게는 아직 보이지 않습니다.</p>
+  <div class="shot"><img src="img/t12.png" alt="배정 검토"></div>
+  <ol class="do">
+    <li><div><b>자동 검사 4가지에 초록 표시</b><small>전원 배정 · 정원 · 참여 제한 · 지망 기록.</small></div></li>
+    <li><div><b>명단 훑어보기</b><small>필요하면 한 명씩 직접 옮길 수 있고, 옮긴 기록이 남습니다.</small></div></li>
+    <li><div><b>결과 공개</b><small>공개하면 학생이 바로 자기 결과를 볼 수 있습니다.</small></div></li>
+  </ol>
+  <div class="foot"><span>찜콩 사용설명서</span><span>9</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">5단계 · 공개</p>
+  <h1>명단과 출석부를 받습니다</h1>
+  <p class="lead"><kbd>내려받기 · 출석부</kbd> 탭에서 받을 때 대조표를 고르면 이름이 채워집니다.</p>
+  <div class="shot"><img src="img/t15.png" alt="내려받기"></div>
+  <ol class="do">
+    <li><div><b>배정 명단</b><small>엑셀 또는 한글 파일로, 학급별·프로그램별로 받습니다.</small></div></li>
+    <li><div><b>출석부 인쇄하기</b><small>인쇄 창에서 「PDF로 저장」을 고르면 파일로 남습니다.</small></div></li>
+  </ol>
+  <div class="key"><b>이름은 내 PC 안에서만 합쳐집니다.</b> 대조표 파일은 서버로 올라가지 않습니다.</div>
+  <div class="foot"><span>찜콩 사용설명서</span><span>10</span></div>
+</section>
+
+<section class="page">
+  <p class="eyebrow">자주 묻는 것</p>
+  <h1>막혔을 때</h1>
+  <dl class="qa">
+    <div><dt>학생이 코드를 잃어버렸어요</dt><dd>학교 설정에서 그 학생만 코드를 다시 발급하면 쪽지 한 장이 바로 나옵니다.</dd></div>
+    <div><dt>전학 온 학생이 있어요</dt><dd>학교 설정에서 학번을 넣으면 명단에 추가되고 코드가 발급됩니다.</dd></div>
+    <div><dt>「접수 시작」이 안 돼요</dt><dd>단추 아래에 이유가 나옵니다. 대부분 정원 합계가 학생 수보다 적은 경우입니다.</dd></div>
+    <div><dt>다음 신청이 학생 화면에 안 보여요</dt><dd>학생 화면 위쪽의 <kbd>목록</kbd>을 누르거나, 「다른 신청이 열려 있습니다」 띠를 누릅니다.</dd></div>
+    <div><dt>휴대전화로 접속이 안 돼요 (내 PC에서 켠 경우)</dt><dd>PC와 같은 와이파이인지 확인하고, 교사 화면의 QR을 새로 고쳐 다시 찍습니다.</dd></div>
+    <div><dt>자료는 언제 지워지나요</dt><dd>「결과 공개 후 자료 자동 삭제」를 켜면 정한 날짜 뒤에 그 모집의 명부·신청·결과가 지워집니다.</dd></div>
+  </dl>
+  <div class="key"><b>실제 학생에게 쓰기 전에</b> 개인정보 동의, 처리방침 게시, 학교운영위원회 심의 등 학교 절차를 먼저 확인하세요.</div>
+  <div class="foot"><span>찜콩 사용설명서</span><span>11</span></div>
+</section>
+
+</body>
+</html>

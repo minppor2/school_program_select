@@ -3399,6 +3399,8 @@ function createApp(opts = {}) {
         }
         const m = p.match(/^\/static\/([a-z0-9-]+\.(?:js|css|svg))$/);
         if (m) return sendFile(res, m[1]);
+        // 사용설명서(PDF): 로그인 없이 누구나 내려받는다. 개인정보가 없는 안내 문서(원본: docs/사용설명서)
+        if (p === '/guide.pdf') return sendFile(res, 'guide.pdf', PUBLIC_DIR, { 'Content-Type': 'application/pdf', 'Content-Disposition': "attachment; filename=\"jjimkong-guide.pdf\"; filename*=UTF-8''" + encodeURIComponent('찜콩_사용설명서.pdf'), 'Cache-Control': 'no-cache' });
         if (p === '/fonts/pretendard.css') return sendFile(res, 'pretendardvariable-dynamic-subset.css', FONT_DIR, FONT_CACHE);
         if (p === '/fonts/dongle-700.woff2') return sendFile(res, 'dongle-korean-700-normal.woff2', LOGO_FONT_DIR, FONT_CACHE);
         const f = p.match(/^\/fonts\/woff2-dynamic-subset\/(PretendardVariable\.subset\.\d{1,3}\.woff2)$/);

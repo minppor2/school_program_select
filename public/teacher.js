@@ -219,6 +219,7 @@
         el('div', { class: 'appbar-title' }, el('span', { class: 'appbar-name' }, teacher.schoolName))),
       el('div', { class: 'row' },
         inbox.btn || null, // 문의 단추는 위쪽 줄에(화면 구석에 떠서 내용을 가리지 않게)
+        el('button', { class: 'mini gray', title: '사용설명서(PDF) 내려받기', onclick: () => window.open('/guide.pdf', '_blank', 'noopener') }, '사용법'),
         el('button', { class: 'mini gray', onclick: () => { if (where === 'round' && d) schoolBack = { id: d.round.id, title: d.round.title }; goSchool(); } }, '학교 설정'),
         el('button', { class: 'mini gray', onclick: async () => { await api('POST', '/api/teacher/logout', {}); schoolNames = new Map(); schoolCodes = new Map(); freshCodes = new Map(); schoolIssued = null; location.replace('/teacher'); } }, '로그아웃')));
   }
@@ -318,6 +319,7 @@
             isSignup && !isJoin ? tip(codeRequired ? '학교에서 처음 쓰는 선생님이 만듭니다. 개설 코드는 서비스 운영자에게 받습니다.' : '학교에서 처음 쓰는 선생님이 만듭니다. 만든 분이 학교 관리자가 됩니다.') : null,
             form,
             mode === 'login' ? el('p', { class: 'auth-forgot' }, el('button', { class: 'link small', onclick: again('recover') }, '비밀번호를 잊었어요')) : null,
+            mode === 'login' ? el('p', { class: 'auth-forgot' }, el('button', { class: 'link small', onclick: () => window.open('/guide.pdf', '_blank', 'noopener') }, '사용설명서 받기 (PDF)')) : null,
             mode === 'login' ? el('div', { class: 'ways' }, el('p', { class: 'ways-title' }, '처음이신가요?'),
               way('우리 학교 처음 만들기', codeRequired ? '개설 코드는 서비스 운영자에게 받습니다' : '학교 공간을 새로 만듭니다', again('signup')),
               way('기존 학교에 합류', '초대 코드는 학교 관리자 선생님께 받습니다', again('join')),
