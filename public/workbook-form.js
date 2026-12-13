@@ -112,20 +112,35 @@
     return zipStore(entries);
   }
 
-  /** 출석부 엑셀: pages = HwpxForm.attendancePages(…) 의 쪽들. 쪽마다 인쇄 쪽을 나눈다. 엑셀에서 고쳐 쓴다 */
+  /** 엑셀 탭 이름: 31자까지, [ ] : * ? / \ 는 못 쓰고, 같은 이름(대소문자 무시)이 둘이면 안 된다. used 에 쓴 이름을 모은다 */
+  function tabName(raw, used) {
+    const base = String(raw == null ? '' : raw).replace(/[\[\]:*?/\\]/g, ' ').replace(/\s+/g, ' ').replace(/^['\s]+|['\s]+$/g, '').slice(0, 31).trim() || MATCH_SHEETS.attendance;
+    let name = base;
+    for (let i = 2; used.has(name.toLowerCase()); i++) { const tail = ` (${i})`; name = base.slice(0, 31 - tail.length).trim() + tail; }
+    used.add(name.toLowerCase());
+    return name;
+  }
+
+  /** 출석부 엑셀: pages = HwpxForm.attendancePages(…) 의 쪽들. 프로그램마다 탭 하나(탭 이름 = 프로그램 이름), 시수가 많아 쪽이 여럿이면 그 탭 안에서 쪽을 나눈다. 엑셀에서 고쳐 쓴다 */
   function buildAttendanceBook(pages) {
-    const rows = [], breaks = [];
-    let wide = 4;
-    for (const pg of pages) {
-      if (rows.length) breaks.push(rows.length);
-      wide = Math.max(wide, pg.head.length);
-      rows.push([{ v: pg.name, s: STYLE.title }]);
-      rows.push([{ v: pg.sub }]);
-      rows.push(pg.head.map((v) => ({ v, s: STYLE.boxHead })));
-      for (const r of pg.rows) rows.push(r.map((v, i) => ({ v: i === 0 ? Number(v) : v, s: i === 2 ? STYLE.boxText : STYLE.box })));
-    }
-    const k = wide - 4;
-    return buildXlsx([{ name: MATCH_SHEETS.attendance, widths: [5, 8, 12, ...Array.from({ length: k }, () => (k > 12 ? 5 : 4.6)), 8], rowHeight: 21, print: true, landscape: k > 12, breaks, rows }]);
+    const groups = new Map();
+    for (const pg of pages) { const key = pg.group == null ? pg.name : pg.group; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(pg); }
+    const used = new Set();
+    const sheets = [...groups].map(([key, list]) => {
+      const rows = [], breaks = [];
+      let wide = 4;
+      for (const pg of list) {
+        if (rows.length) breaks.push(rows.length);
+        wide = Math.max(wide, pg.head.length);
+        rows.push([{ v: pg.name, s: STYLE.title }]);
+        rows.push([{ v: pg.sub }]);
+        rows.push(pg.head.map((v) => ({ v, s: STYLE.boxHead })));
+        for (const r of pg.rows) rows.push(r.map((v, i) => ({ v: i === 0 ? Number(v) : v, s: i === 2 ? STYLE.boxText : STYLE.box })));
+      }
+      const k = wide - 4;
+      return { name: tabName(key, used), widths: [5, 8, 12, ...Array.from({ length: k }, () => (k > 12 ? 5 : 4.6)), 8], rowHeight: 21, print: true, landscape: k > 12, breaks, rows };
+    });
+    return buildXlsx(sheets.length ? sheets : [{ name: MATCH_SHEETS.attendance, rows: [] }]);
   }
 
   /**
@@ -234,23 +249,23 @@
       ];
     };
     const total = Math.max(list.length + 30, 60);
-    // 출석부: 프로그램마다 한 장(연번·학번·이름·날짜 칸). 결과를 넣어 만들 때만 생긴다
+    // 출석부: 프로그램마다 탭 하나(연번·학번·이름·날짜 칸). 결과를 넣어 만들 때만 생긴다
     const DAYS = 12, WIDE = DAYS + 4;
     const nameOf = new Map(list.map((c) => [studentNo(c), c.name || '']));
     const groups = new Map((d.programs || []).map((p) => [p, []]));
     for (const r of results) { const p = r.program || '미배정'; if (!groups.has(p)) groups.set(p, []); groups.get(p).push(r); }
-    const sheetRows = [], breaks = [];
+    const attendance = [], usedTabs = new Set([MATCH_SHEETS.guide, MATCH_SHEETS.table, MATCH_SHEETS.paste, MATCH_CODES].map((x) => x.toLowerCase()));
     for (const [program, members] of groups) {
       if (!members.length) continue;
-      if (sheetRows.length) breaks.push(sheetRows.length);
+      const sheetRows = [];
       sheetRows.push([{ v: `${program} 출석부`, s: STYLE.title }]);
       sheetRows.push([{ v: `${d.resultTitle || ''} · ${members.length}명 · 지도교사:`.replace(/^ · /, '') }]);
       sheetRows.push(['연번', '학번', '이름', ...Array.from({ length: DAYS }, () => '/'), '비고'].map((v) => ({ v, s: STYLE.boxHead })));
       const lines = members.map((r, i) => [i + 1, studentNo(r), nameOf.get(studentNo(r)) || '']);
       for (let i = 0; i < 3; i++) lines.push([members.length + i + 1, '', '']); // 전입생을 손으로 적을 빈 줄
       for (const [n, no, name] of lines) sheetRows.push([{ v: n, s: STYLE.box }, { v: no, s: STYLE.box }, { v: name, s: STYLE.boxText }, ...Array.from({ length: WIDE - 3 }, () => ({ v: '', s: STYLE.box }))]);
+      attendance.push({ name: tabName(program, usedTabs), widths: [5, 8, 12, ...Array.from({ length: DAYS }, () => 4.3), 8], rowHeight: 21, print: true, rows: sheetRows });
     }
-    const attendance = sheetRows.length ? [{ name: MATCH_SHEETS.attendance, widths: [5, 8, 12, ...Array.from({ length: DAYS }, () => 4.3), 8], rowHeight: 21, print: true, breaks, rows: sheetRows }] : [];
     return buildXlsx([
       { name: MATCH_SHEETS.guide, widths: [100], rows: [
         note(`${d.title || '찜콩'} — 학생 대조표 (선생님 컴퓨터에만 두는 파일)`),
@@ -258,7 +273,7 @@
         note('② 찜콩 → 학교 설정 → 「명단 올리기」에서 이 파일을 고릅니다. 이름은 선생님 컴퓨터에서 떼어 내고 학년·반·번호만 찜콩에 올라갑니다.'),
         note('③ 코드를 발급한 뒤 「대조표 저장」을 누르면 코드가 채워진 이 파일을 다시 받습니다. 받은 파일을 바탕화면에 두고 계속 씁니다.'),
         note('④ 배정이 끝나면 결과 화면에서 「대조표에 결과 넣어 받기」를 누르거나, 「결과 엑셀」의 표를 복사해 [결과 붙여넣기] 시트 A1 칸에 붙입니다. 이름 옆 「배정 프로그램」이 채워집니다.'),
-        note('⑤ 찜콩에서 결과를 넣어 받은 파일에는 [출석부] 시트가 있습니다. 프로그램마다 한 장씩 나뉘어 있어 그대로 인쇄해 씁니다.'),
+        note('⑤ 찜콩에서 결과를 넣어 받은 파일에는 프로그램 이름으로 된 출석부 탭이 프로그램마다 하나씩 있습니다. 탭을 골라 그대로 인쇄해 씁니다.'),
         note('학생이 코드를 잃어버리면 학교 설정에서 그 학생만 다시 발급하고, [코드 붙여넣기] 시트에서 그 학번의 코드를 고쳐 적습니다(「대조표 저장」을 다시 받아도 됩니다).'),
         note('이 파일에는 이름과 코드가 함께 있습니다. 메신저·공유 폴더·찜콩 문의에 올리지 말고 선생님 컴퓨터에만 두세요. 다 쓴 뒤에는 지웁니다.'),
         note('시트 이름과 첫 줄(초록색 제목)은 바꾸지 마세요.'),
@@ -480,5 +495,5 @@
     return { roster, programs, settings: st.settings, limits: limitSheet ? lm.limits : null, errors, notes };
   }
 
-  return { SHEETS, MATCH_SHEETS, MATCH_CODES, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, buildAttendanceBook, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
+  return { SHEETS, MATCH_SHEETS, MATCH_CODES, tabName, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, buildAttendanceBook, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
 });

@@ -141,7 +141,7 @@
         const part = n > PER ? ` (${from + 1}~${from + cols.length}회)` : '';
         const rows = g.students.map((s, i) => [String(i + 1), s.no, s.name || '', ...cols.map(() => ''), '']);
         for (let i = 0; i < (m.blankRows || 0); i++) rows.push([String(g.students.length + i + 1), '', '', ...cols.map(() => ''), '']);
-        pages.push({ name: `${g.name} 출석부${part}`, sub: [m.title, g.place, `${g.students.length}명`, `지도교사: ${m.teacher || ''}`].filter(Boolean).join(' · '), head: ['연번', '학번', '이름', ...cols, '비고'], rows });
+        pages.push({ group: g.name, name: `${g.name} 출석부${part}`, sub: [m.title, g.place, `${g.students.length}명`, `지도교사: ${m.teacher || ''}`].filter(Boolean).join(' · '), head: ['연번', '학번', '이름', ...cols, '비고'], rows });
       }
     }
     return pages;
