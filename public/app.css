@@ -1379,3 +1379,16 @@ button.group-toggle[aria-expanded="true"]::before { content: '▾ '; }
 .banner.other-open { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .banner.other-open[hidden] { display: none; }
 .banner.other-open button { flex: none; }
+
+/* 학교 설정: 「학생 코드 받기」 칸과 발급 직후 안내창 */
+.code-get { background: var(--mint-soft, #e6f6f0); border-radius: 14px; padding: 14px 16px; margin: 4px 0 14px; }
+.code-get > b { display: block; margin-bottom: 8px; }
+.code-get .row { margin: 0; }
+details.code-danger { margin-top: 14px; }
+details.code-danger p { margin: 8px 0; color: var(--muted); }
+dialog.issued { max-width: 520px; }
+ol.issued-steps { list-style: none; margin: 12px 0 8px; padding: 0; display: grid; gap: 10px; }
+ol.issued-steps li { display: grid; gap: 6px; border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+ol.issued-steps li span { color: var(--muted); font-size: 0.92rem; }
+.issued-state { margin: 6px 0 12px; font-size: 0.92rem; font-weight: 600; color: var(--amber, #b7791f); }
+.issued-state.ok { color: var(--mint-dark, #0a5c45); }

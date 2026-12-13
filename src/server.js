@@ -2426,6 +2426,35 @@ function createApp(opts = {}) {
     audit(t.school_id, null, `teacher:${t.id}`, 'TEACHER_DEPT', `${x.name} → ${dept || '(없음)'}`);
     return { ok: true };
   });
+  // 선생님 비밀번호 초기화: 비밀번호도 복구 코드도 잃어버린 선생님에게 관리자가 임시 비밀번호를 만들어 준다.
+  // 관리자 본인의 비밀번호를 한 번 더 확인한다(열려 있는 관리자 화면만으로는 남의 계정을 못 연다). 같은 학교의 관리자 아닌 선생님만.
+  route('POST', '/api/teacher/school/teachers/:tid/reset-password', (ctx) => {
+    const t = needAdmin(ctx);
+    if (isDemo(t.school_id)) throw bad('체험 학교에서는 쓸 수 없습니다.');
+    const key = 'trecode:' + t.id;
+    if (isLocked(key, 5)) throw new HttpError(429, 'LOCKED', '여러 번 틀려 잠시 잠겼습니다. 5분 뒤 다시 시도해 주세요.');
+    const x = db.get('SELECT * FROM teachers WHERE id = ? AND school_id = ?', Number(ctx.params.tid), t.school_id);
+    if (!x) throw new HttpError(404, 'NOT_FOUND', '선생님을 찾을 수 없습니다.');
+    if (x.id === t.id) throw bad('내 비밀번호는 「검사 · 계정」의 「비밀번호 바꾸기」에서 바꿉니다.');
+    if (x.role === 'ADMIN') throw bad('관리자의 비밀번호는 초기화할 수 없습니다.');
+    const me = db.get('SELECT * FROM teachers WHERE id = ?', t.id);
+    const hash = crypto.scryptSync(String(ctx.body.password || '').slice(0, 200), me.pw_salt, 64);
+    if (!crypto.timingSafeEqual(hash, Buffer.from(me.pw_hash, 'hex'))) {
+      addFail(key, 5 * 60000);
+      throw new HttpError(401, 'BAD_PASSWORD', '내 비밀번호가 맞지 않습니다.');
+    }
+    fails.delete(key);
+    const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    const tempPassword = Array.from({ length: 14 }, () => ABC[crypto.randomInt(ABC.length)]).join('');
+    db.tx(() => {
+      setPassword(x.id, tempPassword); // 그 선생님이 열어 둔 화면은 모두 로그아웃된다
+      db.run('UPDATE teachers SET recovery_salt = NULL, recovery_hash = NULL WHERE id = ?', x.id); // 예전 복구 코드도 끝: 들어와서 새로 받는다
+      audit(t.school_id, null, `teacher:${t.id}`, 'PASSWORD_RESET', `${x.name} (${x.login_id})`);
+    });
+    // 비밀번호를 틀려 걸려 있던 로그인 잠금도 푼다(안 풀면 임시 비밀번호로도 한동안 못 들어간다)
+    for (const k of [...fails.keys()]) if (k === 'tlogin:' + x.login_id.toLowerCase() || k.startsWith('tlogin:' + x.login_id.toLowerCase() + ':')) fails.delete(k);
+    return { tempPassword }; // 원문은 이번 한 번만. 서버에는 되돌릴 수 없는 값만 남는다
+  });
   // 선생님 내보내기: 그 선생님의 모집·묶음은 관리자에게 넘어오고, 로그인은 바로 끊긴다
   route('POST', '/api/teacher/school/teachers/:tid/remove', (ctx) => {
     const t = needAdmin(ctx);
