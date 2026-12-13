@@ -61,9 +61,10 @@
   };
   let previewPortal = null; // 미리보기에서 '목록'이 갈 곳
   const toList = () => { if (!PREVIEW) location.href = '/s/' + info.schoolSlug; else if (previewPortal) location.href = previewPortal; };
-  const appbar = (withLogout) => el('header', { class: 'appbar' },
+  const appbar = (withLogout) => [el('header', { class: 'appbar' },
     el('div', { class: 'row' }, PREVIEW || info.schoolSlug ? el('button', { class: 'mini gray', 'aria-label': '모집 목록으로', onclick: toList }, '목록') : null, el('div', { class: 'appbar-title' }, info.title)),
-    withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null);
+    withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null),
+    withLogout && !PREVIEW ? otherOpenNote(info.schoolSlug) : null];
   const foot = () => (info.contact ? el('footer', { class: 'foot' }, `문의 · ${info.contact}`) : null);
   const actionBar = (...buttons) => [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar' }, el('div', { class: 'actionbar-in' }, buttons))];
 

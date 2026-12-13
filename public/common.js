@@ -241,3 +241,26 @@ function attachTips(root) {
 new MutationObserver((records) => {
   for (const r of records) for (const n of r.addedNodes) attachTips(n);
 }).observe(document.documentElement, { childList: true, subtree: true });
+
+/**
+ * 학생 화면 머리 아래: 같은 학교에 내가 아직 내지 않은 다른 신청이 열려 있으면 알려 준다.
+ * (한 신청의 화면에 머물러 있으면 새로 고쳐도 다음 신청이 보이지 않기 때문)
+ */
+const otherOpenNote = (() => {
+  let got = null, at = 0;
+  return (slug) => {
+    const box = el('div', { class: 'banner info other-open', hidden: true });
+    if (!slug) return box;
+    if (!got || Date.now() - at > 15000) { at = Date.now(); got = api('GET', '/api/public/schools/' + encodeURIComponent(slug)).catch(() => null); }
+    got.then((school) => {
+      if (!school || !school.me) return;
+      const todo = school.items.filter((it) => it.status === 'open' && !it.submitted && it.url !== location.pathname && it.alt !== location.pathname);
+      if (!todo.length) return;
+      const go = () => { location.href = todo.length === 1 ? todo[0].url : '/s/' + slug; };
+      box.append(el('span', {}, todo.length === 1 ? '다른 신청이 열려 있습니다 · ' + todo[0].title : '다른 신청 ' + todo.length + '개가 열려 있습니다'),
+        el('button', { class: 'mini', onclick: go }, todo.length === 1 ? '신청하러 가기' : '목록 보기'));
+      box.hidden = false;
+    });
+    return box;
+  };
+})();

@@ -1374,3 +1374,8 @@ button.group-toggle[aria-expanded="true"]::before { content: '▾ '; }
 .book-changed p { margin: 0; }
 .book-changed .row { margin-top: 4px; }
 .slip-help { margin: 4px 0 8px; color: var(--ink, inherit); line-height: 1.5; }
+
+/* 학생 화면: 다른 신청이 열려 있음을 알리는 띠 */
+.banner.other-open { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.banner.other-open[hidden] { display: none; }
+.banner.other-open button { flex: none; }

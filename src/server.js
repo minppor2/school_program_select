@@ -2527,7 +2527,7 @@ function createApp(opts = {}) {
         continue;
       }
       const status = publicStatus(r);
-      if (show.has(status)) items.push({ title: r.title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/r/${r.slug}`, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) });
+      if (show.has(status)) items.push({ title: r.title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/r/${r.slug}`, alt: r.group_key ? `/g/${r.group_key}` : null, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) }); // alt: 선착순 한 모집이 실제로 열리는 주소
     }
     return { schoolName: school.name, items,
       codeLogin: !!db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL LIMIT 1', school.id) || !!school.trial_claim, // 코드를 나눠 준 학교: 코드로 먼저 들어온다

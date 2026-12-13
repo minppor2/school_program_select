@@ -68,10 +68,11 @@
   };
   let previewPortal = null; // 미리보기에서 '목록'이 갈 곳
   const toList = (round) => { if (!PREVIEW) location.href = '/s/' + round.schoolSlug; else if (previewPortal) location.href = previewPortal; };
-  const appbar = (round, withLogout) =>
+  const appbar = (round, withLogout) => [
     el('header', { class: 'appbar' },
       el('div', { class: 'row' }, PREVIEW || round.schoolSlug ? el('button', { class: 'mini gray', 'aria-label': '모집 목록으로', onclick: () => toList(round) }, '목록') : null, el('div', { class: 'appbar-title' }, round.title)),
-      withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null);
+      withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null),
+    withLogout && !PREVIEW ? otherOpenNote(round.schoolSlug) : null];
   const progress = (now) => el('ol', { class: 'progress', 'aria-label': `3단계 중 ${now + 1}단계` },
     [0, 1, 2].map((i) => el('li', { class: i < now ? 'done' : i === now ? 'now' : '' })));
   const who = () => el('div', { class: 'who' }, sNo(me.student)); // 학생 화면에는 학번만(이름은 띄우지 않는다)
