@@ -443,7 +443,7 @@ function createApp(opts = {}) {
       }
     } else checks.push({
       ok: programs.length > 0 && students.length >= programs.length && !!fitTargets(round.id, students.length),
-      text: sum === students.length ? `인원 합계 ${sum} = 학생 ${students.length}` : students.length < programs.length ? `학생(${students.length}명)이 프로그램 수(${programs.length}개)보다 적습니다` : fitTargets(round.id, students.length) ? `자리 ${sum} · 학생 ${students.length} (학생 수에 맞춰 고르게 배정)` : sum < students.length ? `자리가 모자랍니다: 자리 ${sum} · 학생 ${students.length}` : `미리 배정한 학생이 많아 학생 ${students.length}명에 맞출 수 없습니다`,
+      text: sum === students.length ? `인원 합계 ${sum} = 학생 ${students.length}` : students.length < programs.length ? `학생(${students.length}명)이 프로그램 수(${programs.length}개)보다 적습니다` : fitTargets(round.id, students.length) ? `자리 ${sum} · 학생 ${students.length} (${sum > students.length ? '정원이 큰 프로그램부터 줄여 학생 수에 맞춤' : '인원이 적은 프로그램부터 최대 정원까지 늘려 맞춤'})` : sum < students.length ? `자리가 모자랍니다: 자리 ${sum} · 학생 ${students.length}` : `미리 배정한 학생이 많아 학생 ${students.length}명에 맞출 수 없습니다`,
     });
     let feasible = false;
     if (!isFcfs(round) && checks.every((c) => c.ok)) {
@@ -918,6 +918,8 @@ function createApp(opts = {}) {
       restrictions: rawRestrictionsOf(round.id).map((r) => ({ studentId: r.student_id, programId: r.program_id })),
       preassign: db.all('SELECT student_id, program_id FROM preassign WHERE round_id = ?', round.id).map((r) => ({ studentId: r.student_id, programId: r.program_id })),
       openChecks: round.status === 'PREP' ? openChecks(round) : null,
+      // 정원 합계 ≠ 학생 수일 때 배정에 쓸 프로그램별 인원(화면에서 바뀌는 곳을 미리 보여 주기 위한 것. 계산은 배정과 같은 fitTargets)
+      fit: round.status === 'PREP' && !isFcfs(round) ? fitTargets(round.id, students.length) : null,
       paused: round.status === 'PREP' && !!round.lottery_seed, // 접수를 시작했다가 준비로 돌아온 상태
       run: run ? { id: run.id, algorithm: run.algorithm, createdAt: run.created_at, publishedAt: run.published_at, verification: JSON.parse(run.verification) } : null,
     };
@@ -3260,8 +3262,13 @@ function createApp(opts = {}) {
       db.run('UPDATE schools SET trial_claim = 1 WHERE id = ?', schoolId); // 학생 공통 QR: 번호 자동 발급 · 바로 입장
       const year = now().getFullYear();
       const programs = (list) => list.map(([name, place, target]) => ({ name, description: '', place, target, maxCapacity: null }));
-      // 정원 합이 500명이 되도록 늘린다(추첨은 모두에게 자리가 있어야 배정된다)
-      const fit = (list) => { const sum = list.reduce((x, p) => x + p[2], 0); return list.map(([n, p, t], i) => [n, p, Math.ceil((t * students.length) / sum)]); };
+      // 정원 합이 학생 수(500명)와 꼭 같도록 비율대로 늘린다: 내림한 뒤 남는 자리는 소수점이 큰 순서로 1명씩(체험 화면에서 「정원 합계 ≠ 학생 수」 주의가 뜨지 않게)
+      const fit = (list) => {
+        const sum = list.reduce((x, p) => x + p[2], 0), raw = list.map((p) => (p[2] * students.length) / sum);
+        const t = raw.map(Math.floor); let left = students.length - t.reduce((a, b) => a + b, 0);
+        for (const i of raw.map((r, i) => i).sort((a, b) => (raw[b] - t[b]) - (raw[a] - t[a]) || a - b)) { if (left <= 0) break; t[i]++; left--; }
+        return list.map(([n, p], i) => [n, p, t[i]]);
+      };
       const make = async (title, mode, list, extra) => {
         const id = (await inner(ck, 'POST', '/api/teacher/rounds', { title, year, grade: 1 })).id;
         await inner(ck, 'PUT', `/api/teacher/rounds/${id}/mode`, { mode });

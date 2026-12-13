@@ -177,7 +177,7 @@ test('추첨 모집: 자리(배정 인원 합계)가 학생보다 많아도 접�
     await t('PUT', `${R}/school-students`, { students: numbers(1, 1, 6) });
     await t('PUT', `${R}/programs`, { programs: ['축구', '밴드', '코딩'].map((name) => ({ name, description: '', place: '', target: 4, maxCapacity: null })) }); // 자리 12 · 학생 6
     let r = (await t('GET', R)).data;
-    assert.deepEqual(r.openChecks.slice(0, 3).map((c) => [c.ok, c.text]), [[true, '명부 6명'], [true, '프로그램 3개'], [true, '자리 12 · 학생 6 (학생 수에 맞춰 고르게 배정)']]);
+    assert.deepEqual(r.openChecks.slice(0, 3).map((c) => [c.ok, c.text]), [[true, '명부 6명'], [true, '프로그램 3개'], [true, '자리 12 · 학생 6 (정원이 큰 프로그램부터 줄여 학생 수에 맞춤)']]);
     const pid = (name) => r.programs.find((p) => p.name === name).id;
     const sid = (n) => r.students.find((x) => x.number === n).id;
     // 축구에 3명을 미리 배정: 고르게 나눠도 축구는 3명보다 적어지지 않는다
