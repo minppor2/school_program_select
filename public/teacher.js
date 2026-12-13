@@ -1670,6 +1670,9 @@
   };
   window.addEventListener('beforeunload', (ev) => { if (progDraft) ev.preventDefault(); });
 
+  /** 「균등 분배」를 누르기 직전의 숫자(모집마다). 잘못 눌렀을 때 「되돌리기」로 돌려놓는다. 저장한 뒤에도 남는다 */
+  let balanceUndo = null; // { roundId, items: [{ name, target }] }
+
   function programsCard() {
     const box = msgBox();
     const editable = d.round.status === 'PREP';
@@ -1707,18 +1710,38 @@
         t[best]++;
       }
       if (t.some((v) => v < 1)) return box.replaceChildren(fail({ message: '학생 수가 프로그램 수보다 적습니다.' }));
+      if (rows.every((p, i) => p.target === t[i])) return box.replaceChildren(); // 이미 고르게 나뉘어 있으면 그대로
+      balanceUndo = { roundId: d.round.id, items: rows.map((p) => ({ name: p.name, target: p.target })) };
       rows.forEach((p, i) => { p.target = t[i]; });
       box.replaceChildren();
       touch();
       draw();
+      showUndo();
     };
+    // 되돌리기: 줄 순서와 이름이 그대로인 프로그램만 예전 숫자로(그 사이 지우거나 이름을 바꾼 줄은 건드리지 않는다)
+    const undoBtn = el('button', { class: 'mini gray undo-balance', onclick: () => {
+      const u = balanceUndo;
+      if (!u || u.roundId !== d.round.id) return;
+      rows.forEach((p, i) => { if (u.items[i] && u.items[i].name === p.name) p.target = u.items[i].target; });
+      balanceUndo = null;
+      box.replaceChildren();
+      touch();
+      draw();
+      showUndo();
+    } }, '되돌리기');
+    const showUndo = () => {
+      const u = editable && balanceUndo && balanceUndo.roundId === d.round.id ? balanceUndo : null;
+      undoBtn.hidden = !u;
+      undoBtn.title = u ? '균등 분배 전: ' + u.items.map((x) => (x.name || '이름 없음') + ' ' + (x.target == null ? '-' : x.target)).join(' · ') : '';
+    };
+    showUndo();
     draw();
     return el('section', { class: 'card' }, el('h2', {}, `② 프로그램 · ${d.programs.length}개`),
       tip(d.round.fcfs ? '정원은 먼저 신청한 순서로 받을 자리 수입니다. 차면 그 프로그램은 마감됩니다.' : '배정 인원은 이 프로그램에 배정할 학생 수이고, 최대 정원은 합계가 학생 수보다 적을 때 늘려 받을 수 있는 상한입니다(비우면 늘리지 않음).'),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit prog-edit' }, el('thead', {}, el('tr', {}, ['이름', '설명', '장소·준비물', capName, '최대 정원', ''].map((h) => el('th', { hidden: h === '최대 정원' && d.round.fcfs }, h)))), body)),
       el('div', { class: 'row prog-tools' },
         el('button', { class: 'mini gray', onclick: () => { rows.push({ name: '', description: '', place: '', target: null, maxCapacity: null }); touch(); draw(); } }, '+ 추가'),
-        el('button', { class: 'mini gray', onclick: balance, disabled: !d.students.length }, '균등 분배'), sumLine),
+        el('button', { class: 'mini gray', onclick: balance, disabled: !d.students.length }, '균등 분배'), undoBtn, sumLine),
       box,
       el('p', { class: 'row save-row' }, el('button', { onclick: action(box, async () => {
         if (!draftOf()) touch(); // 고친 것이 없어도 누르면 지금 표 그대로 저장한다
