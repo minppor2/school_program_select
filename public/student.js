@@ -340,6 +340,7 @@
   function renderForm(error) {
     watchClose();
     const n = me.maxPrefs;
+    const need = Math.max(1, Math.min(me.minPrefs || 1, n)); // 꼭 골라야 하는 지망 수
     if (!draft) draft = me.application && me.application.kind === 'SUBMITTED' ? [...me.application.prefs] : [];
     while (draft.length < n) draft.push(null);
     const keepScroll = window.scrollY;
@@ -347,13 +348,13 @@
     const rows = [];
     for (let i = 0; i < n; i++) {
       const sel = el('select', { 'aria-label': RANKS[i], onchange: () => { draft[i] = sel.value ? Number(sel.value) : null; redraw(); } },
-        el('option', { value: '' }, i === 0 ? '선택' : '선택 안 함'),
+        el('option', { value: '' }, i < need ? '선택' : '선택 안 함'),
         me.programs.map((p) => {
           const usedElsewhere = draft.some((v, j) => j !== i && v === p.id);
           return el('option', { value: String(p.id), disabled: usedElsewhere, selected: draft[i] === p.id }, p.name);
         }));
       const swap = (a, b) => { [draft[a], draft[b]] = [draft[b], draft[a]]; redraw(); };
-      rows.push(el('div', { class: (n > 1 ? 'rank' : 'rank plain') + (draft[i] ? ' filled' : '') }, el('span', { class: 'tag' }, RANKS[i], i === 0 ? el('small', {}, '필수') : null), sel,
+      rows.push(el('div', { class: (n > 1 ? 'rank' : 'rank plain') + (draft[i] ? ' filled' : '') }, el('span', { class: 'tag' }, RANKS[i], i < need ? el('small', {}, '필수') : null), sel,
         n > 1 ? el('button', { type: 'button', 'aria-label': `${RANKS[i]}을 위로`, disabled: i === 0 || !draft[i], onclick: () => swap(i, i - 1) }, '▲') : null,
         n > 1 ? el('button', { type: 'button', 'aria-label': `${RANKS[i]}을 아래로`, disabled: i === n - 1 || !draft[i], onclick: () => swap(i, i + 1) }, '▼') : null));
     }
@@ -363,11 +364,12 @@
       el('h1', {}, editing ? '희망 수정' : '희망 고르기'),
       me.round.deadlineAt ? el('p', {}, `마감 ${fmtShort(me.round.deadlineAt)}`) : null,
       me.taken && me.taken.length ? el('div', { class: 'banner info' }, '이미 배정받아 빠진 프로그램 · ' + me.taken.join(', ')) : null,
+      need > 1 ? el('div', { class: 'banner info' }, `${need}지망까지 모두 골라야 제출할 수 있습니다`) : null,
       el('section', { class: 'card' }, rows, gap ? el('div', { class: 'banner warn rank-gap', role: 'status' }, gap) : null, error ? fail(error) : null),
       me.group ? el('p', { class: 'muted' }, '다른 시간대에서 배정받은 프로그램은 자동으로 건너뜁니다.') : null,
       inquiryButton(PREVIEW, aboutMe), more(), foot(me.round),
       actionBar(editing ? el('button', { class: 'gray', onclick: () => { draft = null; renderMain(); } }, '취소') : null,
-        el('button', { class: 'primary', disabled: !draft[0] || !!gap, onclick: renderConfirm }, '제출')));
+        el('button', { class: 'primary', disabled: draft.slice(0, need).some((v) => !v) || !!gap, onclick: renderConfirm }, '제출')));
   }
   /** 고른 순위에 빈 곳이 있으면 무엇을 해야 하는지 알려 준다(자동으로 순위를 당기지 않는다). 문제없으면 빈 글자 */
   function rankGap() {

@@ -190,15 +190,23 @@
   // ── 신청(예매처럼): 프로그램을 누르면 바로 자리를 잡는다. 지망을 적지 않는다 ──
   let busy = false; // 신청을 보내는 중
   let flash = null; // 방금 신청의 결과 { ok, text }
-  /** 같은 영역의 다른 시간에 이미 신청한 프로그램 이름들 */
+  /** 겹침 기준 값: 같으면 중복해서 들을 수 없다(중복 불가 묶음이 같거나, 같은 영역에서 이름이 같거나) */
+  const dkOf = (slot, p) => p.dk || `n:${slot.area}:${norm(p.name)}`;
+  /** 다른 시간에 이미 신청한 프로그램: 겹침 기준 값 → 그 프로그램 이름 */
   function usedElsewhere(slot) {
-    const names = new Set();
+    const names = new Map();
     for (const other of view.slots) {
-      if (other.slug === slot.slug || other.area !== slot.area) continue;
+      if (other.slug === slot.slug) continue;
       const p = other.programs.find((x) => x.id === other.claim);
-      if (p) names.add(norm(p.name));
+      if (p) names.set(dkOf(other, p), p.name);
     }
     return names;
+  }
+  /** 이 프로그램과 중복해서 들을 수 없는, 이름이 다른 프로그램들 */
+  function clashNames(slot, p) {
+    const k = dkOf(slot, p), out = new Set();
+    for (const other of view.slots) if (other.slug !== slot.slug) for (const x of other.programs) if (dkOf(other, x) === k && norm(x.name) !== norm(p.name)) out.add(x.name);
+    return [...out];
   }
 
   const repick = new Set(); // 신청한 뒤 다시 고르는 중인 시간대
@@ -280,19 +288,21 @@
         el('button', { class: 'gray', disabled: busy, onclick: () => askRepick(() => { editing = true; ranks = [null, null, null]; flash = null; redraw(); }) }, '다시 고르기'));
     }
     const n = Math.min(3, slot.programs.length);
+    // 꼭 골라야 하는 지망 수: 아직 자리가 남은 프로그램(과 지금 내 자리)이 모자라면 그만큼만
+    const need = Math.max(1, Math.min(view.minPrefs || 1, slot.programs.filter((p) => p.left > 0 || p.id === slot.claim).length));
     const rows = [];
     for (let i = 0; i < n; i++) {
       const sel = el('select', { 'aria-label': RANKS[i], disabled: busy, onchange: () => { ranks[i] = sel.value ? Number(sel.value) : null; redraw(); } },
-        el('option', { value: '' }, i === 0 ? '선택' : '선택 안 함'),
+        el('option', { value: '' }, i < need ? '선택' : '선택 안 함'),
         slot.programs.map((p) => {
           const full = p.left <= 0 && p.id !== slot.claim;
           const taken = ranks.some((v, j) => j !== i && v === p.id);
           return el('option', { value: String(p.id), disabled: full || taken, selected: ranks[i] === p.id }, full ? `${p.name} · 마감` : `${p.name} · ${p.left}자리`);
         }));
-      rows.push(el('div', { class: 'rank plain' }, el('span', { class: 'tag' }, RANKS[i], i === 0 ? el('small', {}, '필수') : null), sel));
+      rows.push(el('div', { class: 'rank plain' }, el('span', { class: 'tag' }, RANKS[i], i < need ? el('small', {}, '필수') : null), sel));
     }
-    return el('section', { class: 'card', 'data-slug': slot.slug }, rows,
-      el('p', {}, el('button', { class: 'primary big', disabled: busy || !ranks.some((v) => v), onclick: () => askRanked(slot) }, '신청')),
+    return el('section', { class: 'card', 'data-slug': slot.slug }, need > 1 ? el('div', { class: 'banner info' }, `${need}지망까지 모두 골라야 신청할 수 있습니다`) : null, rows,
+      el('p', {}, el('button', { class: 'primary big', disabled: busy || ranks.filter((v) => v).length < need, onclick: () => askRanked(slot) }, '신청')),
       mine ? el('button', { class: 'link', onclick: () => { editing = false; redraw(); } }, '취소 · 지금 신청 그대로 두기') : null);
   }
 
@@ -378,13 +388,15 @@
       slot.programs.map((p) => {
         const isMine = p.id === slot.claim;
         const full = p.left <= 0 && !isMine;
-        const dup = !isMine && used.has(norm(p.name));
+        const dup = !isMine && used.has(dkOf(slot, p));
+        const clash = clashNames(slot, p);
         return el('button', {
           type: 'button', class: 'pick' + (isMine ? ' on' : '') + (full ? ' full' : ''), disabled: isMine || full || dup || busy,
           onclick: () => askClaim(slot, p),
         },
-          el('span', { class: 'grow' }, el('b', {}, p.name), [p.description, p.place].filter(Boolean).length ? el('small', {}, [p.description, p.place].filter(Boolean).join(' · ')) : null),
-          el('span', { class: 'left' }, isMine ? '신청 완료 ✓' : dup ? '다른 시간에 신청함' : full ? '마감' : `신청 가능 · ${p.left}자리`));
+          el('span', { class: 'grow' }, el('b', {}, p.name), [p.description, p.place].filter(Boolean).length ? el('small', {}, [p.description, p.place].filter(Boolean).join(' · ')) : null,
+            clash.length ? el('small', { class: 'clash' }, `중복 신청 불가 · ${clash.join(', ')}`) : null),
+          el('span', { class: 'left' }, isMine ? '신청 완료 ✓' : dup ? (norm(used.get(dkOf(slot, p))) === norm(p.name) ? '다른 시간에 신청함' : '중복 신청 불가') : full ? '마감' : `신청 가능 · ${p.left}자리`));
       }),
       mine ? el('button', { class: 'link', onclick: () => { repick.delete(slot.slug); redraw(); } }, '취소 · 지금 신청 그대로 두기') : null);
   }
@@ -407,6 +419,7 @@
       flash && flash.note ? el('div', { class: 'banner info' }, flash.note) : null,
       open.length && view.slots.length > 1 ? el('div', { class: todo ? 'banner warn' : 'banner ok' }, todo ? `아직 신청하지 않은 시간 ${todo}개` : '모두 신청했습니다') : null,
       view.slots.map(slotCard),
+      open.length && view.slots.length > 1 ? el('p', { class: 'muted' }, '같은 프로그램은 한 번만 들을 수 있습니다. 이름이 같거나 ‘중복 신청 불가’로 적힌 프로그램은 중복해서 신청할 수 없습니다.') : null,
       open.length ? el('p', { class: 'muted' }, '먼저 신청한 순서로 자리가 정해집니다. 신청하지 않으면 마감 뒤 남은 자리에 배정됩니다.') : null,
       inquiryButton(PREVIEW, aboutMe), foot());
     watch(open.length > 0 || view.slots.some((s) => ['scheduled', 'closed', 'paused', 'before'].includes(s.status)));

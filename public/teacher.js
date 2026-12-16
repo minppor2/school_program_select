@@ -670,6 +670,7 @@
       const slots = preview.base.slots.map((s) => (s.slug === slug ? { ...s, programs: list } : s));
       const payload = { ...groupPayload(preview.base.info, slots), focus: slug };
       payload.view.ranked = !!d.round.ranked; // 1~3지망을 적어 내는 선착순
+      payload.view.minPrefs = d.round.minPrefs || 1;
       if (preview.tab !== 'result') for (const s of payload.view.slots) s.status = previewStatus(); // 마감했으면 마감 화면
       return showPreview('group', payload, () => pushPreview(rows));
     }
@@ -681,7 +682,7 @@
       round: { auth: d.round.authMode, slug: 'preview', schoolName: teacher.schoolName, year: d.round.year, title: d.round.title, groupKey: null, contact: d.round.contact, deadlineAt: d.round.deadlineAt, openAt: d.round.openAt, viewUntil: d.round.viewUntil, notice: '', status: state },
       student: (({ grade, class: c, number }) => ({ grade, class: c, number, name: '' }))(shown || d.students.slice().sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number)[0] || { grade: 1, class: 1, number: 1 }), // 화면에는 학번만
       programs: list.map((p) => ({ id: p.id, name: p.name, description: p.description, place: p.place })),
-      maxPrefs: Math.min(d.round.maxPrefs || 3, list.length), taken: [], group: null,
+      maxPrefs: Math.min(d.round.maxPrefs || 3, list.length), minPrefs: Math.min(d.round.minPrefs || 1, list.length), taken: [], group: null,
       application: shown && shown.app ? { kind: shown.app.kind, prefs: shown.app.prefs, version: shown.app.version, acceptedAt: shown.app.acceptedAt, receipt: '', byTeacher: !!shown.app.enteredBy, unsubmitted: /^미제출/.test(shown.app.note || '') } : null,
       result: got ? { programName: got.name, place: got.place } : null,
     } });
@@ -829,7 +830,7 @@
           justMade = r.id;
           openRound(r.id);
         }) }, '만들기')),
-        teacher.codeOnly ? null : el('label', { class: 'inline' }, free, '자유학기'),
+        el('label', { class: 'inline' }, free, '자유학기'),
         freeBox),
       assure, recoveryNote);
     if (focusNew) { focusNew = false; title.scrollIntoView({ block: 'center' }); title.focus(); }
@@ -881,12 +882,13 @@
     const many = G.group.terms > 1;
     const slots = [];
     let id = 0;
+    const packs = clashPacks();
     for (let term = 1; term <= G.group.terms; term++) {
       for (const area of AREAS) {
         const rows = draft[area].filter((p) => String(p.name || '').trim() && String(p.time || '').trim() && (cohorts.length === 1 || p.cohort === cohort.name));
         for (const time of [...new Set(rows.map((p) => p.time.trim()))]) {
           slots.push({ slug: `${term}|${area}|${time}`, label: `${many ? term + '기 ' : ''}${area} ${time}`, area, deadlineAt: G.group.settings.deadlineAt,
-            programs: rows.filter((p) => p.time.trim() === time).map((p) => ({ id: ++id, name: p.name.trim(), description: p.description || '', place: p.place || '', capacity: p.capacity || 0, left: p.capacity || 0 })) });
+            programs: rows.filter((p) => p.time.trim() === time && (!p.term || p.term === term)).map((p) => ({ id: ++id, dk: packs.keyOf(p.name) ? 'd:' + packs.keyOf(p.name) : undefined, name: p.name.trim(), description: p.description || '', place: p.place || '', capacity: p.capacity || 0, left: p.capacity || 0 })) });
         }
       }
     }
@@ -907,7 +909,8 @@
       closePreview();
       return mount(root, topBar(true), el('h1', {}, G.group.title), box, groupCard(list));
     }
-    draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p }))]));
+    draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
+    sessionDraws = [];
     if (!G.group.cohorts.some((c) => c.name === previewCohort)) previewCohort = G.group.cohorts[0].name;
     const ready = G.checks.every((c) => c.ok);
     mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, (title, year, grade) => saveSetup({ title, year, grade })), box,
@@ -967,6 +970,15 @@
 
   /** ② 명부: 한 번만 넣으면 반 나누기대로 시간대마다 자동으로 들어간다 */
   function groupRosterCard() {
+    if (G.group.settings.authMode === 'SCHOOL') {
+      const many = G.group.cohorts.length > 1;
+      return el('section', { class: 'card' }, el('h2', {}, `② 명부 · ${G.roster.count}명`),
+        G.roster.count
+          ? el('div', { class: 'banner ok' }, many ? G.group.cohorts.map((c) => `${c.name}반 ${cohortSize(c)}명`).join(' · ') : G.roster.classes.map(([n, k]) => `${n}반 ${k}명`).join(' · '))
+          : el('div', { class: 'banner warn' }, `학교 설정에 ${gradeName(G.group.grade)} 학번이 없습니다`),
+        el('p', { class: 'muted' }, `학교 설정에 등록한 ${gradeName(G.group.grade)} 학번을 그대로 씁니다 · 학생은 학교 신청코드로 들어옵니다`),
+        el('p', {}, el('button', { class: 'gray', onclick: () => { location.hash = 'school'; renderSchool(); } }, '학교 설정 열기')));
+    }
     const card = rosterCard({ count: G.roster.count, save: (csv) => saveSetup({ csv }) });
     if (G.roster.count) {
       const many = G.group.cohorts.length > 1;
@@ -977,72 +989,136 @@
     return card;
   }
 
-  /** ③④ 수업 표: 한 줄이 수업 하나(프로그램 · 요일교시 · 반 · 정원). 같은 프로그램을 여러 줄 적으면 여러 시간에 열린다 */
+  /** 이름 견주기(띄어쓰기·대소문자 무시) */
+  const nameKey = (v) => String(v || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+  const allRows = () => AREAS.flatMap((a) => draft[a]);
+  /** 이 프로그램과 중복 불가로 고른 프로그램 이름들(이름이 같은 줄은 함께 본다) */
+  const clashOf = (p) => {
+    const k = nameKey(p.name), seen = new Set(), out = [];
+    if (!k) return out;
+    const known = new Set(allRows().map((x) => nameKey(x.name)));
+    for (const x of allRows()) if (nameKey(x.name) === k) for (const n of x.clash || []) if (nameKey(n) !== k && known.has(nameKey(n)) && !seen.has(nameKey(n))) { seen.add(nameKey(n)); out.push(n); }
+    return out;
+  };
+  /** 중복 불가를 따라가며 모은 묶음들(가↔나, 나↔다 이면 가·나·다 가운데 하나만). 이름 값 → 묶음 값 */
+  function clashPacks() {
+    const parent = new Map();
+    const find = (x) => { if (!parent.has(x)) parent.set(x, x); while (parent.get(x) !== x) x = parent.get(x); return x; };
+    for (const p of allRows()) for (const n of clashOf(p)) { const x = find(nameKey(p.name)), y = find(nameKey(n)); if (x !== y) parent.set(x < y ? y : x, x < y ? x : y); }
+    const packs = new Map();
+    for (const p of allRows()) { const k = nameKey(p.name); if (!k || !parent.has(k)) continue; const r = find(k); if (!packs.has(r)) packs.set(r, new Map()); packs.get(r).set(k, p.name.trim()); }
+    return { keyOf: (name) => { const k = nameKey(name); return parent.has(k) && packs.get(find(k)).size > 1 ? find(k) : ''; }, packs: [...packs.values()].filter((m) => m.size > 1).map((m) => [...m.values()]) };
+  }
+  let sessionDraws = []; // 수업 표(주제선택·진로탐색)를 다시 그리는 함수들: 한쪽에서 고른 중복 불가가 다른 쪽에도 바로 보인다
+  const drawSessions = () => { for (const f of sessionDraws) f(); };
+
+  /** ③④ 수업 표: 한 줄이 수업 하나. 프로그램 이름만 있어도 저장된다(요일·교시와 정원은 접수 전까지 채운다) */
   function sessionsCard(area, mark) {
     const box = msgBox();
     const rows = draft[area];
     const cohorts = G.group.cohorts;
     const many = cohorts.length > 1;
+    const multi = G.group.terms > 1; // 기가 여럿이면 수업마다 몇 기인지 고른다
     const body = el('tbody', {});
     const sums = el('div', {});
+    const ready = (p) => String(p.name || '').trim() && String(p.time || '').trim() && Number.isInteger(p.capacity);
     const drawSums = () => {
-      // 반·시간마다 정원 합계가 그 반 학생 수 이상이어야 모두 들어간다
+      // 반·시간·기마다 정원 합계가 그 반 학생 수 이상이어야 모두 들어간다
       const lines = [];
+      const blank = rows.filter((p) => String(p.name || '').trim() && !ready(p)).length;
+      if (blank) lines.push({ ok: false, text: `요일·교시나 정원이 빠진 수업 ${blank}개 · 접수를 시작하기 전에 채워 주세요` });
       for (const c of cohorts) {
-        const mine = rows.filter((p) => String(p.name || '').trim() && String(p.time || '').trim() && (!many || p.cohort === c.name));
+        const mine = rows.filter((p) => ready(p) && (!many || p.cohort === c.name));
         for (const time of [...new Set(mine.map((p) => p.time.trim()))]) {
-          const sum = mine.filter((p) => p.time.trim() === time).reduce((a, p) => a + (Number.isInteger(p.capacity) ? p.capacity : 0), 0);
-          const kinds = mine.filter((p) => p.time.trim() === time).length;
-          lines.push({ ok: sum >= cohortSize(c) && kinds >= G.group.terms, text: `${many ? c.name + '반 ' : ''}${time} · 수업 ${kinds}개 · 정원 ${sum} / 학생 ${cohortSize(c)}` });
+          for (let term = 1; term <= G.group.terms; term++) {
+            const here = mine.filter((p) => p.time.trim() === time && (!p.term || p.term === term));
+            const sum = here.reduce((n, p) => n + p.capacity, 0);
+            lines.push({ ok: here.length > 0 && sum >= cohortSize(c), text: `${multi ? term + '기 ' : ''}${many ? c.name + '반 ' : ''}${time} · 수업 ${here.length}개 · 정원 ${sum} / 학생 ${cohortSize(c)}` });
+          }
         }
       }
+      for (const names of clashPacks().packs) lines.push({ ok: true, text: `중복 불가 · ${names.join(' · ')} 가운데 하나만` });
       sums.replaceChildren(...lines.map((l) => el('div', { class: 'banner ' + (l.ok ? 'ok' : 'warn') }, l.text)));
     };
     const changed = () => { drawSums(); draftPreview(); };
+    /** 중복 불가 넣기·빼기: 이름이 같은 줄 모두에, 그리고 상대 프로그램 쪽에도 똑같이 적는다 */
+    const link = (p, other, on) => {
+      const set = (name, target) => { for (const x of allRows()) if (nameKey(x.name) === nameKey(name)) { x.clash = (x.clash || []).filter((n) => nameKey(n) !== nameKey(target)); if (on) x.clash.push(target); } };
+      set(p.name, other); set(other, p.name.trim());
+      drawSessions();
+    };
+    /** 프로그램 이름을 고치면, 그 이름을 가리키던 중복 불가도 따라 바꾼다 */
+    const rename = (p, v) => {
+      const from = p.was || p.name;
+      p.name = v;
+      if (!v.trim()) { p.was = from; return; }
+      delete p.was;
+      if (!nameKey(from) || nameKey(from) === nameKey(v) || allRows().some((x) => x !== p && nameKey(x.name) === nameKey(from))) return;
+      for (const x of allRows()) if (x.clash) x.clash = x.clash.map((n) => (nameKey(n) === nameKey(from) ? v.trim() : n));
+    };
+    const clashCell = (p) => {
+      const chosen = clashOf(p);
+      const skip = new Set([nameKey(p.name), ...chosen.map(nameKey)]);
+      const options = [];
+      for (const x of allRows()) { const k = nameKey(x.name); if (k && !skip.has(k)) { skip.add(k); options.push(x.name.trim()); } }
+      return el('td', { class: 'clash-cell' },
+        chosen.map((n) => el('button', { class: 'chip', type: 'button', 'aria-label': `${n} 중복 불가에서 빼기`, title: '누르면 뺍니다', onclick: () => link(p, n, false) }, el('span', {}, n), el('span', { 'aria-hidden': 'true' }, '×'))),
+        el('select', { 'aria-label': '중복 불가 프로그램 고르기', disabled: !nameKey(p.name) || !options.length, onchange: (ev) => { if (ev.target.value) link(p, ev.target.value, true); } },
+          el('option', { value: '' }, chosen.length ? '+ 더 고르기' : '고르기'), options.map((n) => el('option', { value: n }, n))));
+    };
     const draw = () => {
       body.replaceChildren(...rows.map((p, i) => {
         const inp = (key, ph, type = 'text') => el('input', { type, inputmode: type === 'number' ? 'numeric' : null, value: p[key] == null ? '' : String(p[key]), placeholder: ph, 'aria-label': ph,
-          oninput: (ev) => { p[key] = type === 'number' ? intOrNull(ev.target.value) : ev.target.value; changed(); } });
-        return el('tr', {}, el('td', {}, inp('name', '프로그램')), el('td', {}, inp('time', '예: 월2,3')),
-          many ? el('td', {}, el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c) => el('option', { value: c.name, selected: p.cohort === c.name }, c.name)))) : null,
-          el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')), el('td', {}, inp('description', '설명')),
-          el('td', {}, el('button', { class: 'mini danger', 'aria-label': '삭제', onclick: () => { rows.splice(i, 1); draw(); } }, '삭제')));
+          oninput: (ev) => { if (key === 'name') rename(p, ev.target.value); else p[key] = type === 'number' ? intOrNull(ev.target.value) : ev.target.value; changed(); },
+          onchange: key === 'name' ? () => drawSessions() : null });
+        return el('tr', {}, multi ? el('td', {}, el('select', { 'aria-label': '기', onchange: (ev) => { p.term = Number(ev.target.value); changed(); } }, [[0, '모든 기'], ...Array.from({ length: G.group.terms }, (_, k) => [k + 1, `${k + 1}기`])].map(([v, l]) => el('option', { value: String(v), selected: (p.term || 0) === v }, l)))) : null,
+          el('td', {}, inp('name', '프로그램')),
+          many ? el('td', {}, el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c) => el('option', { value: c.name, selected: p.cohort === c.name }, `${c.name} · ${showClasses(c.classes)}반`)))) : null,
+          clashCell(p),
+          el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')), el('td', {}, inp('description', '설명')),
+          el('td', {}, el('button', { class: 'mini danger', 'aria-label': '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '삭제')));
       }));
       changed();
     };
-    const blank = () => ({ name: '', time: '', cohort: cohorts[0].name, capacity: null, place: '', description: '' });
-    const paste = el('textarea', { rows: '5', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구\t월2,3\tA\t20\t과학실1\n생태세밀화 탐구\t월5,6\tB\t20\t과학실1' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
+    sessionDraws.push(draw);
+    const blank = () => ({ name: '', time: '', cohort: cohorts[0].name, term: multi ? 1 : 0, capacity: null, place: '', description: '', clash: [] });
+    const termOf = (v) => { const n = Number(String(v || '').replace(/\D/g, '')); return Number.isInteger(n) && n >= 1 && n <= G.group.terms ? n : 0; };
+    const paste = el('textarea', { rows: '5', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구 1기\t월2,3\tA\t20\t과학실1\t1\n생태세밀화 탐구 2기\t월2,3\tA\t20\t과학실1\t2' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
     draw();
+    const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
     return el('section', { class: 'card' }, el('h2', {}, `${area} · 수업 ${G.group.programs[area].length}개`),
-      el('div', { class: 'table-wrap' }, el('table', { class: 'edit' },
-        el('thead', {}, el('tr', {}, ['프로그램', '요일·교시', many ? '반' : null, '정원', '장소', '설명', ''].filter((h) => h !== null).map((h) => el('th', {}, h)))), body)),
+      el('p', { class: 'muted' }, `프로그램 이름만 적어도 저장됩니다. 요일·교시, 정원, 장소, 설명은 나중에 채워도 됩니다.${many ? ' 반마다 프로그램이 다르면 줄을 따로 적습니다. 학생에게는 자기 반의 프로그램만 보입니다.' : ''}`),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
+        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], many ? ['반', 'c-cohort'] : null, ['중복 불가', 'c-dup'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['설명', 'c-desc'], ['', 'c-del']].filter((h) => h !== null).map(([h, c]) => el('th', { class: c }, h)))), body)),
       el('div', { class: 'row' },
-        el('button', { class: 'gray', onclick: () => { rows.push(blank()); draw(); } }, '+ 수업 추가'),
-        el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); draw(); } }, '+ 같은 프로그램 한 번 더')),
+        el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
+        el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더')),
       el('details', {}, el('summary', {}, '엑셀에서 붙여넣기'),
-        el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소 순서`),
+        el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''} 순서 · 프로그램 이름 말고는 비워도 됩니다 · 중복 불가는 붙여넣은 뒤 표에서 고릅니다`),
         paste,
         el('p', {}, el('button', { class: 'gray', onclick: () => {
           const read = paste.value.split('\n').map((line) => line.split(/\t|,(?![0-9])/).map((v) => v.trim())).filter((c) => c[0]);
           if (!read.length) return box.replaceChildren(fail({ message: '붙여넣은 내용이 없습니다.' }));
+          const keep = new Map(rows.map((p) => [nameKey(p.name), clashOf(p)])); // 이름이 그대로인 프로그램은 골라 둔 중복 불가를 지킨다
           rows.splice(0, rows.length, ...read.map((c) => (many
-            ? { name: c[0], time: c[1] || '', cohort: (cohorts.find((x) => x.name === (c[2] || '').replace(/반$/, '')) || cohorts[0]).name, capacity: intOrNull(c[3] || ''), place: c[4] || '', description: '' }
-            : { name: c[0], time: c[1] || '', cohort: cohorts[0].name, capacity: intOrNull(c[2] || ''), place: c[3] || '', description: '' })));
+            ? { name: c[0], time: c[1] || '', cohort: (cohorts.find((x) => x.name === (c[2] || '').replace(/반$/, '')) || cohorts[0]).name, capacity: intOrNull(c[3] || ''), place: c[4] || '', term: multi ? termOf(c[5]) : 0, description: '', clash: keep.get(nameKey(c[0])) || [] }
+            : { name: c[0], time: c[1] || '', cohort: cohorts[0].name, capacity: intOrNull(c[2] || ''), place: c[3] || '', term: multi ? termOf(c[4]) : 0, description: '', clash: keep.get(nameKey(c[0])) || [] })));
           box.replaceChildren();
-          draw();
+          drawSessions();
         } }, '표에 넣기'))),
+      el('p', { class: 'muted' }, '이름이 같은 프로그램은 한 학생이 한 번만 들을 수 있습니다. 이름이 달라도 함께 들으면 안 되는 프로그램은 「중복 불가」에서 고릅니다(여러 개 가능 · 주제선택과 진로탐색에 걸쳐서도 됩니다). 고르면 상대 프로그램에도 똑같이 적힙니다.'),
       sums, box,
       el('p', {}, el('button', { onclick: action(box, async () => {
-        await saveSetup({ programs: { [area]: rows.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time, cohort: p.cohort, capacity: p.capacity, place: p.place, description: p.description })) } });
+        // 중복 불가는 두 표에 걸쳐 있으므로 주제선택·진로탐색을 함께 저장한다
+        await saveSetup({ programs: Object.fromEntries(AREAS.map((x) => [x, send(draft[x])])) });
         await renderRounds();
       }) }, '저장')));
   }
 
-  /** ⑤ 설정: 입장 방법 · 시작·마감 시각 · 문의처 · 안내문. 모든 시간대에 함께 들어간다 */
   function groupSettingsCard() {
     const box = msgBox();
     const s = G.group.settings;
-    const mode = el('select', { id: 'gAuth' }, [['NAME', '학번 + 이름'], ['PIN', '학번 + 이름 + 입장 번호']].map(([v, l]) => el('option', { value: v, selected: s.authMode === v }, l)));
+    const mode = el('select', { id: 'gAuth', disabled: !!teacher.codeOnly }, (teacher.codeOnly ? [['SCHOOL', '학교 신청코드']] : [['SCHOOL', '학교 신청코드'], ['NAME', '학번 + 이름'], ['PIN', '학번 + 이름 + 입장 번호']]).map(([v, l]) => el('option', { value: v, selected: s.authMode === v }, l)));
     const lock = el('input', { type: 'checkbox', checked: !!s.deviceLock });
     const openAt = el('input', { type: 'datetime-local', id: 'gOpen', value: toLocalInput(s.openAt) });
     const deadline = el('input', { type: 'datetime-local', id: 'gDeadline', value: toLocalInput(s.deadlineAt) });
@@ -1051,7 +1127,7 @@
     notice.value = s.notice || '';
     const cohortPick = G.group.cohorts.length > 1 ? el('select', { id: 'gPreview', onchange: (ev) => { previewCohort = ev.target.value; draftPreview(); } },
       G.group.cohorts.map((c) => el('option', { value: c.name, selected: c.name === previewCohort }, `${c.name}반 학생 화면`))) : null;
-    return el('section', { class: 'card' }, el('h2', {}, `⑤ 설정 · ${s.authMode === 'PIN' ? '입장 번호' : '학번+이름'}${s.deadlineAt ? ` · 마감 ${fmtShort(s.deadlineAt)}` : ''}`),
+    return el('section', { class: 'card' }, el('h2', {}, `⑤ 설정 · ${s.authMode === 'PIN' ? '입장 번호' : s.authMode === 'SCHOOL' ? '학교 신청코드' : '학번+이름'}${s.deadlineAt ? ` · 마감 ${fmtShort(s.deadlineAt)}` : ''}`),
       el('label', { for: 'gAuth' }, '입장 방법'), mode,
       s.authMode === 'PIN' && s.entryPin ? el('div', { class: 'pin' }, el('span', { class: 'muted' }, '입장 번호'), el('b', {}, s.entryPin)) : null,
       el('label', { class: 'inline' }, lock, '처음 접속한 기기에서만 신청'),
@@ -1120,9 +1196,22 @@
     }) }, '모두 공개'));
     if (has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
       // 학생마다 시간대별 배정 프로그램을 한 줄로
+      const names = await pickNames(); // 이름을 저장하지 않는 서버: 대조표(엑셀)를 골라 이 컴퓨터에서만 이름을 넣는다
+      if (names === false) return;
       const t = await api('GET', `/api/teacher/groups/${key}/table`);
-      download(`${t.title}_전체_배정표.csv`, toCsvText([['학년', '반', '번호', '이름', ...t.slots], ...t.rows.map((s) => [s.grade, s.class, s.number, s.name, ...t.slots.map((k) => s.programs[k] || '')])]));
+      download(`${t.title}_전체_배정표.csv`, toCsvText([['학년', '반', '번호', '이름', ...t.slots], ...t.rows.map((s) => [s.grade, s.class, s.number, s.name || (names ? names.get(sKey(s)) || '' : ''), ...t.slots.map((k) => s.programs[k] || '')])]));
     }) }, '전체 배정표'));
+    if (list[0].configured && has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
+      // 자유학기 운영 사이트에 그대로 올리는 파일: 한 줄 = 학생 한 명의 수업 하나
+      const names = await pickNames();
+      if (names === false) return;
+      const t = await api('GET', `/api/teacher/groups/${key}/table`);
+      if (!t.lessons.length) throw new Error('아직 배정된 시간대가 없습니다.');
+      const head = ['기', '영역', '요일·교시', '반 묶음', '프로그램', '장소', '정원', '학년', '반', '번호', '이름'];
+      downloadBlob(`${t.year} ${t.title}_자유학기_수강배정.xlsx`, xlsxBlob(WorkbookForm.buildXlsx([{ name: '수강 배정', widths: [5, 10, 10, 8, 22, 16, 6, 6, 5, 6, 12], freeze: 1,
+        rows: [head, ...t.lessons.map((x) => [x.term, x.area, x.time, x.cohort, x.program, x.place, x.capacity, x.grade, x.class, x.number, x.name || (names ? names.get(sKey(x)) || '' : '')])] }])));
+      if (t.pending.length) await tell(`아직 배정하지 않은 시간대 ${t.pending.length}개는 빠져 있습니다`);
+    }) }, '자유학기 사이트용 엑셀'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -1397,6 +1486,21 @@
   }
 
   // ───────── 준비 ─────────
+  /** 필수 지망: 지망마다 밀어서 켜고 끄는 스위치(초록 = 필수, 빨강 = 선택). 1지망은 늘 필수. 3지망을 켜면 2지망도 켜지고, 2지망을 끄면 3지망도 꺼진다 */
+  function needSwitches(box) {
+    const need = d.round.minPrefs || 1;
+    const locked = d.round.status !== 'PREP';
+    const sw = (rank) => {
+      const on = need >= rank;
+      return el('div', { class: 'need-item' }, el('span', { class: 'need-rank' }, `${rank}지망`),
+        el('button', { type: 'button', class: 'switch' + (on ? ' on' : ''), role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-label': `${rank}지망 필수`, disabled: rank === 1 || locked,
+          onclick: action(box, async () => { await api('PUT', `${base()}/min-prefs`, { count: on ? rank - 1 : rank }); await refresh(); }) }, el('span', { class: 'knob' })),
+        el('span', { class: 'need-state' + (on ? ' on' : '') }, on ? '필수' : '선택'));
+    };
+    return el('div', { class: 'need-prefs' }, el('div', { class: 'need-title' }, '꼭 골라야 하는 지망'), el('div', { class: 'need-row' }, sw(1), sw(2), sw(3)),
+      el('div', { class: 'muted small' }, need === 1 ? '1지망만 꼭 고르고, 2·3지망은 골라도 되고 안 골라도 됩니다' : `${need}지망까지 모두 골라야 제출됩니다` + (locked ? ' · 준비 단계에서만 바꿉니다' : '')));
+  }
+
   /**
    * 신청 방식: 희망 조사·추첨(1~3지망을 받아 추첨)과 선착순(먼저 신청한 순서로 자리를 잡는다) 가운데 고른다.
    * 선착순은 학생 화면이 예매처럼 바뀐다: 신청 가능 / 마감, 누르면 바로 신청.
@@ -1420,6 +1524,7 @@
       now === 'LOTTERY' ? el('label', { class: 'inline one-pref' }, el('input', { type: 'checkbox', checked: d.round.maxPrefs === 1, disabled: d.round.status !== 'PREP', onchange: action(box, async (ev) => {
         await api('PUT', `${base()}/max-prefs`, { count: d.round.maxPrefs === 1 ? 3 : 1 }); await refresh();
       }) }), '1지망만 받기 (단일 추첨)') : null,
+      (now === 'LOTTERY' && d.round.maxPrefs !== 1) || now === 'RANKED' ? needSwitches(box) : null,
       box);
   }
   function prepNext() {
@@ -2161,9 +2266,11 @@
       const names = await pickNames(); if (names === false) return;
       const nameOf = (x) => (names ? names.get(sKey(x)) || '' : x.name || '');
       namedNote(names, d.students);
-      const rows = d.students.slice().sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number).map((x) => [x.grade, x.class, x.number, nameOf(x), x.result ? pName(x.result.programId) : '미배정', x.result ? (d.programs.find((p) => p.id === x.result.programId) || {}).place || '' : '']);
+      const ranks = d.round.fcfs && !d.round.ranked ? 0 : d.round.maxPrefs === 1 ? 1 : 3; // 낸 지망 칸 수(선착순 하나 누르기는 없음)
+      const wroteOf = (x) => (x.app && x.app.kind === 'SUBMITTED' ? (d.round.ranked && x.app.wish && x.app.wish.length ? x.app.wish : x.app.prefs) : []);
+      const rows = d.students.slice().sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number).map((x) => [x.grade, x.class, x.number, nameOf(x), x.result ? pName(x.result.programId) : '미배정', x.result ? (d.programs.find((p) => p.id === x.result.programId) || {}).place || '' : '', ...Array.from({ length: ranks }, (_, k) => (wroteOf(x)[k] ? pName(wroteOf(x)[k]) : ''))]);
       const tag = d.round.status === 'PUBLISHED' ? '' : '(미확정)';
-      downloadBlob(`${d.round.title}_학생별_배정결과${tag}.xlsx`, xlsxBlob(WorkbookForm.buildXlsx([{ name: '학생별 배정 결과', widths: [6, 5, 6, 12, 20, 16], freeze: 1, rows: [['학년', '반', '번호', '이름', '배정 프로그램', '장소'], ...rows] }])));
+      downloadBlob(`${d.round.title}_학생별_배정결과${tag}.xlsx`, xlsxBlob(WorkbookForm.buildXlsx([{ name: '학생별 배정 결과', widths: [6, 5, 6, 12, 20, 16, ...Array.from({ length: ranks }, () => 18)], freeze: 1, rows: [['학년', '반', '번호', '이름', '배정 프로그램', '장소', ...Array.from({ length: ranks }, (_, k) => `${k + 1}지망`)], ...rows] }])));
     };
     const box = msgBox();
     const draft = d.round.status === 'PUBLISHED' ? '' : ' (미확정)';
@@ -2546,6 +2653,16 @@
         }) }, '← 접수 중으로 돌아가기')));
   }
 
+  /** 학생이 낸 지망을 순위와 함께: "1지망 가 · 2지망 나 · 3지망 다". 선착순 · 1~3지망은 적어 낸 순서와 자리를 잡은 곳을 함께 보여 준다 */
+  function prefLine(s, pName) {
+    const chip = (rank, id, got) => el('span', { class: 'pref-chip' + (got ? ' on' : '') }, el('small', {}, rank), pName(id), got ? el('small', { class: 'got' }, '신청됨') : null);
+    if (d.round.ranked) {
+      const wish = s.app.wish && s.app.wish.length ? s.app.wish : null;
+      return el('span', { class: 'pref-chips' }, wish ? wish.map((id, k) => chip(`${k + 1}지망`, id, id === s.app.prefs[0])) : chip('신청', s.app.prefs[0], true));
+    }
+    if (d.round.fcfs) return pName(s.app.prefs[0]);
+    return el('span', { class: 'pref-chips' }, s.app.prefs.map((id, k) => chip(d.round.maxPrefs === 1 ? '1지망' : `${k + 1}지망`, id, false)));
+  }
   let pendFilter = { grade: 0, cls: 0 }; // 미제출 목록에서 골라 보는 학년·반(0 = 모두)
   function pendingCard() {
     const box = msgBox();
@@ -2553,7 +2670,7 @@
     const done = d.students.filter((s) => s.app);
     const pName = (id) => (d.programs.find((p) => p.id === id) || {}).name || '?';
     const rowOf = (s) => el('tr', {}, el('td', {}, sNo(s)), showNames() ? el('td', {}, vName(s)) : null,
-      el('td', {}, s.app ? (s.app.kind === 'SUBMITTED' ? s.app.prefs.map(pName).join(' → ') : String(s.app.note || '').startsWith('미제출') ? '미제출 → 남은 자리' : '희망 없음') + (s.app.enteredBy ? ` · ${s.app.enteredBy}` : '') : '미제출'),
+      el('td', {}, s.app ? [s.app.kind === 'SUBMITTED' ? prefLine(s, pName) : String(s.app.note || '').startsWith('미제출') ? '미제출 → 남은 자리' : '희망 없음', s.app.enteredBy ? ` · ${s.app.enteredBy}` : null] : '미제출'),
       el('td', { class: 'no-print' }, el('div', { class: 'row' },
         el('button', { class: 'mini', onclick: () => proxyDialog(s) }, s.app ? '수정' : '대신 입력'),
         !s.app && d.round.allowNoPref ? el('button', { class: 'mini gray', onclick: () => noPrefDialog(s) }, '희망 없음') : null,
@@ -2813,10 +2930,11 @@
     const capOf = (p) => (d.round.fcfs ? p.target : p.maxCapacity || p.target);
     const banned = (sid, pid) => d.restrictions.some((r) => r.studentId === sid && r.programId === pid);
     const pNameOf = (id) => (d.programs.find((p) => p.id === id) || {}).name || '?';
-    const RANK = d.round.fcfs ? ['선택'] : ['1지망', '2지망', '3지망'];
+    const RANK = d.round.fcfs && !(d.round.ranked && s.app && s.app.wish && s.app.wish.length) ? ['선택'] : ['1지망', '2지망', '3지망'];
     // 이 학생이 낸 희망: 옮길 곳을 정할 때 참고한다
-    const wish = s.app && s.app.kind === 'SUBMITTED' && s.app.prefs.length
-      ? el('ul', { class: 'wish-list' }, s.app.prefs.map((pid, k) => el('li', { class: pid === s.result.programId ? 'on' : '' }, el('span', {}, RANK[k] || `${k + 1}지망`), el('b', {}, pNameOf(pid)), pid === s.result.programId ? el('small', {}, '지금 배정') : null)))
+    const wrote = s.app && s.app.kind === 'SUBMITTED' ? (d.round.ranked && s.app.wish && s.app.wish.length ? s.app.wish : s.app.prefs) : [];
+    const wish = wrote.length
+      ? el('ul', { class: 'wish-list' }, wrote.map((pid, k) => el('li', { class: pid === s.result.programId ? 'on' : '' }, el('span', {}, RANK[k] || `${k + 1}지망`), el('b', {}, pNameOf(pid)), pid === s.result.programId ? el('small', {}, '지금 배정') : null)))
       : el('p', { class: 'muted small' }, s.app && String(s.app.note || '').startsWith('미제출') ? '신청하지 않아 남은 자리에 배정된 학생입니다' : s.app ? '희망 없음으로 낸 학생입니다' : '낸 희망이 없습니다');
     const sel = el('select', { 'aria-label': '배정 프로그램', onchange: () => drawSwap() }, d.programs.map((p) => el('option', { value: String(p.id), selected: p.id === s.result.programId, disabled: banned(s.id, p.id) && p.id !== s.result.programId }, seatLabel(p) + (count(p.id) >= capOf(p) && p.id !== s.result.programId ? ' · 만석' : '') + (banned(s.id, p.id) ? ' · 참여 제한' : ''))));
     const swapBox = el('div', { class: 'swap-box' });

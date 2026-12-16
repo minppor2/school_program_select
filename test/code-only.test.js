@@ -24,7 +24,7 @@ async function setup(opts) {
 }
 const CSV = '학년,반,번호,이름\n1,1,1,김하늘\n1,1,2,이바다';
 
-test('이름 저장 잠금: 이름이 든 명단·학교 명단·다른 입장 방법·묶음을 모두 거절하고, 코드만 모집은 된다', async () => {
+test('이름 저장 잠금: 이름이 든 명단·학교 명단·다른 입장 방법을 모두 거절하고, 코드만 모집은 된다', async () => {
   const { app, t, close } = await setup({ codeOnly: true });
   try {
     assert.equal((await t('GET', '/api/teacher/me')).data.teacher.codeOnly, true);
@@ -37,7 +37,6 @@ test('이름 저장 잠금: 이름이 든 명단·학교 명단·다른 입장 �
       ['PUT', `${R}/auth`, { authMode: 'NAME' }],
       ['PUT', `${R}/auth`, { authMode: 'CODE' }],
       ['PUT', `${R}/auth`, { authMode: 'OPEN' }],
-      ['POST', '/api/teacher/groups', { title: '자유학기', year: 2026, terms: 2 }],
       ['PUT', `${R}/bundle`, { csv: CSV }],
     ]) {
       const res = await t(m, p, b);

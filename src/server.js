@@ -336,6 +336,8 @@ function createApp(opts = {}) {
   const isSolo = (round) => isFcfs(round) && round.group_key.startsWith('solo-');
   const skey = (s) => `${s.grade}-${s.class}-${s.number}`;
   /** 묶음 전체의 지금 상태를 계산 모듈(fcfs)이 읽는 모양으로 만든다. 학생은 시간대마다 줄이 따로라 학년-반-번호로 묶는다 */
+  /** 겹침 기준 값. 같으면 한 학생이 함께 듣지 못한다: 중복 불가 묶음이 같거나(영역을 넘어서도), 같은 영역에서 이름이 같거나 */
+  const dupKeyOf = (area, p) => (p.dup_key ? `d:${normName(p.dup_key)}` : `n:${area}:${normName(p.name)}`);
   function groupInput(round) {
     const rounds = groupRounds(round.group_key, round.school_id);
     const input = { slots: [], programs: [], claims: [], forbidden: [] };
@@ -344,8 +346,8 @@ function createApp(opts = {}) {
       const students = db.all('SELECT id, grade, class, number FROM students WHERE round_id = ? ORDER BY grade, class, number', r.id);
       const keyOf = new Map(students.map((s) => [s.id, skey(s)]));
       for (const s of students) idOf.set(`${r.id}|${skey(s)}`, s.id);
-      input.slots.push({ id: r.id, area: r.slot_area || r.slot_label, students: students.map(skey) });
-      for (const p of db.all('SELECT id, name, target FROM programs WHERE round_id = ? ORDER BY id', r.id)) input.programs.push({ id: p.id, slot: r.id, key: normName(p.name), capacity: p.target });
+      input.slots.push({ id: r.id, area: '*', students: students.map(skey) }); // 영역 구분은 겹침 기준 값(key)에 들어 있다
+      for (const p of db.all('SELECT id, name, target, dup_key FROM programs WHERE round_id = ? ORDER BY id', r.id)) input.programs.push({ id: p.id, slot: r.id, key: dupKeyOf(r.slot_area || r.slot_label, p), capacity: p.target });
       for (const a of db.all("SELECT student_id, prefs FROM applications WHERE round_id = ? AND kind = 'SUBMITTED'", r.id)) {
         const pid = JSON.parse(a.prefs)[0];
         if (pid && keyOf.has(a.student_id)) input.claims.push([keyOf.get(a.student_id), r.id, pid]);
@@ -362,7 +364,7 @@ function createApp(opts = {}) {
     const name = db.get('SELECT name FROM programs WHERE id = ?', list[0]).name;
     const message = {
       FULL: `"${name}"은(는) 방금 정원이 찼습니다. 다른 프로그램을 골라 주세요.`,
-      DUPLICATE: `"${name}"은(는) 다른 시간대에서 이미 골랐습니다. 다른 프로그램을 골라 주세요.`,
+      DUPLICATE: `"${name}"은(는) 다른 시간에 고른 프로그램과 중복해서 들을 수 없습니다. 다른 프로그램을 골라 주세요.`,
       HELD: `"${name}"의 남은 자리는 다른 학생의 배정에 필요해 고를 수 없습니다. 다른 프로그램을 골라 주세요.`,
     }[res.code] || '선택할 수 없는 프로그램입니다.';
     throw new HttpError(409, `SEAT_${res.code}`, message);
@@ -500,7 +502,9 @@ function createApp(opts = {}) {
 
   /** 이 모집에서 낼 수 있는 희망 수: 1(1지망만 · 단일 추첨) 또는 3 */
   const prefLimit = (round) => (round && round.max_prefs === 1 ? 1 : engine.MAX_PREFS);
-  function validatePrefs(roundId, studentId, raw) {
+  /** 꼭 골라야 하는 지망 수(1~3). 받을 수 있는 지망 수를 넘지 않는다 */
+  const prefNeed = (round) => Math.max(1, Math.min(round && round.min_prefs ? round.min_prefs : 1, isFcfs(round) && !round.fcfs_ranked ? 1 : round && round.fcfs_ranked ? 3 : prefLimit(round)));
+  function validatePrefs(roundId, studentId, raw, actor) {
     const most = prefLimit(db.get('SELECT max_prefs FROM rounds WHERE id = ?', roundId));
     if (!Array.isArray(raw) || raw.filter((v) => v !== null && v !== '').length > most || raw.length > engine.MAX_PREFS) throw bad(most === 1 ? '이 모집은 1지망 하나만 고릅니다.' : '희망은 1지망부터 최대 3지망까지 고를 수 있습니다.', 'BAD_PREFS');
     const list = raw.map((v) => (v === null || v === '' ? null : Number(v)));
@@ -514,6 +518,12 @@ function createApp(opts = {}) {
     for (const pid of list) {
       if (!programs.has(pid)) throw bad('이 모집에 없는 프로그램입니다.', 'BAD_PREFS');
       if (blocked.has(pid)) throw bad('선택할 수 없는 프로그램이 포함되어 있습니다.', 'PREF_NOT_ALLOWED');
+    }
+    // 필수 지망: 학생이 직접 낼 때만 따진다(선생님의 대신 입력은 적게 넣을 수 있다). 고를 수 있는 프로그램이 모자라면 그만큼만
+    const round = db.get('SELECT * FROM rounds WHERE id = ?', roundId);
+    if (actor === 'student' && !isFcfs(round)) {
+      const need = Math.min(prefNeed(round), [...programs].filter((pid) => !blocked.has(pid)).length);
+      if (list.length < need) throw bad(`${need}지망까지 반드시 골라야 합니다.`, 'PREF_REQUIRED');
     }
     return list;
   }
@@ -557,7 +567,7 @@ function createApp(opts = {}) {
       } else if (!(round.status === 'OPEN' || round.status === 'CLOSED')) {
         throw new HttpError(409, 'WRONG_STATUS', '배정이 시작된 뒤에는 신청을 바꿀 수 없습니다.');
       }
-      const list = kind === 'SUBMITTED' ? validatePrefs(roundId, student.id, prefs) : [];
+      const list = kind === 'SUBMITTED' ? validatePrefs(roundId, student.id, prefs, actor) : [];
       if (kind === 'SUBMITTED' && isFcfs(round)) claimSeat(round, student, list);
       const cur = db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', roundId, student.id);
       const curVersion = cur ? cur.version : 0;
@@ -579,7 +589,7 @@ function createApp(opts = {}) {
          VALUES (?,?,?,?,?,?,?,?,?,?)
          ON CONFLICT (school_id, round_id, student_id) DO UPDATE SET
            kind = excluded.kind, prefs = excluded.prefs, version = excluded.version, accepted_at = excluded.accepted_at,
-           entered_by = excluded.entered_by, note = excluded.note, receipt = excluded.receipt`,
+           entered_by = excluded.entered_by, note = excluded.note, receipt = excluded.receipt, wish = ''`,
         round.school_id, roundId, student.id, kind, prefsJson, version, acceptedAt, actor, note || '', receipt
       );
       if (actor !== 'student') audit(round.school_id, roundId, actor, kind === 'SUBMITTED' ? 'PROXY_ENTRY' : 'NO_PREFERENCE_CONFIRMED', `student:${student.id} v${version} ${note || ''}`);
@@ -785,7 +795,7 @@ function createApp(opts = {}) {
       // 한 화면 설정으로 관리하는 자유학기 묶음(아직 시간대가 없는 것도 보인다)
       groups: db.all('SELECT * FROM groups WHERE school_id = ? ORDER BY created_at DESC', t.school_id).filter((g) => owns(t, g)).map((g) => {
         const rs = db.all('SELECT status FROM rounds WHERE group_key = ?', g.key);
-        return { key: g.key, title: g.title, terms: g.terms, grade: g.grade, slots: rs.length, students: JSON.parse(g.roster).length, statuses: [...new Set(rs.map((r) => r.status))] };
+        return { key: g.key, title: g.title, terms: g.terms, grade: g.grade, slots: rs.length, students: groupRoster(g).length, statuses: [...new Set(rs.map((r) => r.status))] };
       }),
       rounds: db.all('SELECT * FROM rounds WHERE school_id = ? ORDER BY id DESC', t.school_id).filter((r) => owns(t, r)).map((r) => ({
         owner: r.owner_id !== t.id ? ownerName(r.owner_id) : null, // 다른 선생님(같은 부서 또는 관리자가 보는 경우)이 만든 모집 표시
@@ -818,7 +828,7 @@ function createApp(opts = {}) {
     const year = ctx.body.year === undefined ? src.year : Number(ctx.body.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');
     return db.tx(() => {
-      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete', 'auto_delete_days', 'max_prefs'];
+      const keep = ['contact', 'allow_no_pref', 'auth_mode', 'device_lock', 'notice', 'avoid', 'grade', 'fcfs_ranked', 'group_mode', 'group_sort', 'slot_area', 'auto_delete', 'auto_delete_days', 'max_prefs', 'min_prefs'];
       const cols = new Set(db.all('PRAGMA table_info(rounds)').map((c) => c.name));
       const use = keep.filter((c) => cols.has(c));
       const solo = isSolo(src);
@@ -896,7 +906,7 @@ function createApp(opts = {}) {
         authMode: round.auth_mode, classroom: !!round.classroom, deviceLock: !!round.device_lock, entryPin: round.auth_mode === 'PIN' ? round.entry_pin : null,
         viewUntil: round.view_until, viewEnded: viewEnded(round), notice: round.notice || '',
         autoDelete: autoDeleteOn(round), autoDeleteDays: daysOf(round), deleteDayChoices: DELETE_DAYS,
-        groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, maxPrefs: prefLimit(round), fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
+        groupKey: round.group_key, groupTitle: round.group_title, slotLabel: round.slot_label, maxPrefs: prefLimit(round), minPrefs: prefNeed(round), fcfs: isFcfs(round), configured: configured(round), solo: isSolo(round), ranked: isSolo(round) && !!round.fcfs_ranked,
       },
       // 겹치지 않게 걸어 둔 모집과, 그 때문에 지금 빠지는 조합(학생×프로그램) 수
       avoid: avoidRounds(round).map((r) => ({ id: r.id, title: r.title, allocated: !!verifiedRun(r.id) })),
@@ -911,7 +921,7 @@ function createApp(opts = {}) {
         return {
           id: s.id, grade: s.grade, class: s.class, number: s.number, name: s.name, hasCode: round.auth_mode === 'SCHOOL' ? schoolHasCode.has(`${s.grade}-${s.class}-${s.number}`) : !!s.code_hash,
           hasDevice: !!s.device_hash, blockedAt: s.blocked_at,
-          app: a ? { kind: a.kind, prefs: JSON.parse(a.prefs), version: a.version, acceptedAt: a.accepted_at, enteredBy: a.entered_by === 'student' ? null : teacherNames.get(a.entered_by) || '교사', note: a.note } : null,
+          app: a ? { kind: a.kind, prefs: JSON.parse(a.prefs), wish: a.wish ? JSON.parse(a.wish) : null, version: a.version, acceptedAt: a.accepted_at, enteredBy: a.entered_by === 'student' ? null : teacherNames.get(a.entered_by) || '교사', note: a.note } : null,
           result: r ? { programId: r.program_id, stage: r.stage } : null,
         };
       }),
@@ -975,9 +985,21 @@ function createApp(opts = {}) {
     needStatus(round, 'PREP');
     ownEdit(round);
     if (![1, 3].includes(ctx.body.count)) throw bad('희망 수는 1 또는 3으로 골라 주세요.');
-    db.run('UPDATE rounds SET max_prefs = ? WHERE id = ?', ctx.body.count === 1 ? 1 : null, round.id);
+    db.run('UPDATE rounds SET max_prefs = ?, min_prefs = CASE WHEN ? = 1 THEN NULL ELSE min_prefs END WHERE id = ?', ctx.body.count === 1 ? 1 : null, ctx.body.count, round.id);
     audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_MAX_PREFS', String(ctx.body.count));
     return { ok: true, maxPrefs: ctx.body.count };
+  });
+  // 꼭 골라야 하는 지망 수: 1(1지망만 필수) · 2(2지망까지) · 3(3지망까지). 희망 조사 · 추첨과 선착순 · 1~3지망에서 쓴다
+  route('PUT', '/api/teacher/rounds/:id/min-prefs', (ctx) => {
+    const t = needTeacher(ctx);
+    const round = roundFor(t, ctx.params.id);
+    needStatus(round, 'PREP');
+    ownEdit(round);
+    const most = isFcfs(round) ? (round.fcfs_ranked ? 3 : 1) : prefLimit(round);
+    if (![1, 2, 3].includes(ctx.body.count) || ctx.body.count > most) throw bad(most === 1 ? '이 모집은 프로그램 하나만 고르는 방식입니다.' : '필수 지망은 1~3지망 가운데 골라 주세요.');
+    db.run('UPDATE rounds SET min_prefs = ? WHERE id = ?', ctx.body.count === 1 ? null : ctx.body.count, round.id);
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'ROUND_MIN_PREFS', String(ctx.body.count));
+    return { ok: true, minPrefs: ctx.body.count };
   });
   route('PUT', '/api/teacher/rounds/:id/mode', (ctx) => {
     const t = needTeacher(ctx);
@@ -1330,9 +1352,13 @@ function createApp(opts = {}) {
     return {
       cohorts: Array.isArray(c.cohorts) && c.cohorts.length ? c.cohorts : [{ name: '전체', classes: [] }],
       programs: Object.fromEntries(AREAS.map((area) => [area, (c.programs && c.programs[area]) || []])),
-      settings: { authMode: 'NAME', deviceLock: false, entryPin: null, deadlineAt: null, openAt: null, contact: '', notice: '', ...(c.settings || {}) },
+      settings: { authMode: codeOnly ? 'SCHOOL' : 'NAME', deviceLock: false, entryPin: null, deadlineAt: null, openAt: null, contact: '', notice: '', ...(c.settings || {}), ...(codeOnly ? { authMode: 'SCHOOL', entryPin: null } : {}) },
     };
   };
+  /** 묶음의 명부. 학교 신청코드로 들어오는 묶음은 학교 설정의 학번(대상 학년)을 그대로 쓴다. 이름은 없다 */
+  const groupRoster = (g, cfg) => ((cfg || groupConfig(g)).settings.authMode === 'SCHOOL'
+    ? db.all('SELECT grade, class, number FROM school_students WHERE school_id = ? ORDER BY grade, class, number', g.school_id).filter((s) => inGrade(g.grade, s.grade)).map((s) => ({ grade: s.grade, class: s.class, number: s.number, name: '' }))
+    : JSON.parse(g.roster));
   /** 이 묶음이 한 화면 설정으로 관리되는가(그렇다면 시간대 화면에서 따로 고칠 수 없다) */
   const configured = (round) => !!round.group_key && !!db.get('SELECT 1 AS x FROM groups WHERE key = ?', round.group_key);
   const ownEdit = (round) => {
@@ -1358,23 +1384,44 @@ function createApp(opts = {}) {
     });
   }
   /** 수업 표: 한 줄이 수업 하나(프로그램 · 요일교시 · 반 · 정원) */
-  function cleanSessions(area, list, cohorts) {
+  function cleanSessions(area, list, cohorts, terms) {
     if (!Array.isArray(list) || list.length > 300) throw bad(`${area} 수업 표가 올바르지 않습니다.`);
     const names = new Set(cohorts.map((c) => c.name));
     const seen = new Set();
     return list.map((p, i) => {
       const where = `${area} ${i + 1}번째 줄`;
       const name = text(p.name, 40, `${where}의 프로그램 이름`, true);
-      const time = text(p.time, 12, `${where}의 요일·교시`, true);
+      const time = text(p.time, 12, `${where}의 요일·교시`); // 비워 둘 수 있다(나중에 채운다). 채워야 시간대가 만들어진다
       const cohort = cohorts.length === 1 ? cohorts[0].name : text(p.cohort, 10, `${where}의 반`, true);
       if (!names.has(cohort)) throw bad(`${where}: "${cohort}" 반이 없습니다. (${[...names].join(', ')})`);
-      if (!Number.isInteger(p.capacity) || p.capacity < 1) throw bad(`${where}: "${name}"의 정원은 1 이상의 숫자여야 합니다.`);
-      const k = `${name}|${time}|${cohort}`;
-      if (seen.has(k)) throw bad(`${where}: "${name}" ${time} ${cohort}반 수업이 두 번 적혀 있습니다.`);
-      seen.add(k);
-      return { name, time, cohort, capacity: p.capacity, place: text(p.place, 100, '장소'), description: text(p.description, 300, '설명') };
+      const capacity = p.capacity == null || p.capacity === '' ? null : p.capacity;
+      if (capacity !== null && (!Number.isInteger(capacity) || capacity < 1)) throw bad(`${where}: "${name}"의 정원은 1 이상의 숫자여야 합니다.`);
+      if (p.clash != null && (!Array.isArray(p.clash) || p.clash.length > 40)) throw bad(`${where}: 중복 불가 프로그램을 확인해 주세요.`);
+      const clash = [...new Set((p.clash || []).map((n) => text(n, 40, '중복 불가 프로그램')).filter(Boolean))];
+      const term = p.term == null || p.term === '' ? 0 : Number(p.term); // 0 = 모든 기
+      if (!Number.isInteger(term) || term < 0 || term > terms) throw bad(`${where}: "${name}"의 기를 확인해 주세요. (1~${terms}기)`);
+      for (const n of term ? [term] : Array.from({ length: terms }, (_, i) => i + 1)) {
+        const k = `${name}|${time}|${cohort}|${n}`;
+        if (seen.has(k)) throw bad(`${where}: "${name}" ${time} ${cohort}반 수업이 ${terms > 1 ? n + '기에 ' : ''}두 번 적혀 있습니다.`);
+        seen.add(k);
+      }
+      return { name, time, cohort, term, capacity, place: text(p.place, 100, '장소'), description: text(p.description, 300, '설명'), clash };
     });
   }
+
+  /** 중복 불가 묶음: 서로 중복 불가로 고른 프로그램을 따라가며 한 묶음으로 모은다(가↔나, 나↔다 이면 가·나·다 가운데 하나만). 이름 → 묶음 값('' = 묶이지 않음) */
+  function clashPacks(cfg) {
+    const parent = new Map();
+    const find = (x) => { if (!parent.has(x)) parent.set(x, x); while (parent.get(x) !== x) x = parent.get(x); return x; };
+    const rows = AREAS.flatMap((a) => cfg.programs[a]);
+    const known = new Set(rows.map((p) => normName(p.name)));
+    for (const p of rows) for (const n of p.clash || []) if (known.has(normName(n))) { const a = find(normName(p.name)), b = find(normName(n)); if (a !== b) parent.set(a < b ? b : a, a < b ? a : b); }
+    const size = new Map();
+    for (const x of parent.keys()) size.set(find(x), (size.get(find(x)) || 0) + 1);
+    return (name) => { const k = normName(name); return parent.has(k) && size.get(find(k)) > 1 ? find(k) : ''; };
+  }
+  /** 요일·교시와 정원이 모두 있어야 시간대에 들어간다 */
+  const sessionReady = (p) => !!p.time && Number.isInteger(p.capacity);
 
   /** 묶음 설정대로 시간대(모집)를 만들고·고치고·지운다. 접수를 시작한 뒤에는 할 수 없다 */
   function materialize(t, key) {
@@ -1382,20 +1429,21 @@ function createApp(opts = {}) {
     const cfg = groupConfig(g);
     const existing = groupRounds(key, t);
     if (existing.some((r) => r.status !== 'PREP')) throw new HttpError(409, 'WRONG_STATUS', '접수를 시작한 뒤에는 묶음 구성을 바꿀 수 없습니다. 모든 시간대를 준비 단계로 되돌린 뒤 고쳐 주세요.');
-    const roster = JSON.parse(g.roster);
+    const roster = groupRoster(g, cfg);
     const cohortOf = (s) => cfg.cohorts.find((c) => c.classes.includes(s.class)) || cfg.cohorts.find((c) => !c.classes.length) || null;
     const many = cfg.cohorts.length > 1;
+    const packOf = clashPacks(cfg);
     const wanted = [];
     for (let term = 1; term <= g.terms; term++) {
       for (const area of AREAS) {
         for (const c of cfg.cohorts) {
-          const rows = cfg.programs[area].filter((p) => p.cohort === c.name);
+          const rows = cfg.programs[area].filter((p) => p.cohort === c.name && sessionReady(p));
           const times = [...new Set(rows.map((p) => p.time))];
           times.forEach((time, i) => wanted.push({
             key: `${term}|${area}|${c.name}|${time}`, term, area, cohort: c,
             label: `${g.terms > 1 ? term + '기 ' : ''}${area} ${time}${many ? ` · ${c.name}반` : ''}`,
             col: `${g.terms > 1 ? term + '기 ' : ''}${area}${times.length > 1 ? ' ' + (i + 1) : ''}`,
-            programs: rows.filter((p) => p.time === time),
+            programs: rows.filter((p) => p.time === time && (!p.term || p.term === term)),
           }));
         }
       }
@@ -1416,9 +1464,9 @@ function createApp(opts = {}) {
       w.programs.forEach((p, j) => {
         const pid = names.get(p.name);
         if (pid) {
-          db.run('UPDATE programs SET description = ?, place = ?, target = ?, max_capacity = NULL, sort = ? WHERE id = ?', p.description, p.place, p.capacity, j, pid);
+          db.run('UPDATE programs SET description = ?, place = ?, target = ?, max_capacity = NULL, sort = ?, dup_key = ? WHERE id = ?', p.description, p.place, p.capacity, j, packOf(p.name), pid);
           names.delete(p.name);
-        } else db.run('INSERT INTO programs (school_id, round_id, name, description, place, target, sort) VALUES (?,?,?,?,?,?,?)', t.school_id, id, p.name, p.description, p.place, p.capacity, j);
+        } else db.run('INSERT INTO programs (school_id, round_id, name, description, place, target, sort, dup_key) VALUES (?,?,?,?,?,?,?,?)', t.school_id, id, p.name, p.description, p.place, p.capacity, j, packOf(p.name));
       });
       for (const pid of names.values()) db.run('DELETE FROM programs WHERE id = ?', pid);
       mergeRoster(t.school_id, id, roster.filter((st) => cohortOf(st) === w.cohort));
@@ -1430,7 +1478,6 @@ function createApp(opts = {}) {
 
   route('POST', '/api/teacher/groups', (ctx) => {
     const t = needTeacher(ctx);
-    if (codeOnly) throw bad('이 서버는 학생 이름을 저장하지 않도록 잠겨 있어 자유학기 묶음(이름 명부가 필요)은 만들 수 없습니다.', 'NAMES_LOCKED');
     const title = text(ctx.body.title, 40, '모집 이름', true);
     const year = Number(ctx.body.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');
@@ -1446,13 +1493,21 @@ function createApp(opts = {}) {
     const t = needTeacher(ctx);
     const g = groupRow(ctx.params.key, t);
     const cfg = groupConfig(g);
-    const roster = JSON.parse(g.roster);
-    const rounds = groupRounds(g.key, t.school_id);
+    const roster = groupRoster(g, cfg);
+    let rounds = groupRounds(g.key, t.school_id);
+    // 학교 신청코드 묶음: 학교 설정에서 학번이 바뀌었으면(전입·전출) 준비 단계의 시간대 명부를 다시 맞춘다
+    if (cfg.settings.authMode === 'SCHOOL' && rounds.length && rounds.every((r) => r.status === 'PREP')) {
+      const inRounds = db.get(`SELECT COUNT(*) AS n FROM (SELECT DISTINCT grade, class, number FROM students WHERE round_id IN (${rounds.map(() => '?').join(',')}))`, ...rounds.map((r) => r.id)).n;
+      const placed = roster.filter((st) => cfg.cohorts.some((c) => !c.classes.length || c.classes.includes(st.class))).length;
+      if (inRounds !== placed) { db.tx(() => materialize(t, g.key)); rounds = groupRounds(g.key, t.school_id); }
+    }
     const byClass = new Map();
     for (const st of roster) byClass.set(st.class, (byClass.get(st.class) || 0) + 1);
     const lost = cfg.cohorts.some((c) => !c.classes.length) ? [] : [...byClass.keys()].filter((n) => !cfg.cohorts.some((c) => c.classes.includes(n)));
     // 접수 시작 전 점검: 시간대마다의 점검에서 걸린 것만 모아 보여 준다
     const checks = [{ ok: roster.length > 0, text: `명부 ${roster.length}명` }, { ok: rounds.length > 0, text: `시간대 ${rounds.length}개` }];
+    const blank = AREAS.flatMap((a) => cfg.programs[a]).filter((p) => !sessionReady(p)).length;
+    if (blank) checks.push({ ok: false, text: `요일·교시나 정원이 빠진 수업 ${blank}개` });
     if (lost.length) checks.push({ ok: false, text: `어느 반에도 들지 않은 학급: ${lost.sort((x, y) => x - y).join(', ')}반` });
     const failed = new Set();
     if (rounds.length && rounds.every((r) => r.status === 'PREP')) {
@@ -1490,10 +1545,10 @@ function createApp(opts = {}) {
           else throw bad(`${area} "${p.name}" 수업의 반 "${p.cohort}"이(가) 없어집니다. 수업 표의 반을 먼저 고쳐 주세요.`);
         }
       }
-      if (body.programs !== undefined) for (const area of AREAS) if (body.programs[area] !== undefined) { cfg.programs[area] = cleanSessions(area, body.programs[area], cfg.cohorts); checkRecordNames(t.school_id, cfg.programs[area].map((p) => p.name)); }
+      if (body.programs !== undefined) for (const area of AREAS) if (body.programs[area] !== undefined) { cfg.programs[area] = cleanSessions(area, body.programs[area], cfg.cohorts, terms); checkRecordNames(t.school_id, cfg.programs[area].map((p) => p.name)); }
       if (body.settings !== undefined) {
         const s = body.settings;
-        if (!['NAME', 'PIN'].includes(s.authMode)) throw bad('입장 방법은 학번+이름 또는 입장 번호 가운데 골라 주세요.');
+        if (codeOnly ? s.authMode !== 'SCHOOL' : !['NAME', 'PIN', 'SCHOOL'].includes(s.authMode)) throw bad(codeOnly ? '이 서버는 학생 이름을 저장하지 않아, 자유학기 묶음은 학교 신청코드로만 들어옵니다.' : '입장 방법은 학교 신청코드, 학번+이름, 입장 번호 가운데 골라 주세요.');
         const deadlineAt = parseDeadline(s.deadlineAt), openAt = parseDeadline(s.openAt);
         if (openAt && deadlineAt && openAt >= deadlineAt) throw bad('시작 시각은 마감 시각보다 앞이어야 합니다.');
         const notice = String(s.notice == null ? '' : s.notice).split(String.fromCharCode(13)).join('').trim();
@@ -1501,8 +1556,14 @@ function createApp(opts = {}) {
         const pin = s.authMode === 'PIN' ? (cfg.settings.entryPin && !s.newPin ? cfg.settings.entryPin : String(crypto.randomInt(10000)).padStart(4, '0')) : cfg.settings.entryPin;
         cfg.settings = { authMode: s.authMode, deviceLock: !!s.deviceLock, entryPin: pin, deadlineAt, openAt, contact: text(s.contact, 100, '문의처'), notice };
       }
+      { // 없는 프로그램이나 자기 자신을 가리키는 중복 불가는 지운다(이름을 바꾸거나 지운 경우)
+        const known = new Set(AREAS.flatMap((a) => cfg.programs[a].map((p) => normName(p.name))));
+        for (const area of AREAS) for (const p of cfg.programs[area]) { p.clash = (p.clash || []).filter((n) => known.has(normName(n)) && normName(n) !== normName(p.name)); delete p.dup; }
+      }
+      for (const area of AREAS) for (const p of cfg.programs[area]) if (p.term > terms) throw bad(`${area} "${p.name}" 수업이 ${p.term}기로 적혀 있습니다. 수업 표의 기를 먼저 고쳐 주세요.`);
       db.run('UPDATE groups SET title = ?, year = ?, terms = ?, config = ? WHERE key = ?', title, year, terms, JSON.stringify(cfg), g.key);
       if (body.grade !== undefined) db.run('UPDATE groups SET grade = ? WHERE key = ?', cleanGrade(body.grade), g.key);
+      if (parsed && groupConfig(db.get('SELECT * FROM groups WHERE key = ?', g.key)).settings.authMode === 'SCHOOL') throw bad('학교 신청코드로 들어오는 묶음은 학교 설정에 등록한 학번을 그대로 씁니다. 명부를 따로 올리지 않습니다.', codeOnly ? 'NAMES_LOCKED' : 'BAD_REQUEST');
       if (parsed) db.run('UPDATE groups SET roster = ? WHERE key = ?', JSON.stringify(parsed.students.map((st) => ({ grade: st.grade, class: st.class, number: st.number, name: st.name }))), g.key);
       const slots = materialize(t, g.key);
       audit(t.school_id, null, `teacher:${t.id}`, 'GROUP_SETUP', `${title} · 시간대 ${slots}개`);
@@ -1690,11 +1751,14 @@ function createApp(opts = {}) {
     if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
     const students = new Map();
     const slots = [];
+    const lessons = []; // 한 줄 = 학생 한 명의 수업 하나(자유학기 운영 사이트가 읽는 모양)
     for (const r of rounds) {
       const run = verifiedRun(r.id);
       if (!run) continue;
       const col = r.slot_col || r.slot_label;
       if (!slots.includes(col)) slots.push(col);
+      const [, , cohort = '', time = ''] = String(r.slot_key || '').split('|');
+      for (const x of db.all('SELECT s.grade, s.class, s.number, s.name, p.name AS program, p.place, p.target FROM results x JOIN students s ON s.id = x.student_id JOIN programs p ON p.id = x.program_id WHERE x.run_id = ?', run.id)) lessons.push({ term: r.slot_term || 1, area: r.slot_area, time, cohort: cohort === '전체' ? '' : cohort, program: x.program, place: x.place, capacity: x.target, grade: x.grade, class: x.class, number: x.number, name: x.name });
       for (const row of db.all('SELECT s.grade, s.class, s.number, s.name, p.name AS program FROM results x JOIN students s ON s.id = x.student_id JOIN programs p ON p.id = x.program_id WHERE x.run_id = ?', run.id)) {
         const k = `${row.grade}-${row.class}-${row.number}`;
         if (!students.has(k)) students.set(k, { grade: row.grade, class: row.class, number: row.number, name: row.name, programs: {} });
@@ -1703,7 +1767,8 @@ function createApp(opts = {}) {
     }
     audit(t.school_id, rounds[0].id, `teacher:${t.id}`, 'EXPORTED', 'group-table');
     return {
-      title: rounds[0].group_title, slots,
+      title: rounds[0].group_title, year: rounds[0].year, slots,
+      lessons: lessons.sort((a, b) => a.term - b.term || a.grade - b.grade || a.class - b.class || a.number - b.number),
       pending: rounds.filter((r) => !verifiedRun(r.id)).map((r) => r.slot_label),
       rows: [...students.values()].sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number),
     };
@@ -2845,6 +2910,7 @@ function createApp(opts = {}) {
     return {
       title: rounds[0].group_title, contact: rounds[0].contact,
       ranked: rounds.length === 1 && isSolo(rounds[0]) && !!rounds[0].fcfs_ranked, // 1~3지망을 적어 내는 선착순
+      minPrefs: prefNeed(rounds[0]),
       consent: consentState(rounds[0], s),
       student: { grade: s.grade, class: s.class, number: s.number, name: s.name },
       slots: rounds.filter((r) => twins.has(r.id)).map((r) => {
@@ -2860,7 +2926,7 @@ function createApp(opts = {}) {
         }
         return {
           slug: r.slug, label: r.slot_label.split(' · ')[0], area: r.slot_area, status: publicStatus(r), deadlineAt: r.deadline_at, openAt: r.open_at, member: !!twin,
-          programs: programsOf(r.id).filter((p) => !blocked.has(p.id)).map((p) => ({ id: p.id, name: p.name, description: p.description, place: p.place, capacity: p.target, left: Math.max(0, p.target - (counts.get(p.id) || 0)) })),
+          programs: programsOf(r.id).filter((p) => !blocked.has(p.id)).map((p) => ({ id: p.id, name: p.name, dk: dupKeyOf(r.slot_area || r.slot_label, p), description: p.description, place: p.place, capacity: p.target, left: Math.max(0, p.target - (counts.get(p.id) || 0)) })),
           claim: app && app.kind === 'SUBMITTED' && !ended ? JSON.parse(app.prefs)[0] : null,
           byTeacher: !!app && app.kind === 'SUBMITTED' && app.entered_by !== 'student',
           result,
@@ -2909,12 +2975,20 @@ function createApp(opts = {}) {
     const prefs = ctx.body.prefs;
     if (!Array.isArray(prefs) || !prefs.length || prefs.length > 3 || prefs.some((v) => !Number.isInteger(v)) || new Set(prefs).size !== prefs.length) throw bad('1지망부터 최대 3지망까지 서로 다른 프로그램을 골라 주세요.', 'BAD_PREFS');
     if (typeof ctx.body.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,56}$/.test(ctx.body.requestId)) throw bad('요청 식별자가 올바르지 않습니다.');
+    { // 필수 지망: 아직 자리가 남은 프로그램(과 지금 내 자리)이 모자라면 그만큼만
+      const slot = groupView(s, rounds, twins).slots.find((x) => x.slug === r.slug);
+      const need = Math.min(prefNeed(r), slot.programs.filter((p) => p.left > 0 || p.id === slot.claim).length);
+      if (prefs.length < need) throw bad(`${need}지망까지 반드시 골라야 합니다.`, 'PREF_REQUIRED');
+    }
+    // 학생이 적어 낸 지망 순서를 남긴다(선생님 화면에서 본다). 자리를 잡은 곳은 신청 내용(prefs)에 있다
+    const keepWish = () => db.run('UPDATE applications SET wish = ? WHERE round_id = ? AND student_id = ?', JSON.stringify(prefs), r.id, twin.id);
     const tried = [];
     for (let i = 0; i < prefs.length; i++) {
       const cur = db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', r.id, twin.id);
-      if (cur && cur.kind === 'SUBMITTED' && JSON.parse(cur.prefs)[0] === prefs[i]) return { ok: true, rank: i + 1, programId: prefs[i], tried, group: groupView(s, rounds, twins) };
+      if (cur && cur.kind === 'SUBMITTED' && JSON.parse(cur.prefs)[0] === prefs[i]) { keepWish(); return { ok: true, rank: i + 1, programId: prefs[i], tried, group: groupView(s, rounds, twins) }; }
       try {
         saveApplication({ roundId: r.id, student: twin, actor: 'student', kind: 'SUBMITTED', prefs: [prefs[i]], note: '', requestId: `${ctx.body.requestId}-${i}`, baseVersion: cur ? cur.version : 0 });
+        keepWish();
         return { ok: true, rank: i + 1, programId: prefs[i], tried, group: groupView(s, rounds, twins) };
       } catch (e) {
         if (!(e instanceof HttpError)) throw e;
@@ -3216,6 +3290,7 @@ function createApp(opts = {}) {
       student: { grade: s.grade, class: s.class, number: s.number, name: s.name },
       programs,
       maxPrefs: Math.min(prefLimit(round), programs.length),
+      minPrefs: Math.min(prefNeed(round), programs.length),
       taken: all.filter((p) => taken.has(p.id)).map((p) => p.name),
       group: round.group_key ? { key: round.group_key, title: round.group_title, label: round.slot_label } : null,
       application: ended ? null : applicationView(app) || null,

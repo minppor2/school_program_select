@@ -191,6 +191,7 @@ function openDb(path) {
   addColumn('schools', 'slug', 'TEXT'); // 학교 공통 학생 주소(/s/…): 접수 중·결과 발표 모집을 한곳에서 고른다
   addColumn('rounds', 'fcfs_ranked', 'INTEGER NOT NULL DEFAULT 0'); // 선착순 · 1~3지망: 적어 내는 순간 자리가 있는 지망으로 바로 신청
   addColumn('rounds', 'slot_term', 'INTEGER NOT NULL DEFAULT 0');
+  addColumn('programs', 'dup_key', "TEXT NOT NULL DEFAULT ''"); // 중복 불가 묶음: 같은 말을 적은 프로그램끼리는 한 학생이 함께 듣지 못한다
   addColumn('rounds', 'slot_col', "TEXT NOT NULL DEFAULT ''"); // 전체 배정표의 칸 이름(예: 1기 주제선택 1)
   // 예전 방식으로 만들어 두고 아직 아무것도 넣지 않은 묶음은 새 방식의 빈 묶음으로 옮긴다
   for (const g of db.prepare("SELECT group_key, MIN(school_id) AS school_id, MIN(group_title) AS title, MIN(year) AS year FROM rounds WHERE group_mode = 'FCFS' AND group_key NOT LIKE 'solo-%' AND group_key NOT IN (SELECT key FROM groups) GROUP BY group_key HAVING SUM(status != 'PREP') = 0").all()) {
@@ -219,6 +220,8 @@ function openDb(path) {
   addColumn('school_students', 'code_key', 'TEXT');
   db.exec('CREATE INDEX IF NOT EXISTS school_students_code_key ON school_students(school_id, code_key)');
   addColumn('rounds', 'max_prefs', 'INTEGER'); // 1 = 1지망만(단일 추첨) · 비어 있으면 1~3지망
+  addColumn('rounds', 'min_prefs', 'INTEGER'); // 꼭 골라야 하는 지망 수(2 = 2지망까지 필수, 3 = 3지망까지 필수) · 비어 있으면 1지망만 필수
+  addColumn('applications', 'wish', "TEXT NOT NULL DEFAULT ''"); // 선착순 · 1~3지망: 학생이 적어 낸 지망 순서(자리를 잡은 곳은 prefs)
   addColumn('rounds', 'auto_delete_days', 'INTEGER'); // 자동 삭제 날수(7·14·30·60·90·180). 비어 있으면 서버 기본
   addColumn('rounds', 'auto_delete', 'INTEGER'); // 결과 발표 뒤 자동 삭제: 1 켬 · 0 끔 · 비어 있으면 서버 기본값(AUTO_DELETE_DAYS 가 있으면 켬)
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS schools_invite ON schools(invite_hash) WHERE invite_hash IS NOT NULL');
