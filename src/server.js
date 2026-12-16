@@ -53,6 +53,8 @@ function createApp(opts = {}) {
   // 접속자가 직접 보낸 X-Forwarded-For 첫 값은 속일 수 있으므로, 이 값을 정하면 다른 머리말은 보지 않는다.
   // 이름 저장 잠금: 켜면 이 서버에는 학생 이름·학년·반을 저장할 수 없다(코드만 쓰는 모집만). 학교 밖 서버에 올릴 때 켠다
   const codeOnly = !!opts.codeOnly;
+  // 자유학기 묶음: 끄면 새 묶음을 만들 수 없다(모두에게 여는 사이트에서는 끄고, 쓰는 사이트에서만 FREE_SEMESTER=1 로 켠다)
+  const freeSemester = opts.freeSemester !== false;
   const demoOn = opts.demo !== false; // 체험해 보기(가입 없이 가상 학교를 만들어 둘러본다)
   const DEMO_HOURS = 3, DEMO_MAX = Number(opts.demoMax) || 60, DEMO_PER_IP = Number(opts.demoPerIp) || 40;
   const NAMES_LOCKED = '이 서버는 학생 이름을 저장하지 않도록 잠겨 있습니다. 모집의 「입장」에서 인원을 정하고 코드를 발급해 주세요.';
@@ -767,7 +769,7 @@ function createApp(opts = {}) {
     const t = teacherOf(ctx.req);
     if (!t) return { teacher: null, signupCodeRequired: !!signupCode, demoOn };
     purgeOld();
-    return { demoOn, teacher: { demo: isDemo(t.school_id), name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
+    return { demoOn, teacher: { demo: isDemo(t.school_id), name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, freeSemester, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
   /** 대상 학년: 0 은 전교생, 그 밖에는 고른 학년을 작은 것부터 이어 쓴 수(1 = 1학년, 12 = 1·2학년, 456 = 4·5·6학년).
@@ -1478,6 +1480,7 @@ function createApp(opts = {}) {
 
   route('POST', '/api/teacher/groups', (ctx) => {
     const t = needTeacher(ctx);
+    if (!freeSemester) throw new HttpError(403, 'FREE_SEMESTER_OFF', '이 사이트에서는 자유학기 묶음을 쓰지 않습니다.');
     const title = text(ctx.body.title, 40, '모집 이름', true);
     const year = Number(ctx.body.year);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('학년도를 확인해 주세요.');

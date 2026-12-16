@@ -830,8 +830,8 @@
           justMade = r.id;
           openRound(r.id);
         }) }, '만들기')),
-        el('label', { class: 'inline' }, free, '자유학기'),
-        freeBox),
+        teacher.freeSemester ? el('label', { class: 'inline' }, free, '자유학기') : null,
+        teacher.freeSemester ? freeBox : null),
       assure, recoveryNote);
     if (focusNew) { focusNew = false; title.scrollIntoView({ block: 'center' }); title.focus(); }
     // 오른쪽 미리보기: 학생이 공통 주소로 들어왔을 때 보는 화면

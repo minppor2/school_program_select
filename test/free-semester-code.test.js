@@ -227,3 +227,14 @@ test('기마다 이름이 다른 수업과 중복 불가: 서로 고른 프로�
     }
   } finally { close(); }
 });
+
+
+test('자유학기를 끈 사이트: 새 묶음을 만들 수 없고, 선생님 화면에도 알린다', async () => {
+  const { t, close } = await setup({ codeOnly: true, freeSemester: false });
+  try {
+    assert.equal((await t('GET', '/api/teacher/me')).data.teacher.freeSemester, false);
+    const r = await t('POST', '/api/teacher/groups', { title: '자유학기', year: 2027, terms: 2, grade: 1 });
+    assert.equal(r.status, 403);
+    assert.match(JSON.stringify(r.data), /FREE_SEMESTER_OFF/);
+  } finally { close(); }
+});

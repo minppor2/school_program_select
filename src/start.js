@@ -29,6 +29,8 @@ const app = createApp({
   secureCookie: process.env.SECURE_COOKIE === '1',
   trustProxy: process.env.TRUST_PROXY === '1', // 터널·프록시 뒤에서만 켠다(실제 접속자 주소로 잠금·상한을 센다)
   codeOnly: process.env.CODE_ONLY !== '0', // 이름 저장 잠금(기본): 학생 이름을 서버에 두지 않는다. 학교 안 서버에서 이름을 쓰려면 CODE_ONLY=0
+  // 자유학기 묶음: Render 에 올린 사이트에서는 FREE_SEMESTER=1 일 때만 켠다(모두에게 여는 사이트에는 넣지 않는다). 그 밖(학교 PC)에서는 기본으로 켜짐
+  freeSemester: process.env.FREE_SEMESTER ? process.env.FREE_SEMESTER === '1' : !process.env.RENDER,
   demo: process.env.DEMO !== '0', // 체험해 보기(가입 없이 가상 학교). 끄려면 DEMO=0
   autoDeleteDays: process.env.AUTO_DELETE_DAYS || 0, // 결과 발표 후 이 날수가 지난 모집은 자동으로 지운다
   clientIpHeader: process.env.CLIENT_IP_HEADER || '', // 프록시가 실제 주소를 넣어 주는 머리말 이름(예: Fly-Client-IP). 정하면 그 머리말만 믿는다
