@@ -1341,7 +1341,7 @@
       { id: 'more', label: '배정 조건·안내', done: true, node: el('section', { class: 'card' }, el('div', { class: 'more-body' }, [noticeCard(), preassignCard(), restrictionsCard(), d.round.fcfs ? null : avoidCard()].filter(Boolean))) },
     ]));
     if (st === 'OPEN') parts.push(openNext(), statsCard(), ...tabs([
-      { id: 'pending', label: `미제출 ${unresolved().length}`, done: true, node: pendingCard() },
+      { id: 'pending', label: pendShow === 'done' ? `제출 ${d.students.length - unresolved().length}` : `미제출 ${unresolved().length}`, done: true, node: pendingCard() },
       { id: 'qr', label: 'QR', done: true, node: qrCard() },
       { id: 'more', label: '안내 · 미리 배정', done: true, node: el('div', {}, [noticeCard(), preassignCard()].filter(Boolean)) },
     ], { plain: true, key: 'open' + d.round.id }));
@@ -2567,10 +2567,15 @@
   function statsCard() {
     const total = d.students.length, miss = unresolved().length;
     const proxy = d.students.filter((s) => s.app && s.app.enteredBy).length;
+    // 「제출」「미제출」 칸을 누르면 아래 명단이 그쪽을 먼저 보여 준다(접수 중에는 명단 탭으로 옮겨 간다)
+    const pick = (which, n, label) => el('button', { type: 'button', class: 'stat', 'aria-pressed': pendShow === which ? 'true' : 'false', title: label + ' 학생 명단 보기', onclick: () => {
+      pendShow = which; tabAt.set('open' + d.round.id, 'pending'); renderRound();
+      requestAnimationFrame(() => { const t = document.getElementById('pendList'); if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+    } }, el('b', {}, n), label);
     return el('section', { class: 'card plain' }, el('div', { class: 'stats' },
       // 숫자는 0부터 올라가는 효과 없이 확정값을 바로 보여 준다(올라가는 도중의 숫자를 실제 값으로 잘못 읽지 않게)
-      el('div', { class: 'stat' }, el('b', {}, total), '전체'), el('div', { class: 'stat' }, el('b', {}, total - miss), '제출'),
-      el('div', { class: 'stat' }, el('b', {}, miss), '미제출'), el('div', { class: 'stat' }, el('b', {}, proxy), '교사 입력')));
+      el('div', { class: 'stat' }, el('b', {}, total), '전체'), pick('done', total - miss, '제출'),
+      pick('miss', miss, '미제출'), el('div', { class: 'stat' }, el('b', {}, proxy), '교사 입력')));
   }
 
   let linkPick = 'school'; // 복사할 주소·보여 줄 QR: 학교 전체 신청 목록(기본) | 이 모집 바로가기
@@ -2729,13 +2734,18 @@
       cSel.replaceChildren(el('option', { value: '0' }, '모든 반'), ...classes().map((c) => el('option', { value: String(c), selected: c === pendFilter.cls }, `${c}반 · ${missIn(c) ? '미제출 ' + missIn(c) + '명' : '다 냄'}`)));
       const m = miss.filter(inView), dn = done.filter(inView), all = d.students.filter(inView).length;
       const filtered = !!(pendFilter.grade || pendFilter.cls || pendFind.trim());
+      if (pendShow === 'done') return body.replaceChildren(...[
+        filtered ? el('p', { class: 'muted small pend-count' }, `${pendFilter.grade ? pendFilter.grade + '학년 ' : ''}${pendFilter.cls ? pendFilter.cls + '반 ' : ''}${pendFind.trim() ? `「${pendFind.trim()}」 ` : ''}· ${all}명 중 제출 ${dn.length}명`) : null,
+        el('p', { class: 'pend-head' }, el('b', {}, `제출 ${dn.length}명`)),
+        dn.length ? byClass(dn, '제출', true) : el('p', { class: 'muted small' }, filtered ? '여기에는 아직 낸 학생이 없습니다' : '아직 낸 학생이 없습니다'),
+        el('details', {}, el('summary', {}, `미제출 ${m.length}명`), m.length ? byClass(m, '미제출', false) : null)].filter(Boolean));
       body.replaceChildren(...[
         filtered ? el('p', { class: 'muted small pend-count' }, `${pendFilter.grade ? pendFilter.grade + '학년 ' : ''}${pendFilter.cls ? pendFilter.cls + '반 ' : ''}${pendFind.trim() ? `「${pendFind.trim()}」 ` : ''}· ${all}명 중 미제출 ${m.length}명`) : null,
         m.length ? byClass(m, '미제출', true) : el('p', { class: 'muted small' }, pendFind.trim() ? (dn.length ? '찾는 학생은 이미 냈습니다 · 아래 「제출」에 있습니다' : '찾는 학생이 없습니다') : filtered ? '이 반은 모두 냈습니다' : '모두 냈습니다'),
         el('details', { open: pendFind.trim() && dn.length ? '' : null }, el('summary', {}, `제출 ${dn.length}명`), dn.length ? byClass(dn, '제출', !m.length) : null)].filter(Boolean));
     };
     draw();
-    return el('section', { class: 'card' }, box, chips, // 제목은 탭 이름(미제출 N)이 대신한다
+    return el('section', { class: 'card', id: 'pendList' }, box, chips, // 제목은 탭 이름(미제출 N)이 대신한다
       el('div', { class: 'row pend-filter no-print' }, el('div', { class: 'grow pend-find' }, find), el('div', { class: 'pend-sel' }, gSel), el('div', { class: 'pend-sel' }, cSel)),
       teacher.codeOnly && d.round.authMode === 'SCHOOL' ? matchBar(() => renderRound(), true) : null,
       d.round.status === 'OPEN' ? el('p', { class: 'pend-links no-print' }, el('button', { class: 'link', onclick: () => classLinksDialog() }, '담임 선생님용 · 반별 현황 링크 복사')) : null,
@@ -3160,6 +3170,7 @@
   }
   let listBy = 'class'; // 명단 묶어 보기: 반별 | 프로그램별
   const openGroups = new Set(); // 명단에서 펼쳐 둔 묶음(학생이 많을 때만 접는다)
+  let pendShow = 'miss'; // 명단에서 먼저 보여 줄 쪽(위 숫자 칸 「제출」「미제출」을 눌러 고른다)
   let pendFind = ''; // 접수 중 명단의 학생 찾기(화면을 새로 그려도 남는다)
   let listPick = null; // 명단 탭을 열 때 미리 골라 둘 프로그램(배정 검토 표에서 이름을 눌렀을 때)
   let listSeen = null; // 명단 확인 단추를 누른 배정(그 뒤에는 「결과 공개」를 강조한다. 누르지 않아도 공개할 수 있다)
