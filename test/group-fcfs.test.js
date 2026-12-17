@@ -48,13 +48,18 @@ test('계산: 자리를 잡을 때마다 남은 학생이 갈 곳을 지키고, 
   assert.notEqual(out.method, 'FORCED');
   assert.equal(fcfs.verify(state, out.fills).ok, true);
   assert.deepEqual(out.fills.map((f) => f.join('/')).sort(), ['a/2/22', 'b/1/12', 'b/2/21']);
-  // 여러 상황을 무작위로 만들어 끝까지: 갈 곳 없는 학생·겹침·정원 초과가 없어야 한다
+  // 고른 것까지만 신청: 자기 신청 때문에 자기의 다른 시간이 비는 것은 막지 않는다. b 의 갈 곳은 그대로 지킨다
+  const own = { ...input, programs: input.programs.filter((p) => p.id !== 22).map((p) => (p.id === 21 ? { ...p, capacity: 2 } : p)) };
+  const mine = fcfs.tryClaim(own, 'a', 1, 11);
+  assert.equal(mine.ok, true);
+  const forced = fcfs.fill({ ...own, programs: [...own.programs, { id: 22, slot: 2, key: 'y', capacity: 0 }], claims: mine.claims }, 'seed');
+  assert.ok(forced.flags.length > 0 && forced.flags.every((f) => f.why === 'OVER')); // 빈 칸은 겹치게 넣지 않고 정원을 넘겨 넣은 뒤 알린다
+  // 여러 상황을 무작위로 만들어 끝까지: 빠지는 학생·겹침·참여 제한 위반이 없어야 한다. 정원은 빈 칸이 생겼을 때만 넘길 수 있고, 그때는 표시된다
   for (const kind of ['small', 'latin']) {
     for (let seed = 0; seed < (kind === 'small' ? 8 : 2); seed++) {
       const r = runScenario(seed, kind, true);
       if (r.skipped) continue;
-      assert.equal(r.ok, true, `${kind}#${seed} ${JSON.stringify(r.checks)}`);
-      assert.notEqual(r.method, 'FORCED', `${kind}#${seed}`);
+      assert.ok(r.checks.every((c) => c.ok || (c.name === 'WITHIN_CAPACITY' && r.method === 'FORCED')), `${kind}#${seed} ${JSON.stringify(r.checks)}`);
     }
   }
 });

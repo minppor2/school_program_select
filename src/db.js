@@ -239,6 +239,7 @@ function openDb(path) {
     }
     return s;
   };
+  let inTx = false;
   return {
     raw: db,
     get: (sql, ...p) => stmt(sql).get(...p),
@@ -246,7 +247,9 @@ function openDb(path) {
     run: (sql, ...p) => stmt(sql).run(...p),
     /** 동기 트랜잭션. 예외가 나면 전부 되돌린다. */
     tx(fn) {
+      if (inTx) return fn(); // 이미 트랜잭션 안이면 바깥 것에 묻어간다(예외가 나면 바깥이 전부 되돌린다)
       db.exec('BEGIN IMMEDIATE');
+      inTx = true;
       try {
         const r = fn();
         db.exec('COMMIT');
@@ -254,7 +257,7 @@ function openDb(path) {
       } catch (e) {
         db.exec('ROLLBACK');
         throw e;
-      }
+      } finally { inTx = false; }
     },
     close: () => db.close(),
   };

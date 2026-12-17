@@ -332,3 +332,18 @@ test('출석부: 엑셀·한글이 같은 쪽 내용을 쓰고, 시수가 많으
   assert.equal(text.split('pageBreak="1"').length - 1, 3);
   assert.ok(text.includes('김하늘'));
 });
+
+test('자유학기 출석부: 월2,3 은 9회 17차시로 날짜가 채워지고, 결재란·서명·빈 줄이 있는 한 장', () => {
+  const days = W.lessonDates('2026-03-04', '수2,3', 17); // 그 주의 아무 날을 넣어도 그 주 수요일부터
+  assert.deepEqual([days.length, days[0].full, days[8].full, days[8].hours], [9, '2026.3.4', '2026.4.29', 1]);
+  assert.equal(W.lessonDates('2026-03-04', '월5,6', 17)[0].date, '3/2');
+  assert.equal(W.lessonDates('', '월2,3', 17)[0].date, '');
+  const sh = W.rollSheet({ program: '탁구 1기', info: '1기 주제선택2', days, blankRows: 2, students: [{ grade: 1, class: 2, number: 3, name: '가상' }] });
+  assert.equal(sh.rows.length, 7 + 1 + 2 + 1);
+  assert.deepEqual(sh.rows[0].map((c) => c.v).filter(Boolean), ['탁구 1기 출석부', '결재', '담당', '부장', '교감']);
+  assert.deepEqual(sh.rows[6].map((c) => c.v).filter(Boolean), Array.from({ length: 17 }, (_, i) => i + 1));
+  assert.deepEqual(sh.rows[7].slice(0, 5).map((c) => c.v), [1, 1, 2, 3, '가상']);
+  for (const [r1, c1, r2, c2] of sh.merges) assert.ok(r1 <= r2 && c1 <= c2 && c2 < sh.widths.length && r2 < sh.rows.length);
+  const cells = new Set(); // 합친 칸끼리 겹치면 엑셀이 파일을 열지 못한다
+  for (const [r1, c1, r2, c2] of sh.merges) for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { assert.ok(!cells.has(r + '|' + c), r + '|' + c); cells.add(r + '|' + c); }
+});

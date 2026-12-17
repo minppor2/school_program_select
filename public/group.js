@@ -62,8 +62,8 @@
   let previewPortal = null; // 미리보기에서 '목록'이 갈 곳
   const toList = () => { if (!PREVIEW) location.href = '/s/' + info.schoolSlug; else if (previewPortal) location.href = previewPortal; };
   const appbar = (withLogout) => [el('header', { class: 'appbar' },
-    el('div', { class: 'row' }, PREVIEW || info.schoolSlug ? el('button', { class: 'mini gray', 'aria-label': '모집 목록으로', onclick: toList }, '목록') : null, el('div', { class: 'appbar-title' }, info.title)),
-    withLogout ? el('button', { class: 'mini gray', onclick: logout }, '나가기') : null),
+    el('div', { class: 'row' }, PREVIEW || info.schoolSlug ? el('button', { class: 'mini gray', 'aria-label': '모집 목록으로', onclick: () => leave(toList) }, '목록') : null, el('div', { class: 'appbar-title' }, info.title)),
+    withLogout ? el('button', { class: 'mini gray', onclick: () => leave(logout) }, '나가기') : null),
     withLogout && !PREVIEW ? otherOpenNote(info.schoolSlug) : null];
   const foot = () => (info.contact ? el('footer', { class: 'foot' }, `문의 · ${info.contact}`) : null);
   const actionBar = (...buttons) => [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar' }, el('div', { class: 'actionbar-in' }, buttons))];
@@ -74,10 +74,11 @@
         if (ev.origin !== location.origin || !ev.data || !ev.data.view) return;
         const y = window.scrollY;
         const again = !!view;
-        info = ev.data.info; view = ev.data.view; outcomes = []; flash = null; ranks = [null, null, null]; editing = false; repick.clear();
+        info = ev.data.info; view = ev.data.view; outcomes = []; flash = null; ranks = [null, null, null]; editing = false; repick.clear(); at = null; drafts.clear(); lost.clear(); refused.clear(); told = '';
         previewPortal = ev.data.portal || previewPortal;
         previewFresh = JSON.stringify(view); previewKey = ev.data.pkey || null;
         settle();
+        if (ev.data.focus && isBundle()) at = EDIT; // 교사가 고치는 시간대를 그대로 펼쳐 보인다
         mount.still = again;
         renderForm();
         if (again) window.scrollTo(0, y);
@@ -126,6 +127,7 @@
           if (e.status !== 401) return mount(root, appbar(false), fail(e));
         }
       }
+      if (info.trialClaim && info.schoolSlug) return location.replace('/s/' + info.schoolSlug); // 체험: 공통 화면에서 번호를 받고 이 화면으로 돌아온다
       renderLogin();
     } catch (e) {
       mount(root, el('div', { class: 'hero' }, el('h1', {}, '신청하기')), fail(e));
@@ -135,6 +137,7 @@
   async function logout() {
     if (PREVIEW) return renderLogin(); // 미리보기: 본인 확인 화면으로 나간다
     clearInterval(timer);
+    if (view) { drafts.clear(); refused.clear(); saveDrafts(); } // 같은 기기의 다음 학생에게 남기지 않는다
     try { await api('POST', '/api/student/logout', {}); } catch (e) { /* 화면은 어쨌든 비운다 */ }
     location.replace(location.pathname);
   }
@@ -158,7 +161,7 @@
           typedStudent(f);
           if (previewFresh) view = JSON.parse(previewFresh);
           settle();
-          outcomes = []; flash = null; ranks = [null, null, null]; editing = false; repick.clear();
+          outcomes = []; flash = null; ranks = [null, null, null]; editing = false; repick.clear(); at = null; drafts.clear(); lost.clear(); refused.clear(); told = '';
           return renderForm();
         } // 미리보기: 적은 학생으로 들어간다
         await api('POST', '/api/student/login', only ? { slug: info.loginSlug, code: f.code.value } : { slug: info.loginSlug, grade: Number(f.grade.value), class: Number(f.cls.value), number: Number(f.number.value), name: f.name.value, code: f.code.value, pin: f.pin.value });
@@ -401,15 +404,323 @@
       mine ? el('button', { class: 'link', onclick: () => { repick.delete(slot.slug); redraw(); } }, '취소 · 지금 신청 그대로 두기') : null);
   }
 
+  // ── 자유학기(시간이 여럿): 요일과 프로그램을 한 장에 펼쳐 놓고 시간마다 하나씩 누른다 → 최종 확인 → 신청 ──
+  const REVIEW = 'review', EDIT = 'edit';
+  let at = null; // 최종 확인(REVIEW) · 다 신청한 뒤 다시 펼쳐 봄(EDIT) · 없으면 상황에 맞는 첫 화면
+  const isBundle = () => !info.solo && !view.ranked && view.slots.length > 1;
+  const DAYS = '월화수목금토일';
+  /** "1기 주제선택 월2,3" → 기 · 요일 · 교시. 다르게 적은 시간은 적은 그대로 보여 준다 */
+  function when(slot) {
+    const m = /^(\d+기)\s+(.+)$/.exec(slot.label);
+    const rest = m ? m[2] : slot.label;
+    const time = slot.area && rest.startsWith(slot.area) ? rest.slice(slot.area.length).trim() : rest;
+    const t = /^([월화수목금토일])(?:요일)?\s*(\d+(?:\s*[,·~-]\s*\d+)*)\s*(?:교시)?$/.exec(time);
+    const hours = t ? t[2].replace(/\s/g, '').replace(/,/g, '·') + '교시' : '';
+    return { term: m ? m[1] : '', day: t ? t[1] + '요일' : time, hours, time: t ? `${t[1]}요일 ${hours}` : time, short: t ? `${t[1]} ${hours}` : time,
+      sort: [m ? parseInt(m[1], 10) : 0, t ? DAYS.indexOf(t[1]) : 9, t ? parseInt(t[2], 10) : 0] };
+  }
+  /** 시간표 순서: 기 → 요일 → 교시 */
+  const inOrder = () => view.slots.map((slot, i) => ({ slot, i, w: when(slot) })).sort((a, b) => a.w.sort[0] - b.w.sort[0] || a.w.sort[1] - b.w.sort[1] || a.w.sort[2] - b.w.sort[2] || a.i - b.i);
+  const fullName = (w, slot) => [w.term, w.time, slot.area].filter(Boolean).join(' · ');
+  // 고른 것은 「최종 확인」에서 신청하기를 누를 때까지 이 창에만 담아 둔다(자리는 신청할 때 잡힌다)
+  const drafts = new Map(); // 칸 → 고른 프로그램
+  const lost = new Map(); // 칸 → 다시 골라야 하는 까닭(고르는 사이 자리가 찼거나 신청이 거절됨)
+  const refused = new Set(); // 자리는 보이지만 다른 학생 몫이라 서버가 받지 않은 프로그램
+  let told = ''; // 「고르지 못한 칸은 랜덤 배정」을 이미 알려 준 칸들(같은 상황에서 창을 또 띄우지 않게)
+  let draftOwner = null;
+  const draftKey = () => `free-draft:${key}:${view.student.grade}-${view.student.class}-${view.student.number}`;
+  function saveDrafts() {
+    if (PREVIEW) return;
+    try { if (drafts.size) sessionStorage.setItem(draftKey(), JSON.stringify([...drafts])); else sessionStorage.removeItem(draftKey()); } catch (e) { /* 새로 고치면 다시 고르면 된다 */ }
+  }
+  /** 화면을 새로 고쳐도 고르던 것이 남게 불러오고, 그사이 못 고르게 된 것은 빼고 까닭을 남긴다 */
+  function tidyDrafts() {
+    if (!PREVIEW && draftOwner !== draftKey()) {
+      draftOwner = draftKey(); drafts.clear(); lost.clear(); refused.clear(); told = '';
+      try { for (const [slug, id] of JSON.parse(sessionStorage.getItem(draftKey()) || '[]')) if (id) drafts.set(slug, id); } catch (e) { /* 없는 것으로 본다 */ }
+    }
+    for (const [slug, id] of [...drafts]) {
+      const slot = view.slots.find((x) => x.slug === slug), p = slot && slot.programs.find((x) => x.id === id);
+      if (!p || slot.status !== 'open' || slot.claim === id) { drafts.delete(slug); continue; }
+      if (p.left <= 0) { drafts.delete(slug); lost.set(slug, `‘${p.name}’ 자리가 찼습니다`); }
+    }
+    for (const slug of [...lost.keys()]) if (drafts.has(slug)) lost.delete(slug);
+    saveDrafts();
+  }
+  const picked = (slot) => slot.programs.find((p) => p.id === (drafts.get(slot.slug) || slot.claim)) || null;
+
+  /** 다른 칸에서 고른(또는 이미 신청한) 것과 겹쳐 들을 수 없는 프로그램: 겹침 기준 값 → { 이름, 칸, 신청했는지 } */
+  function takenBy(slot) {
+    const out = new Map();
+    for (const other of view.slots) {
+      if (other.slug === slot.slug) continue;
+      for (const id of [other.claim, drafts.get(other.slug)]) {
+        const p = id && other.programs.find((x) => x.id === id);
+        if (p) out.set(dkOf(other, p), { name: p.name, w: when(other), claimed: id === other.claim, slug: other.slug });
+      }
+    }
+    return out;
+  }
+  const canTake = (slot) => { const taken = takenBy(slot); return slot.programs.some((p) => p.left > 0 && !refused.has(p.id) && !taken.has(dkOf(slot, p))); };
+  /**
+   * 남은 자리가 모두 다른 칸에 고른 것과 겹칠 때: 그 까닭이 된 칸.
+   * 그 칸을 바꾸면 이 칸도 고를 수 있다. 바꾸지 않으면 고른 것까지만 신청하고, 이 칸은 랜덤 배정된다.
+   */
+  function blocker(slot) {
+    if (canTake(slot)) return null;
+    const taken = takenBy(slot);
+    const src = slot.programs.filter((p) => p.left > 0).map((p) => taken.get(dkOf(slot, p))).filter((x) => x && !x.claimed).pop();
+    if (!src) return null;
+    const other = view.slots.find((x) => x.slug === src.slug), used = takenBy(other);
+    return { ...src, canChange: other.programs.some((p) => p.left > 0 && p.id !== drafts.get(other.slug) && !used.has(dkOf(other, p))) };
+  }
+  /** 아직 고를 수 있는데 안 고른 칸 · 고를 자리가 없어 비워 두는 칸 */
+  const unpicked = () => inOrder().filter((x) => x.slot.status === 'open' && !picked(x.slot) && canTake(x.slot));
+  const noSeat = () => inOrder().filter((x) => x.slot.status === 'open' && !picked(x.slot) && !canTake(x.slot));
+  /** 화면에 보이는 칸으로 옮긴다(틀 밖까지 스크롤하지 않게 이 화면만) */
+  function goTo(slug) {
+    const n = [...document.querySelectorAll('[data-slug]')].find((x) => x.getAttribute('data-slug') === slug);
+    if (n) window.scrollTo({ top: n.getBoundingClientRect().top + window.scrollY - 80, behavior: 'smooth' });
+  }
+  // 휴대전화의 「뒤로」는 신청 화면을 벗어나지 않고 앞 화면으로 돌아온다
+  function openAt(where, slug) {
+    if (!PREVIEW) history[history.state && history.state.pick ? 'replaceState' : 'pushState']({ pick: true }, ''); // 쌓지 않고 한 자리만 쓴다
+    at = where; flash = null; renderForm();
+    if (slug) goTo(slug);
+  }
+  function toBoard() { at = null; renderForm(); }
+  window.addEventListener('popstate', () => { if (!view || !at || busy) return; document.querySelectorAll('dialog[open]').forEach((x) => { x.close(); x.remove(); }); flash = null; toBoard(); });
+
+  const flashBar = () => (flash ? [el('div', { class: 'banner ' + (flash.ok ? 'ok' : 'bad') + ' flash', role: flash.ok ? 'status' : 'alert' }, flash.text), flash.note ? el('p', { class: 'muted small' }, flash.note) : null] : null);
+  const whenCell = (w) => el('span', { class: 'bd-when' }, el('b', {}, w.day), w.hours ? el('span', {}, w.hours) : null);
+
+  function renderBoard(note) {
+    const list = inOrder(), open = list.filter((x) => x.slot.status === 'open'), all = list.length;
+    const done = list.filter((x) => picked(x.slot)).length, blank = noSeat().length;
+    const terms = [...new Set(list.map((x) => x.w.term))];
+    const row = ({ slot, w }) => {
+      const p = picked(slot), draft = drafts.has(slot.slug), on = slot.status === 'open', why = on && !p ? lost.get(slot.slug) : null;
+      const inside = [whenCell(w),
+        el('span', { class: 'bd-main' }, el('small', {}, slot.area || ''), p ? el('b', {}, p.name) : el('span', { class: 'bd-empty' }, why || (on ? (canTake(slot) ? '아직 안 골랐습니다' : '랜덤 배정 예정') : slot.status === 'closed' ? '남은 자리에 랜덤 배정됩니다' : '비어 있음')),
+          p ? el('small', { class: draft ? 'bd-draft' : 'bd-done' }, [on ? (draft ? '고름 · 신청 전' : '신청 완료') : null, p.place, !draft && slot.byTeacher ? '선생님 입력' : null].filter(Boolean).join(' · ')) : null),
+        on ? el('span', { class: 'bd-go' + (p ? '' : ' todo') }, p ? '바꾸기' : '고르기') : el('span', { class: 'state' }, STATUS[slot.status] || '')];
+      return on ? el('button', { type: 'button', class: 'bd-row', 'data-slug': slot.slug, disabled: busy, 'aria-label': [fullName(w, slot), p ? p.name : null, p ? '바꾸기' : '고르기'].filter(Boolean).join(' · '), onclick: () => openAt(EDIT, slot.slug) }, inside)
+        : el('div', { class: 'bd-row', 'data-slug': slot.slug }, inside);
+    };
+    mount(root, appbar(true),
+      el('div', { class: 'who' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번 ${view.student.name}`.trim()),
+      el('h1', {}, '내 자유학기 시간표'),
+      note || null, flashBar(),
+      open.length ? el('section', { class: 'card bd-sum ok' },
+        el('div', { class: 'bd-count' }, el('b', {}, blank ? `${done}칸` : `${all}칸 모두`), ' 신청했습니다'),
+        blank ? el('p', {}, `고르지 못한 ${blank}칸은 랜덤 배정됩니다.`) : null,
+        el('p', { class: 'muted' }, '이제 나가도 됩니다. 마감 전까지 바꿀 수 있습니다.')) : null,
+      terms.map((term) => el('section', { class: 'card board' }, term ? el('h2', {}, term) : null, list.filter((x) => x.w.term === term).map(row))),
+      open.length ? el('p', { class: 'muted' }, '먼저 신청한 순서로 자리가 정해집니다. 비어 있는 칸은 마감 뒤 랜덤 배정됩니다.') : null,
+      inquiryButton(PREVIEW, aboutMe), foot());
+  }
+
+  const seats = new Map(); // 프로그램 → { label, text }: 자리 수만 바뀌면 그 글자만 고친다
+  function setSeat(g, p) {
+    g.label.textContent = g.text(p);
+    g.label.classList.toggle('few', p.left > 0 && p.left <= 3);
+  }
+  function seatLabel(p, text) {
+    const g = { label: el('span', { class: 'tile-state' }), text };
+    seats.set(p.id, g);
+    setSeat(g, p);
+    return g.label;
+  }
+  // 「새로고침」: 누르면 바로 읽고, 잠깐 「확인함」으로 알려 준다(연달아 눌러 서버에 몰리지 않게 그동안 잠근다)
+  let fresh = '새로고침', freshButton = null;
+  function setFresh(text) {
+    fresh = text;
+    if (freshButton) { freshButton.textContent = text; freshButton.disabled = text === '확인 중…' || text === '확인함'; }
+  }
+  async function refreshNow() {
+    if (busy || fresh === '확인 중…' || fresh === '확인함') return;
+    setFresh('확인 중…');
+    refused.clear(); // 그사이 자리가 풀렸을 수 있으니 다시 눌러 볼 수 있게
+    const ok = PREVIEW || await pull();
+    setFresh(ok ? '확인함' : '다시 누르기');
+    if (ok) setTimeout(() => setFresh('새로고침'), 2000);
+  }
+  function refreshButton() {
+    freshButton = el('button', { type: 'button', class: 'sp-fresh', onclick: refreshNow });
+    setFresh(fresh);
+    return freshButton;
+  }
+  /** 자리 수 말고 달라진 것이 있는가(마감됨 · 내 신청 · 접수 상태 · 프로그램): 있으면 다시 그린다 */
+  const shape = (v) => JSON.stringify(v.slots.map((x) => [x.slug, x.status, x.claim, !!x.result, x.byTeacher, x.programs.map((p) => [p.id, p.name, p.description, p.place, p.capacity, p.left > 0])]));
+  function refresh(before) {
+    if (!root.classList.contains('spread') || flash || shape(before) !== shape(view)) return redraw();
+    for (const slot of view.slots) for (const p of slot.programs) { const g = seats.get(p.id); if (g) setSeat(g, p); }
+  }
+
+  /** 몇 개를 고르는지 줄여서: 총 6개 · 기마다 「1기 주제2 진탐1」, 그 오른쪽에 작은 새로고침 */
+  const AREAS = ['주제선택', '진로탐색'], SHORT = { 주제선택: '주제', 진로탐색: '진탐' };
+  function howMany(list, terms) {
+    const lines = terms.map((term) => {
+      const n = new Map();
+      for (const x of list) if (x.w.term === term && x.slot.area) n.set(x.slot.area, (n.get(x.slot.area) || 0) + 1);
+      const areas = [...n].sort((a, b) => (AREAS.indexOf(a[0]) + 1 || 9) - (AREAS.indexOf(b[0]) + 1 || 9)).map(([area, c]) => `${SHORT[area] || area}${c}`);
+      return areas.length ? el('li', {}, term ? el('b', {}, term) : null, areas.join(' ')) : null;
+    }).filter(Boolean);
+    return [el('h1', {}, `총 ${list.length}개 고르기`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
+      el('p', { class: 'sp-live' }, el('b', {}, '남은 자리를 보고 고르세요'), ' 5초마다 바뀝니다')];
+  }
+
+  /** 펼친 화면: 기마다 요일이 나란히(휴대전화는 위아래로), 그 안에 프로그램이 모두 보인다. 누르면 바로 골라진다 */
+  function renderSpread(note) {
+    const list = inOrder(), terms = [...new Set(list.map((x) => x.w.term))], left = unpicked();
+    const block = ({ slot, w }) => {
+      const on = slot.status === 'open', now = picked(slot), taken = takenBy(slot);
+      const mine = slot.programs.find((p) => p.id === slot.claim), stuck = on && !mine && !canTake(slot), b = stuck ? blocker(slot) : null;
+      const tile = (p) => {
+        const isMine = p === mine, sel = p === now, dup = !isMine && taken.get(dkOf(slot, p)), full = !isMine && p.left <= 0;
+        const state = (q) => isMine ? (sel ? '신청 완료' : '지금 신청한 곳') : sel ? `고름 · ${q.left}자리` : full ? '마감' : dup ? `${[dup.w.term, dup.w.day].filter(Boolean).join(' ')}과 중복` : `${q.left}자리`;
+        return el('button', { type: 'button', role: 'radio', class: 'tile' + (sel ? ' on' : ''), 'aria-checked': sel ? 'true' : 'false', disabled: busy || ((full || !!dup) && !sel), onclick: () => choose(slot, p) },
+          el('b', {}, p.name), seatLabel(p, state));
+      };
+      return el('section', { class: 'sp-slot' + (now ? ' done' : ''), 'data-slug': slot.slug },
+        el('div', { class: 'sp-head' }, el('h3', {}, w.time || slot.label), el('span', {}, slot.area || '')),
+        lost.has(slot.slug) && !now ? el('p', { class: 'sp-lost', role: 'alert' }, lost.get(slot.slug)) : null,
+        !on ? el('p', { class: 'muted' }, now ? `${now.name} · 신청 완료` : STATUS[slot.status] || '')
+          : [stuck ? el('div', { class: 'sp-note' }, el('p', {}, el('b', {}, b ? '겹치는 프로그램만 남았습니다.' : '고를 자리가 없습니다.'), ' 이 칸은 랜덤 배정됩니다.'),
+              b && b.canChange ? el('button', { class: 'mini', onclick: () => goTo(b.slug) }, `‘${b.name}’ 바꾸기`) : null) : null,
+            el('div', { class: 'tiles', role: 'radiogroup', 'aria-label': fullName(w, slot) }, slot.programs.map(tile))]);
+    };
+    const done = list.filter((x) => picked(x.slot)).length;
+    mount(root, appbar(true),
+      at === EDIT && !left.length && !drafts.size ? el('button', { class: 'link pk-back', onclick: () => { flash = null; toBoard(); } }, '← 내 시간표로') : null,
+      el('div', { class: 'who' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번 ${view.student.name}`.trim()),
+      howMany(list, terms),
+      note || null, flashBar(),
+      terms.map((term) => el('section', { class: 'sp-term' }, term ? el('h2', {}, term) : null, el('div', { class: 'sp-days' }, list.filter((x) => x.w.term === term).map(block)))),
+      inquiryButton(PREVIEW, aboutMe), foot(),
+      drafts.size || left.length ? [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar sp-bar' }, el('div', { class: 'actionbar-in' },
+        el('div', { class: 'sp-count', role: 'status' }, el('b', {}, `${done}/${list.length}`), el('div', { class: 'bd-bar', 'aria-hidden': 'true' }, list.map((x) => el('i', { class: picked(x.slot) ? 'on' : '' })))),
+        left.length ? el('button', { class: 'primary big', disabled: busy, onclick: () => goTo(left[0].slot.slug) }, `남은 ${left.length}칸 고르기`)
+          : el('button', { class: 'primary big', disabled: busy, onclick: () => openAt(REVIEW) }, '최종 확인하기')))] : null);
+  }
+  /** 고를 수 있는 칸은 다 골랐고 남은 칸은 모두 막혔을 때: 고른 것만 신청하고 나머지는 랜덤 배정된다고 한 번 알려 준다 */
+  function tellRandom() {
+    const blank = noSeat();
+    if (!drafts.size || !blank.length || unpicked().length) { told = ''; return; }
+    const now = blank.map((x) => x.slot.slug).join();
+    if (told === now || document.querySelector('dialog[open]')) return;
+    told = now;
+    const close = (go) => { dlg.close(); dlg.remove(); if (go && drafts.size) openAt(REVIEW); };
+    const dlg = el('dialog', { class: 'confirm stack', 'aria-label': '랜덤 배정 안내' }, el('h2', {}, '더 고를 수 있는 자리가 없습니다'),
+      el('p', { class: 'confirm-text' }, `지금 고른 ${drafts.size}칸으로 신청하고,\n고르지 못한 ${blank.length}칸은 랜덤 배정됩니다.`),
+      el('ul', { class: 'rand-list' }, blank.map(({ slot, w }) => el('li', {}, fullName(w, slot)))),
+      el('div', { class: 'row' }, el('button', { class: 'primary', autofocus: true, onclick: () => close(true) }, '최종 확인하기'), el('button', { class: 'gray', onclick: () => close(false) }, '다시 고르기')));
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+  /** 타일을 누름: 고르기 · 한 번 더 누르면 취소 · 이미 신청한 것을 누르면 원래대로 */
+  function choose(slot, p) {
+    if (p.id === slot.claim || drafts.get(slot.slug) === p.id) drafts.delete(slot.slug); else drafts.set(slot.slug, p.id);
+    lost.delete(slot.slug); flash = null; saveDrafts(); redraw();
+    const t = [...document.querySelectorAll('[data-slug]')].find((x) => x.getAttribute('data-slug') === slot.slug), i = slot.programs.indexOf(p);
+    if (t) t.querySelectorAll('button.tile')[i].focus({ preventScroll: true }); // 글쇠판으로 고르는 학생의 자리를 잃지 않게
+  }
+
+  /** 최종 확인: 고른 것을 시간표 순서로 한 장에 보여 주고, 여기서만 신청한다 */
+  function renderReview() {
+    const list = inOrder(), n = drafts.size, terms = [...new Set(list.map((x) => x.w.term))];
+    const empty = list.filter((x) => x.slot.status === 'open' && !picked(x.slot)).length;
+    const row = ({ slot, w }) => {
+      const p = picked(slot), draft = drafts.has(slot.slug), was = draft && slot.programs.find((x) => x.id === slot.claim);
+      return el('div', { class: 'bd-row' }, whenCell(w),
+        el('span', { class: 'bd-main' }, el('small', {}, slot.area || ''), p ? el('b', {}, p.name) : el('span', { class: 'bd-empty' }, lost.get(slot.slug) || (canTake(slot) ? '고르지 않음' : '랜덤 배정 예정')),
+          was ? el('small', {}, `지금 신청한 ‘${was.name}’ 자리는 취소됩니다`) : p && !draft ? el('small', { class: 'bd-done' }, '이미 신청함') : p && p.place ? el('small', {}, p.place) : null),
+        slot.status === 'open' ? el('button', { type: 'button', class: 'mini gray', disabled: busy, 'aria-label': fullName(w, slot) + ' 고치기', onclick: () => openAt(null, slot.slug) }, '고치기') : null);
+    };
+    mount(root, appbar(true),
+      el('button', { class: 'link pk-back', disabled: busy, onclick: () => { flash = null; toBoard(); } }, '← 더 고르기'),
+      flashBar(),
+      el('div', { class: 'pk-head' }, el('h1', {}, '최종 확인'), el('p', { class: 'bd-warn' }, '아직 신청 전입니다. 맞으면 아래 「신청하기」를 누르세요.')),
+      terms.map((term) => el('section', { class: 'card board' }, term ? el('h2', {}, term) : null, list.filter((x) => x.w.term === term).map(row))),
+      empty ? el('p', { class: 'muted' }, `고르지 못한 ${empty}칸은 마감 뒤 랜덤 배정됩니다.`) : null,
+      // 화면 아래에 붙여 두면 목록을 가린다: 여섯 칸을 다 보고 누르게 맨 끝에 둔다
+      el('div', { class: 'actionbar flat' }, el('div', { class: 'actionbar-in' }, el('button', { class: 'primary big', disabled: !n || busy, onclick: submitAll }, busy ? '신청하는 중…' : n === list.length ? `${n}칸 모두 신청하기` : `${n}칸 신청하기`))));
+  }
+
+  /** 고른 칸을 한 번에 신청한다. 칸마다 따로 판정하므로, 잡힌 칸은 확정되고 못 잡은 칸만 다시 고르게 한다 */
+  async function submitAll() {
+    if (busy || !drafts.size) return;
+    const sent = [...drafts];
+    busy = true; flash = null; redraw();
+    const failed = new Map(); // 칸 → 까닭
+    let trouble = null; // 결과를 받지 못함
+    if (PREVIEW) {
+      for (const [slug, id] of sent) {
+        const slot = view.slots.find((x) => x.slug === slug), before = slot.programs.find((x) => x.id === slot.claim), p = slot.programs.find((x) => x.id === id);
+        if (before) before.left++;
+        p.left = Math.max(0, p.left - 1);
+        slot.claim = id;
+      }
+      remember();
+    } else {
+      try {
+        const res = await api('POST', `/api/student/group/${encodeURIComponent(key)}/apply`, { requestId: newRequestId(), picks: sent.map(([slug, programId]) => ({ slug, programId })) });
+        view = res.group;
+        for (const o of res.outcomes) if (!o.ok) failed.set(o.slug, o.message);
+      } catch (e) {
+        if (e.status === 401) { busy = false; return start(); }
+        trouble = e.network || e.status >= 500 ? '연결이 불안정합니다. 아래 「신청하기」를 다시 눌러 주세요.' : e.message;
+        try { view = await api('GET', `/api/student/group/${encodeURIComponent(key)}`); } catch (e2) { /* 아래 안내로 충분 */ }
+      }
+    }
+    busy = false;
+    const got = sent.filter(([slug, id]) => view.slots.some((x) => x.slug === slug && x.claim === id));
+    for (const [slug] of got) drafts.delete(slug);
+    if (trouble && got.length < sent.length) { saveDrafts(); flash = { ok: false, text: trouble }; redraw(); return window.scrollTo(0, 0); }
+    for (const [slug] of sent) if (drafts.has(slug)) {
+      const slot = view.slots.find((x) => x.slug === slug), p = slot && slot.programs.find((x) => x.id === drafts.get(slug));
+      if (p && p.left > 0 && failed.has(slug)) refused.add(p.id);
+      lost.set(slug, p && p.left <= 0 ? `‘${p.name}’ 자리가 찼습니다` : failed.get(slug) || '신청하지 못했습니다');
+      drafts.delete(slug);
+    }
+    saveDrafts();
+    const miss = sent.length - got.length;
+    const why = sent.filter(([slug]) => lost.has(slug)).map(([slug]) => { const slot = view.slots.find((x) => x.slug === slug), w = slot && when(slot); return slot ? `${[w.term, w.time].filter(Boolean).join(' ')} · ${lost.get(slug)}` : ''; });
+    flash = miss ? { ok: false, text: [got.length ? `${got.length}칸은 신청되었고, ${miss}칸은 신청하지 못했습니다. 그 칸만 다시 골라 주세요.` : '신청하지 못했습니다. 다시 골라 주세요.', ...why, '고를 자리가 없는 칸은 랜덤 배정됩니다. 신청된 칸은 그대로입니다.'].join('\n') }
+      : { ok: true, text: `신청이 끝났습니다 · ${got.length}칸`, note: PREVIEW ? '미리보기 · 실제로 신청되지 않습니다' : null };
+    toBoard();
+  }
+  /** 고르기만 하고 나가려 할 때: 신청한 줄 알고 나가지 않게 한 번 알려 준다 */
+  function leave(go) {
+    if (PREVIEW || !view || !drafts.size) return go();
+    const done = (ok) => { dlg.close(); dlg.remove(); if (ok) go(); };
+    const dlg = el('dialog', { class: 'confirm', 'aria-label': '나가기 확인' }, el('h2', {}, '아직 신청하지 않았습니다'),
+      el('p', { class: 'confirm-text' }, `고른 ${drafts.size}칸은 신청 전입니다.\n지금 나가면 자리가 잡히지 않습니다.`),
+      el('div', { class: 'row' }, el('button', { class: 'gray', onclick: () => done(true) }, '나가기'), el('button', { class: 'primary grow', autofocus: true, onclick: () => done(false) }, '계속 신청하기')));
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); done(false); });
+    document.body.append(dlg);
+    dlg.showModal();
+  }
+
   const redraw = () => { const y = window.scrollY; mount.still = true; renderForm(); window.scrollTo(0, y); };
 
   function renderForm(note) {
     const open = view.slots.filter((s) => s.status === 'open');
     const todo = open.filter((s) => !s.claim).length;
-    if (view.slots.some((s) => s.result)) return renderResult();
+    if (view.slots.some((s) => s.result)) { root.classList.remove('spread'); return renderResult(); }
     if (!PREVIEW && view.consent && !view.consent.agreed) { // 학교가 켠 온라인 동의
       return mount(root, appbar(true), el('div', { class: 'who' }, `${view.student.grade}-${view.student.class}-${view.student.number} ${view.student.name}`),
         consentScreen(view.consent, async (agree) => { view.consent = (await api('POST', '/api/student/consent', { agree })).consent; renderForm(); }));
+    }
+    if (isBundle()) {
+      tidyDrafts();
+      if (at === REVIEW && (drafts.size || busy)) { root.classList.remove('spread'); renderReview(); return watch(true); }
+      if (at === REVIEW) at = null;
+      const spread = open.length > 0 && (at === EDIT || drafts.size > 0 || unpicked().length > 0);
+      root.classList.toggle('spread', spread);
+      if (spread) { renderSpread(note); tellRandom(); } else renderBoard(note);
+      return watch(open.length > 0 || view.slots.some((s) => ['scheduled', 'closed', 'paused', 'before'].includes(s.status)));
     }
     mount(root, appbar(true),
       el('div', { class: 'who' }, `${view.student.grade}-${view.student.class}-${view.student.number} ${view.student.name}`),
@@ -431,12 +742,11 @@
    */
   function renderResult() {
     const terms = [];
-    for (const s of view.slots) {
-      const m = /^(\d+기)\s+(.+)$/.exec(s.label);
-      const term = m ? m[1] : '';
+    for (const { slot: s, w } of inOrder()) {
+      const term = w.term;
       let t = terms.find((x) => x.term === term);
       if (!t) terms.push((t = { term, slots: [] }));
-      t.slots.push({ ...s, short: m ? m[2] : s.label });
+      t.slots.push({ ...s, short: s.area && isBundle() ? `${w.short} ${s.area}` : s.label });
     }
     const done = view.slots.filter((s) => s.result).length;
     const row = (s) => el('div', { class: 'tt-row' },
@@ -454,15 +764,23 @@
   }
 
   /** 남은 자리와 단계가 바뀌는 것을 따라간다 */
+  /** 남은 자리와 접수 상태를 새로 읽는다(5초마다 저절로, 또는 「새로고침」). 읽지 못하면 false */
+  async function pull() {
+    const before = view, wasOpen = view.slots.some((s) => s.status === 'open');
+    let got;
+    try { got = await api('GET', `/api/student/group/${encodeURIComponent(key)}`); } catch (e) { if (e.status === 401) { clearInterval(timer); start(); } return false; }
+    if (busy || view !== before) return true; // 읽는 사이에 신청했으면 그 결과가 더 새것이다
+    view = got;
+    if (wasOpen && !view.slots.some((s) => s.status === 'open') && !view.slots.some((s) => s.result)) flash = { ok: false, text: '접수가 마감되었습니다 · 지금은 신청하거나 바꿀 수 없습니다' };
+    if (isBundle()) refresh(before); else redraw();
+    return true;
+  }
   function watch(on) {
     clearInterval(timer);
     if (!on || PREVIEW) return;
-    timer = setInterval(async () => {
+    timer = setInterval(() => {
       if (document.hidden || busy || document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.tagName === 'SELECT')) return;
-      const wasOpen = view.slots.some((s) => s.status === 'open');
-      try { view = await api('GET', `/api/student/group/${encodeURIComponent(key)}`); } catch (e) { if (e.status === 401) { clearInterval(timer); start(); } return; }
-      if (wasOpen && !view.slots.some((s) => s.status === 'open') && !view.slots.some((s) => s.result)) flash = { ok: false, text: '접수가 마감되었습니다 · 지금은 신청하거나 바꿀 수 없습니다' };
-      redraw();
+      pull();
     }, 5000);
   }
 

@@ -5,7 +5,9 @@
  *  - 학생은 시간대마다 프로그램 하나를 "먼저 온 순서"로 잡는다(정원이 차면 못 잡는다).
  *  - 같은 영역(주제선택끼리, 진로탐색끼리)에서는 이름이 같은 프로그램을 두 번 받지 않는다.
  *  - 자리를 하나 잡을 때마다, 아직 못 잡은 학생 전원이 남은 자리에 겹치지 않게 들어갈 수 있는지 검사한다.
- *    들어갈 수 없게 되는 자리는 잡지 못하게 막는다. 그래서 마감 뒤 무작위 배정에서 갈 곳 없는 학생이 생기지 않는다.
+ *    다른 학생이 들어갈 수 없게 되는 자리는 잡지 못하게 막는다.
+ *    다만 자기 신청 때문에 자기의 다른 시간이 비게 되는 것은 막지 않는다(고른 것까지만 신청된다).
+ *    그렇게 빈 칸은 교사가 정원을 늘려 넣거나, 마감 뒤 배정에서 정원을 넘겨 넣고 교사에게 알린다. 겹치는 프로그램은 넣지 않는다.
  *  - 마감 뒤에는 못 잡은 시간대를 남은 자리에 무작위로 채운다.
  *
  * 입력:
@@ -68,6 +70,7 @@ function prepare(input) {
 
 /**
  * 아직 자리가 없는 (학생, 시간대)를 남은 자리에 채운다.
+ * opt.skip: 이 학생은 세지 않는다 · opt.count: 막혀도 멈추지 않고 못 앉힌 수(missed)를 센다
  * opt.order: 시간대를 채우는 순서(번호 배열) · opt.rng: 주면 무작위로 · opt.force: 막히면 조건을 풀어서라도 채운다
  * 반환: { ok, fills: [[학생, 시간대, 프로그램]], flags: [{ student, slot, program, why }] } 또는 { ok:false, slot, student }
  */
@@ -75,12 +78,13 @@ function complete(input, opt = {}) {
   const st = prepare(input);
   const fills = [];
   const flags = [];
+  let missed = 0;
   const order = opt.order || input.slots.map((_, i) => i);
   for (const i of order) {
     const slot = input.slots[i];
     const programs = st.bySlot.get(slot.id);
     const left = new Map(programs.map((p) => [p.id, st.leftOf(p)]));
-    const need = slot.students.filter((s) => !st.claim.has(`${slot.id}|${s}`));
+    const need = slot.students.filter((s) => s !== opt.skip && !st.claim.has(`${slot.id}|${s}`));
     if (opt.rng) shuffle(need, opt.rng);
     const occ = new Map(programs.map((p) => [p.id, []]));
     const got = new Map();
@@ -111,6 +115,7 @@ function complete(input, opt = {}) {
     };
     for (const s of need) {
       if (place(s, new Set())) continue;
+      if (opt.count) { missed++; continue; }
       if (!opt.force) return { ok: false, slot: slot.id, student: s };
       // 마지막 수단: 아무도 빠지지 않게 조건을 하나씩 푼다. 푼 내용은 교사가 볼 수 있게 표시한다.
       const free = (list) => list.filter((p) => occ.get(p.id).length < left.get(p.id));
@@ -118,8 +123,8 @@ function complete(input, opt = {}) {
       const least = (list) => [...list].sort((a, b) => (occ.get(a.id).length - left.get(a.id)) - (occ.get(b.id).length - left.get(b.id)) || a.id - b.id)[0];
       const fresh = optionsOf(s);
       let p, why;
-      if (free(allowed).length) { p = least(free(allowed)); why = 'DUPLICATE'; } // 자리는 있으나 같은 영역에서 이미 받은 프로그램
-      else if (fresh.length) { p = least(fresh); why = 'OVER'; } // 겹치지 않는 곳이 모두 차서 정원을 넘김
+      if (fresh.length) { p = least(fresh); why = 'OVER'; } // 겹치지 않는 곳이 모두 차서 정원을 넘김(중복해서 듣는 것보다 먼저)
+      else if (free(allowed).length) { p = least(free(allowed)); why = 'DUPLICATE'; } // 겹치지 않는 프로그램이 아예 없음
       else if (allowed.length) { p = least(allowed); why = 'OVER_DUPLICATE'; }
       else if (programs.length) { p = least(programs); why = 'RESTRICTED'; } // 참여 제한 때문에 갈 곳이 없음
       else throw new Error(`시간대 ${slot.id}에 프로그램이 없습니다.`);
@@ -133,7 +138,7 @@ function complete(input, opt = {}) {
       st.taken.set(st.poolOf(p), (st.taken.get(st.poolOf(p)) || 0) + 1); // 다음 시간대가 같은 정원을 이어서 쓴다
     }
   }
-  return { ok: true, fills, flags };
+  return { ok: true, fills, flags, missed };
 }
 
 /** 시간대를 채우는 순서 몇 가지(앞에서부터, 뒤에서부터, 돌려 가며). 하나라도 되면 채울 수 있는 것이다 */
@@ -149,6 +154,11 @@ function feasible(input) {
   return orders(input.slots.length).some((order) => complete(input, { order }).ok);
 }
 
+/** 남은 자리에 겹치지 않게 들어갈 수 없는 칸의 수(가장 잘 채웠을 때). skip 인 학생의 칸은 세지 않는다 */
+function shortage(input, skip) {
+  return Math.min(...orders(input.slots.length).map((order) => complete(input, { order, count: true, skip }).missed));
+}
+
 /**
  * 자리 잡기 판정. 받아들이면 { ok:true }, 아니면 { ok:false, code }.
  *  FULL 정원이 참 · DUPLICATE 같은 영역의 다른 시간대에서 이미 고름 · FORBIDDEN 참여 제한 · HELD 다른 학생의 배정을 위해 남겨 둠
@@ -162,7 +172,8 @@ function tryClaim(input, student, slotId, programId) {
   const mine = st.held.get(`${student}|${st.area.get(slotId)}`);
   if (mine && mine.has(p.key)) return { ok: false, code: 'DUPLICATE' };
   const claims = [...(input.claims || []).filter(([s, sl]) => !(s === student && sl === slotId)), [student, slotId, programId]];
-  if (!feasible({ ...input, claims })) return { ok: false, code: 'HELD' };
+  // 모두 들어갈 수 있으면 바로 받는다. 아니면 이 신청 때문에 다른 학생의 갈 곳이 줄어드는지만 본다
+  if (!feasible({ ...input, claims }) && shortage({ ...input, claims }, student) > shortage(input, student)) return { ok: false, code: 'HELD' };
   return { ok: true, claims };
 }
 
@@ -182,7 +193,14 @@ function fill(input, seed) {
     const out = complete(input, { order });
     if (out.ok) return { ...out, method: 'ORDERED' };
   }
-  return { ...complete(input, { force: true, rng: rngOf(seed, 'fill:force') }), method: 'FORCED' };
+  // 다 채울 수 없으면 조건을 푼 학생이 가장 적은 것을 고른다
+  let best = null;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    const rng = rngOf(seed, `fill:force:${attempt}`);
+    const out = complete(input, { force: true, rng, order: attempt ? shuffle(input.slots.map((_, i) => i), rng) : undefined });
+    if (!best || out.flags.length < best.flags.length) best = out;
+  }
+  return { ...best, method: 'FORCED' };
 }
 
 /** 결과 검증: 시간대마다 전원 하나씩, 정원 이내, 참여 제한 준수, 같은 영역 겹침 없음 */
@@ -218,4 +236,4 @@ function verify(input, fills) {
   return { ok: checks.every((c) => c.ok), checks };
 }
 
-module.exports = { ALGORITHM: 'FCFS_RANDOM_FILL_V1', complete, feasible, tryClaim, fill, verify, rngOf, shuffle };
+module.exports = { ALGORITHM: 'FCFS_RANDOM_FILL_V1', complete, feasible, shortage, tryClaim, fill, verify, rngOf, shuffle };

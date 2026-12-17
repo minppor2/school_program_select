@@ -74,12 +74,14 @@
 
   /**
    * sheets: [{ name, widths:[글자 수...], freeze:고정할 줄 수, rows:[[값 | {v, s}]...] }]
+   * heights:{줄:높이} · merges:[[줄1,칸1,줄2,칸2]...] 합친 칸 · onePage 한 쪽에 맞춤
    * 값이 숫자면 숫자 칸, 아니면 글자 칸. s 는 STYLE 번호. { f } 는 수식 칸(= 없이 적는다).
    */
   function buildXlsx(sheets) {
     const sheetXml = (sh) => {
+      const tall = (i) => (sh.heights && sh.heights[i] ? ` ht="${sh.heights[i]}" customHeight="1"` : ht);
       const ht = sh.rowHeight ? ` ht="${sh.rowHeight}" customHeight="1"` : '';
-      const rows = sh.rows.map((r, ri) => `<row r="${ri + 1}"${ht}>` + r.map((cell, ci) => {
+      const rows = sh.rows.map((r, ri) => `<row r="${ri + 1}"${tall(ri)}>` + r.map((cell, ci) => {
         const c = cell !== null && typeof cell === 'object' ? cell : { v: cell };
         const ref = `${colName(ci)}${ri + 1}`;
         const s = c.s ? ` s="${c.s}"` : '';
@@ -92,9 +94,10 @@
       const cols = sh.widths ? '<cols>' + sh.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('') + '</cols>' : '';
       // 인쇄용 시트: A4 세로, 너비에 맞추고, 정해 둔 줄 뒤에서 쪽을 나눈다
       const fit = sh.print ? '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' : '';
-      const page = sh.print ? '<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>' : '';
+      const page = sh.print ? '<printOptions horizontalCentered="1"/><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="' + (sh.onePage ? 1 : 0) + '"/>' : '';
+      const merges = sh.merges && sh.merges.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map(([r1, c1, r2, c2]) => `<mergeCell ref="${colName(c1)}${r1 + 1}:${colName(c2)}${r2 + 1}"/>`).join('')}</mergeCells>` : '';
       const breaks = sh.breaks && sh.breaks.length ? `<rowBreaks count="${sh.breaks.length}" manualBreakCount="${sh.breaks.length}">${sh.breaks.map((r) => `<brk id="${r}" max="16383" man="1"/>`).join('')}</rowBreaks>` : '';
-      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}">${fit}<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${rows}</sheetData>${page}${breaks}</worksheet>`;
+      return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}">${fit}<sheetViews><sheetView workbookViewId="0">${pane}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/>${cols}<sheetData>${rows}</sheetData>${merges}${page}${breaks}</worksheet>`;
     };
     const entries = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
@@ -141,6 +144,60 @@
       return { name: tabName(key, used), widths: [5, 8, 12, ...Array.from({ length: k }, () => (k > 12 ? 5 : 4.6)), 8], rowHeight: 21, print: true, landscape: k > 12, breaks, rows };
     });
     return buildXlsx(sheets.length ? sheets : [{ name: MATCH_SHEETS.attendance, rows: [] }]);
+  }
+
+  const DAYS = '일월화수목금토';
+  /** 자유학기 수업 날짜: 첫 주(그 주 아무 날)와 「월2,3」에서 회마다 날짜와 차시 수를 만든다. 쉬는 날은 빼지 않는다 → [{ date:'3/9', full:'2026.3.9', hours }] */
+  function lessonDates(firstWeek, time, total) {
+    const m = /^([월화수목금토일])\s*(.*)$/.exec(clean(time));
+    const per = m ? Math.max(1, (m[2].match(/\d+/g) || []).length) : 1;
+    const at = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(firstWeek || ''));
+    const out = [];
+    for (let left = total, i = 0; left > 0; i++, left -= per) {
+      let date = '', full = '';
+      if (at && m) {
+        const d = new Date(Date.UTC(+at[1], +at[2] - 1, +at[3]));
+        d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7) + ((DAYS.indexOf(m[1]) + 6) % 7) + i * 7);
+        date = `${d.getUTCMonth() + 1}/${d.getUTCDate()}`; full = `${d.getUTCFullYear()}.${d.getUTCMonth() + 1}.${d.getUTCDate()}`;
+      }
+      out.push({ date, full, hours: Math.min(per, left) });
+    }
+    return out;
+  }
+  /**
+   * 자유학기 출석부(수업 하나 = 엑셀 한 장): 결재란 · 기간 · 강사 서명 · 학년/반/번호/이름 · 차시 칸과 날짜 · 비고.
+   * m: { program, info, days:lessonDates(…), students:[{ grade, class, number, name }], blankRows }
+   */
+  function rollSheet(m) {
+    const n = m.days.reduce((a, d) => a + d.hours, 0), all = 6 + n, last = all - 1, sign = all - 11; // 결재란은 오른쪽 11칸(「결재」 두 칸)
+    const { box, boxText, boxHead, title } = STYLE, cell = (v, st) => ({ v, s: st }), line = (st) => Array.from({ length: all }, () => cell('', st));
+    const merges = [], rows = [];
+    const top = Array.from({ length: all }, (_, c) => cell('', c >= sign ? boxHead : 0)), under = Array.from({ length: all }, (_, c) => cell('', c >= sign ? box : 0));
+    top[0] = cell(`${m.program} 출석부`, title); top[sign] = cell('결재', boxHead); under[sign] = under[sign + 1] = cell('', boxHead);
+    merges.push([0, 0, 1, sign - 1], [0, sign, 1, sign + 1]);
+    ['담당', '부장', '교감'].forEach((v, i) => { const c = sign + 2 + i * 3; top[c] = cell(v, boxHead); merges.push([0, c, 0, c + 2], [1, c, 1, c + 2]); });
+    rows.push(top, under);
+    const dated = m.days.filter((d) => d.full);
+    const period = dated.length ? `${dated[0].full} ~ ${dated[dated.length - 1].full}` : '';
+    rows.push([cell(`${m.info} · ${m.students.length}명`, 0)], [cell(`기간  ${period}  ·  ${m.days.length}회 ${n}차시          강사                              (서명)`, 0)]);
+    merges.push([2, 0, 2, last], [3, 0, 3, last]);
+    const h1 = line(boxHead), h2 = line(boxHead), h3 = line(boxHead), foot = line(box);
+    ['연번', '학년', '반', '번호', '이름'].forEach((v, c) => { h1[c] = cell(v, boxHead); merges.push([4, c, 6, c]); });
+    h1[last] = cell('비고', boxHead); merges.push([4, last, 6, last]);
+    const end = 7 + m.students.length + (m.blankRows || 0);
+    let c = 5, k = 1;
+    m.days.forEach((d, i) => {
+      h1[c] = cell(`${i + 1}회`, boxHead); h2[c] = cell(d.date, boxHead);
+      for (let j = 0; j < d.hours; j++) h3[c + j] = cell(k++, boxHead);
+      if (d.hours > 1) merges.push([4, c, 4, c + d.hours - 1], [5, c, 5, c + d.hours - 1], [end, c, end, c + d.hours - 1]);
+      c += d.hours;
+    });
+    rows.push(h1, h2, h3);
+    m.students.forEach((x, i) => { const r = line(box); [i + 1, x.grade, x.class, x.number].forEach((v, j) => { r[j] = cell(v, box); }); r[4] = cell(x.name || '', boxText); rows.push(r); });
+    for (let i = 0; i < (m.blankRows || 0); i++) { const r = line(box); r[0] = cell(m.students.length + i + 1, box); rows.push(r); }
+    foot[0] = cell('강사 서명', boxHead); for (let j = 1; j < 5; j++) foot[j] = cell('', boxHead);
+    merges.push([end, 0, end, 4]); rows.push(foot);
+    return { name: tabName(m.program, new Set()), widths: [5, 5, 4.5, 5, 11, ...Array.from({ length: n }, () => 4.9), 10], rowHeight: 20, heights: { 0: 20, 1: 42, [end]: 30 }, print: true, landscape: true, onePage: true, merges, rows };
   }
 
   /**
@@ -495,5 +552,5 @@
     return { roster, programs, settings: st.settings, limits: limitSheet ? lm.limits : null, errors, notes };
   }
 
-  return { SHEETS, MATCH_SHEETS, MATCH_CODES, tabName, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, buildAttendanceBook, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
+  return { SHEETS, MATCH_SHEETS, MATCH_CODES, tabName, buildXlsx, buildTemplate, buildCodeSheet, buildSchoolCodeSheet, readSchoolCodeSheet, buildResultSheet, buildAttendanceBook, lessonDates, rollSheet, studentNo, readForm, readPrograms, readDeadline, balance, crc32, zipStore };
 });

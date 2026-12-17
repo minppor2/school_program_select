@@ -87,6 +87,7 @@
     };
   }
 
+  let demoFree = false; // 자유학기 체험도 열어 두었는가
   let demoOn = false; // 이 서버가 「체험해 보기」를 열어 두었는가
   /** 체험 학교의 안내 띠: 학생으로 들어가 보기 · 가상 대조표 */
   let demoWho = null, schoolList = null; // 체험: 마지막으로 들어가 본 학생
@@ -145,8 +146,26 @@
       } catch (e) { if (!(e instanceof Cancel)) tell(e.message); }
     };
     bookBtn.addEventListener('click', book);
+    // 동료 선생님들이 학생이 되어 보는 QR: 들어오는 기기마다 다른 학번을 저절로 받는다
+    const shareQr = () => {
+      const close = () => { dlg.close(); dlg.remove(); };
+      const link = el('div', { class: 'url' });
+      const dlg = el('dialog', { class: 'confirm', 'aria-label': '체험 QR' }, el('h2', {}, '휴대전화로 학생이 되어 보세요'),
+        el('img', { class: 'qr demo-qr', alt: '체험 QR', src: '/api/teacher/school/qr.svg' }), link,
+        el('p', { class: 'confirm-text' }, '찍으면 기기마다 다른 학번을 받고, 버전 1과 버전 2를 골라 신청해 봅니다.\n가상 자료이며 만든 지 3시간 뒤 모두 지워집니다.'),
+        el('div', { class: 'row' }, el('button', { class: 'gray', onclick: async () => { try { await navigator.clipboard.writeText(link.textContent); notice('주소를 복사했습니다'); } catch (e) { notice('주소를 길게 눌러 복사해 주세요'); } } }, '주소 복사'), el('button', { class: 'primary grow', autofocus: true, onclick: close }, '닫기')));
+      dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+      document.body.append(dlg); dlg.showModal();
+      api('GET', '/api/teacher/rounds').then((r) => { link.textContent = r.schoolUrl; }).catch(() => {}); // QR 과 같은 주소
+    };
     return el('div', { class: 'demo-bar no-print' }, el('b', {}, '체험 중'), el('span', {}, '가상 자료'),
-      el('button', { class: 'mini', onclick: asStudent }, '학생 화면 보기'), bookBtn, box);
+      el('button', { class: 'mini', onclick: asStudent }, '학생 화면 보기'),
+      teacher.demoGroup ? el('button', { class: 'mini', onclick: shareQr }, '체험 QR 함께 쓰기') : bookBtn,
+      teacher.demoGroup ? el('button', { class: 'mini gray', onclick: async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { const r = await api('POST', '/api/demo/crowd', {}); box.textContent = r.count ? `버전 1에 가상 학생 ${r.count}명이 신청했습니다` : '더 신청할 가상 학생이 없습니다'; } catch (e) { tell(e.message); }
+        b.disabled = false;
+      } }, '가상 학생 신청시키기') : null, box);
   }
 
   async function boot() {
@@ -156,7 +175,7 @@
       // 로그인이 풀렸거나 다른 계정이면, 이 탭이 기억하던 코드는 지운다
       try { for (const k of Object.keys(sessionStorage)) if (k.startsWith('codes:') && (!teacher || k !== 'codes:' + teacher.loginId)) sessionStorage.removeItem(k); } catch (e) { /* 저장소를 못 쓰는 환경 */ }
       loadCodes();
-      demoOn = !!me.demoOn;
+      demoOn = !!me.demoOn; demoFree = !!me.demoFree;
       if (!teacher) return renderAuth(me.signupCodeRequired);
       Front.stop();
       document.body.classList.remove('front-on');
@@ -326,7 +345,8 @@
             mode === 'login' ? el('div', { class: 'ways' }, el('p', { class: 'ways-title' }, '처음이신가요?'),
               way('우리 학교 처음 만들기', codeRequired ? '개설 코드는 서비스 운영자에게 받습니다' : '학교 공간을 새로 만듭니다', again('signup')),
               way('기존 학교에 합류', '초대 코드는 학교 관리자 선생님께 받습니다', again('join')),
-              demoOn ? way('가상 학교로 체험하기', '가입 없이 교사 운영과 학생 신청을 모두 해 봅니다', action(box, async () => { await api('POST', '/api/demo/start', {}); location.hash = ''; await boot(); })) : null)
+              demoOn ? way('가상 학교로 체험하기', '가입 없이 교사 운영과 학생 신청을 모두 해 봅니다', action(box, async () => { await api('POST', '/api/demo/start', {}); location.hash = ''; await boot(); })) : null,
+              demoFree ? way('자유학기 체험하기', '버전 1 자리가 넉넉할 때 · 버전 2 자리가 막혔을 때', action(box, async () => { await api('POST', '/api/demo/start', { kind: 'free' }); location.hash = ''; await boot(); })) : null)
               : el('p', { class: 'auth-forgot' }, el('button', { class: 'link small', onclick: again('login') }, '← 로그인으로')))))));
     Front.start(frontCanvas, (k) => steps.forEach((li, i) => li.classList.toggle('on', i === k)));
   }
@@ -907,7 +927,8 @@
     // 접수를 시작한 뒤에는 진행 화면(한 번에 마감·배정·공개)
     if (list.some((r) => r.status !== 'PREP')) {
       closePreview();
-      return mount(root, topBar(true), el('h1', {}, G.group.title), box, groupCard(list));
+      const seats = list.some((r) => r.status === 'OPEN' || r.status === 'CLOSED') && !list.some((r) => r.status === 'REVIEW' || r.status === 'PUBLISHED') ? await seatCard(key) : null;
+      return mount(root, topBar(true), el('h1', {}, G.group.title), box, groupCard(list), seats);
     }
     draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
     sessionDraws = [];
@@ -940,6 +961,72 @@
             el('button', { onclick: () => openRound(r.id) }, '열기')))) } : null,
       ]));
     draftPreview();
+  }
+
+  /**
+   * 자리 현황: 겹치지 않는 빈자리가 한 곳 이하로 남은 학생을 보여 주고,
+   * 교사가 정원을 한 명 늘려 바로 넣는다. 중복 불가는 교사도 어길 수 없다(서버가 막는다).
+   */
+  async function seatCard(key) {
+    const url = `/api/teacher/groups/${key}`;
+    const card = el('section', { class: 'card seats' });
+    const box = msgBox();
+    let data = await api('GET', url + '/seats');
+    let open = new Set(); // 펼쳐 둔 접이칸(다시 그려도 그대로)
+    const who = (s) => `${s.grade}학년 ${s.class}반 ${s.number}번` + (schoolNames.get(sKey(s)) ? ' ' + schoolNames.get(sKey(s)) : '');
+    const slotOf = (id) => data.slots.find((x) => x.id === id);
+    const reload = async () => { data = await api('GET', url + '/seats'); draw(); };
+    const fold = (id, title, ...kids) => { const n = el('details', { open: open.has(id) }, el('summary', {}, title), ...kids); n.addEventListener('toggle', () => (n.open ? open.add(id) : open.delete(id))); return n; };
+    const place = (s, onlyStuck) => {
+      const list = onlyStuck ? s.slots.filter((x) => x.stuck) : s.slots;
+      const msg = msgBox(), ids = [newRequestId(), newRequestId()], slotSel = el('select', { 'aria-label': '시간', onchange: () => fill() }, list.map((x) => el('option', { value: String(x.roundId) }, slotOf(x.roundId).label)));
+      const sel = el('select', { 'aria-label': '프로그램', onchange: () => label() });
+      const close = () => { dlg.close(); dlg.remove(); };
+      const pick = () => slotOf(Number(slotSel.value)).programs.find((p) => p.id === Number(sel.value));
+      const go = el('button', { class: 'primary grow', onclick: action(msg, async () => {
+        const p = pick(), need = p.taken >= p.capacity;
+        const send = (raise) => api('POST', url + '/place', { roundId: Number(slotSel.value), grade: s.grade, class: s.class, number: s.number, programId: p.id, raise, requestId: ids[raise ? 1 : 0] });
+        let r;
+        try { r = await send(need); } catch (e) {
+          if (e.code !== 'NEED_RAISE') { if (e.code === 'ALREADY_PICKED') await reload(); throw e; }
+          await ask(`「${p.name}」의 남은 자리는 다른 학생의 배정에 필요합니다.\n정원을 ${p.capacity + 1}명으로 늘려 넣을까요?`, '늘려 넣기');
+          r = await send(true);
+        }
+        close(); await reload();
+        notice(`${who(s)} · 「${p.name}」에 넣었습니다${r.raised ? ` · 정원 ${r.capacity}명` : ''}`);
+      }) }, '넣기');
+      const label = () => { const p = pick(); go.disabled = !p; go.textContent = p && p.taken >= p.capacity ? `정원 ${p.capacity + 1}명으로 늘려 넣기` : '넣기'; };
+      const fill = () => {
+        const x = s.slots.find((y) => y.roundId === Number(slotSel.value));
+        const ps = [...slotOf(x.roundId).programs].sort((a, b) => x.blocked.includes(a.id) - x.blocked.includes(b.id) || (b.capacity - b.taken) - (a.capacity - a.taken));
+        sel.replaceChildren(...ps.map((p) => el('option', { value: String(p.id), disabled: x.blocked.includes(p.id) }, `${p.name} · ${p.taken}/${p.capacity}${x.blocked.includes(p.id) ? ' · 중복 불가' : p.taken >= p.capacity ? ' · 만석' : ''}`)));
+        const first = ps.find((p) => !x.blocked.includes(p.id));
+        sel.value = first ? String(first.id) : '';
+        label();
+      };
+      const dlg = el('dialog', { class: 'edit-result seat-dlg' }, el('h2', {}, who(s)), el('label', {}, '시간'), slotSel, el('label', {}, '프로그램'), sel, msg,
+        el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '취소'), go));
+      dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+      fill(); document.body.append(dlg); dlg.showModal();
+    };
+    const row = (s, slots, onlyStuck) => el('div', { class: 'prog row' }, el('div', { class: 'grow' }, el('b', {}, who(s)), el('span', {}, slots.length > 2 ? `${slots.length}칸 남음` : slots.map((x) => slotOf(x.roundId).label).join(', '))),
+      el('button', { onclick: () => place(s, onlyStuck) }, '자리 넣기'));
+    const cap = (p, n) => action(box, async () => { await api('PUT', url + '/capacity', { programId: p.id, capacity: p.capacity + n }); await reload(); });
+    function draw() {
+      const stuck = data.waiting.filter((s) => s.slots.some((x) => x.stuck));
+      card.replaceChildren(...[
+        el('div', { class: 'row' }, el('h2', { class: 'grow' }, stuck.length ? `막힌 학생 ${stuck.length}명` : '막힌 학생이 없습니다'), el('button', { class: 'gray', onclick: action(box, reload) }, '새로고침')),
+        stuck.length ? el('p', { class: 'muted' }, '겹치지 않는 빈자리가 한 곳 이하입니다') : null, box,
+        ...stuck.map((s) => row(s, s.slots.filter((x) => x.stuck), true)),
+        data.waiting.length ? fold('wait', `아직 다 고르지 않은 학생 ${data.waiting.length}명`, ...data.waiting.map((s) => row(s, s.slots, false))) : el('p', { class: 'muted' }, '모든 학생이 다 골랐습니다'),
+        fold('cap', '수업별 정원', ...data.slots.map((x) => el('div', { class: 'cap-slot' }, el('h3', {}, x.label), ...x.programs.map((p) => el('div', { class: 'cap-row' },
+          el('span', { class: 'grow' }, p.name), el('b', { class: p.taken >= p.capacity ? 'full' : '' }, `${p.taken} / ${p.capacity}`),
+          el('button', { class: 'mini gray', 'aria-label': `${p.name} 정원 한 명 줄이기`, disabled: p.capacity <= Math.max(1, p.taken), onclick: cap(p, -1) }, '−'),
+          el('button', { class: 'mini gray', 'aria-label': `${p.name} 정원 한 명 늘리기`, onclick: cap(p, 1) }, '+')))))),
+      ].filter(Boolean));
+    }
+    draw();
+    return card;
   }
 
   /** ① 구성: 기 수와 반 나누기(A·B). 반을 나누지 않으면 모든 학급이 한 반이다 */
@@ -1178,20 +1265,20 @@
       await each(only('OPEN'), (r) => api('POST', url(r, 'close'), {}));
       if (fcfs) {
         const res = await api('POST', `/api/teacher/groups/${key}/allocate`, {});
-        if (res.forced) await tell(`조건을 풀어 배정한 학생이 ${res.forced}명 있습니다\n겹치지 않는 자리가 없어 그렇게 되었습니다. 각 시간대의 검토 화면에서 확인해 주세요.`);
+        if (res.forced) await tell(`정원을 넘겨 넣은 자리가 ${res.forced}개 있습니다\n겹치지 않는 자리가 없던 학생입니다. 각 시간대의 검토 화면에서 확인해 주세요.`);
       } else await each(list.filter((r) => r.status === 'OPEN' || r.status === 'CLOSED'), (r) => api('POST', url(r, 'allocate'), { includeUnsubmitted: true }));
     }) }, '미선택 학생 무작위 배정'));
     if (fcfs && !has('PREP', 'OPEN') && has('CLOSED')) buttons.push(el('button', { class: 'primary', onclick: run(async () => {
       await ask('배정할까요?\n학생이 잡은 자리는 그대로 확정합니다.\n자리를 못 잡은 시간대는 남은 자리에 무작위로 채웁니다(같은 영역에서 같은 프로그램은 겹치지 않게).\n‘공개’ 전에는 학생에게 보이지 않습니다.', '배정하기');
       const res = await api('POST', `/api/teacher/groups/${key}/allocate`, {});
-      if (res.forced) await tell(`조건을 풀어 배정한 학생이 ${res.forced}명 있습니다\n겹치지 않는 자리가 없어 그렇게 되었습니다. 각 시간대의 검토 화면에서 확인해 주세요.`);
+      if (res.forced) await tell(`정원을 넘겨 넣은 자리가 ${res.forced}개 있습니다\n겹치지 않는 자리가 없던 학생입니다. 각 시간대의 검토 화면에서 확인해 주세요.`);
     }) }, '배정하기'));
     if (!fcfs && !has('PREP', 'OPEN') && has('CLOSED')) buttons.push(el('button', { class: 'primary', onclick: run(async () => {
       await ask('앞 시간대부터 차례로 배정할까요?\n같은 영역에서 이름이 같은 프로그램은 한 학생에게 두 번 배정되지 않습니다.\n미제출 학생은 남은 자리에 무작위로 배정됩니다. ‘공개’ 전에는 학생에게 보이지 않습니다.', '배정하기');
       await each(only('CLOSED'), (r) => api('POST', url(r, 'allocate'), { includeUnsubmitted: true }));
     }) }, '순서대로 배정'));
     if (!has('PREP', 'OPEN', 'CLOSED') && has('REVIEW')) buttons.push(el('button', { class: 'primary', onclick: run(async () => {
-      await ask('검토 중인 시간대의 결과를 모두 공개할까요?\n학생 화면에 바로 보입니다. 잘못 공개했다면 시간대마다 ‘공개 전으로 돌아가기’로 거둘 수 있습니다.', '모두 공개');
+      await ask('검토 중인 시간대의 결과를 모두 공개할까요?\n학생 화면에 바로 보입니다. 잘못 공개했다면 ‘모두 공개 전으로 돌아가기’로 거둘 수 있습니다.', '모두 공개');
       await each(only('REVIEW'), async (r) => { const x = await api('GET', `/api/teacher/rounds/${r.id}`); await api('POST', url(r, 'publish'), { runId: x.run.id }); });
     }) }, '모두 공개'));
     if (has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
@@ -1212,6 +1299,8 @@
         rows: [head, ...t.lessons.map((x) => [x.term, x.area, x.time, x.cohort, x.program, x.place, x.capacity, x.grade, x.class, x.number, x.name || (names ? names.get(sKey(x)) || '' : '')])] }])));
       if (t.pending.length) await tell(`아직 배정하지 않은 시간대 ${t.pending.length}개는 빠져 있습니다`);
     }) }, '자유학기 사이트용 엑셀'));
+    const sample = teacher.demo && fcfs && !has('PREP'); // 체험: 배정하기 전에도 예시를 받아 본다
+    if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) buttons.push(el('button', { onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -1228,6 +1317,11 @@
         await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.' + String.fromCharCode(10) + '명부·수업 표를 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다.', '되돌리기');
         await each(list.filter((r) => r.status === 'OPEN' || r.status === 'CLOSED'), (r) => api('POST', url(r, 'pause'), {}));
       }) }, '← 모두 준비 단계로')) : null,
+      has('PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
+        const pub = only('PUBLISHED');
+        await askRisky(`공개한 시간대 ${pub.length}개를 모두 거둘까요?\n학생 화면에서 결과가 사라집니다. 이미 본 학생은 기억합니다.\n배정 결과는 그대로 남아 다시 공개할 수 있습니다.`, '공개 취소');
+        await each(pub, (r) => api('POST', url(r, 'unpublish'), {}));
+      }) }, '← 모두 공개 전으로 돌아가기')) : null,
       fcfs && !has('PREP', 'OPEN', 'CLOSED', 'PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
         await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소');
         await api('POST', `/api/teacher/groups/${key}/unallocate`, {});
@@ -2865,17 +2959,16 @@
       el('details', { class: 'fold' }, el('summary', {}, d.round.viewEnded ? '학생 열람 기간 · 지남' : '학생 열람 기간'),
         el('div', { class: 'row' }, el('div', { class: 'grow' }, until),
           el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/view-until`, { viewUntil: fromLocalInput(until.value) }); await refresh(); }) }, '저장'))),
-      published ? el('details', { class: 'danger-zone pub-danger' }, el('summary', {}, '공개된 결과 바꾸기 (위험한 작업)'),
+      published ? [el('div', { class: 'row' }, el('button', { class: 'link step-back', onclick: action(box, async () => {
+        await askRisky('이미 공개된 결과를 바꾸고, 학생이 본 결과가 바뀔 수 있습니다. 계속할까요?\n학생 화면에서 결과가 사라지고 ‘배정 검토’ 단계로 돌아갑니다. 배정 결과는 그대로 남아 다시 공개할 수 있습니다.', '공개 취소');
+        await api('POST', `${base()}/unpublish`, {}); await refresh();
+      }) }, '← 공개 전으로 돌아가기')),
+      d.round.fcfs || d.round.solo ? null : el('details', { class: 'danger-zone pub-danger' }, el('summary', {}, '처음부터 다시 배정하기 (위험한 작업)'),
         tip('학생이 이미 결과를 봤을 수 있습니다. 꼭 필요할 때만 쓰세요. 한 명만 바꿀 때는 명단의 「변경」이 낫습니다.'),
-        el('div', { class: 'row' },
-          el('button', { class: 'gray', onclick: action(box, async () => {
-            await askRisky('이미 공개된 결과를 바꾸고, 학생이 본 결과가 바뀔 수 있습니다. 계속할까요?\n학생 화면에서 결과가 사라지고 ‘배정 검토’ 단계로 돌아갑니다. 배정 결과는 그대로 남아 다시 공개할 수 있습니다.', '공개 취소');
-            await api('POST', `${base()}/unpublish`, {}); await refresh();
-          }) }, '공개 전으로 돌아가기'),
-          d.round.fcfs || d.round.solo ? null : el('button', { class: 'gray', onclick: action(box, async () => {
-            await askRisky('이미 공개된 결과를 바꾸고, 학생이 본 결과가 바뀔 수 있습니다. 계속할까요?\n공개를 거두고 배정 결과를 지운 뒤 ‘접수 마감’으로 돌아갑니다. 그다음 「배정하기」를 다시 누릅니다.', '다시 배정하기');
-            await api('POST', `${base()}/unpublish`, {}); await api('POST', `${base()}/unallocate`, {}); await refresh();
-          }) }, '다시 배정하기'))) : d.round.solo ? el('div', { class: 'row' }, el('button', { class: 'link step-back', onclick: action(box, async () => {
+        el('div', { class: 'row' }, el('button', { class: 'gray', onclick: action(box, async () => {
+          await askRisky('이미 공개된 결과를 바꾸고, 학생이 본 결과가 바뀔 수 있습니다. 계속할까요?\n공개를 거두고 배정 결과를 지운 뒤 ‘접수 마감’으로 돌아갑니다. 그다음 「배정하기」를 다시 누릅니다.', '다시 배정하기');
+          await api('POST', `${base()}/unpublish`, {}); await api('POST', `${base()}/unallocate`, {}); await refresh();
+        }) }, '다시 배정하기')))] : d.round.solo ? el('div', { class: 'row' }, el('button', { class: 'link step-back', onclick: action(box, async () => {
           await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소');
           await api('POST', `/api/teacher/groups/${d.round.groupKey}/unallocate`, {}); await refresh();
         }) }, '← 접수 마감으로 돌아가기')) : d.round.fcfs ? el('p', { class: 'muted' }, '배정 취소는 묶음 화면에서') : el('div', { class: 'row' },
@@ -3467,6 +3560,57 @@
         if (over.length) await ask(`이미 직접 신청한 학생이 ${over.length}명 있습니다.\n${over.slice(0, 8).map(sName).join(', ')}${over.length > 8 ? ' …' : ''}\n\n미리 배정으로 저장하면 이 학생이 낸 신청은 지워지고 미리 배정한 프로그램으로 바뀝니다. 계속할까요?`, '덮어쓰고 저장');
         await tellReset(await api('PUT', `${base()}/preassign`, { items })); await refresh();
       }) }, '미리 배정 저장')));
+  }
+
+  /** 체험 학교의 가상 이름(학생마다 늘 같다) */
+  const fakeName = (s) => { const i = (s.class - 1) * 31 + s.number; return '김이박최정강조윤장임한오서신권황안송류전'[(i * 7) % 20] + ['하늘', '바다', '서연', '민준', '지우', '도윤', '하은', '예준', '수아', '시우', '지호', '서윤', '주원'][(i * 5 + s.class) % 13]; };
+  /** 자유학기 출석부: 수업마다 엑셀 한 파일. 모두 받으면 「1기/주제1/」 폴더로 묶는다. 이름은 이 컴퓨터에서만 넣는다 */
+  async function rollDialog(key, year) {
+    let data;
+    try { data = await api('GET', `/api/teacher/groups/${key}/table${teacher.demo ? '?sample=1' : ''}`); } catch (e) { return tell(e.message); }
+    const lessons = new Map();
+    for (const x of data.lessons) {
+      const id = [x.term, x.area, x.cohort, x.time, x.program].join('|');
+      if (!lessons.has(id)) lessons.set(id, { term: x.term, area: x.area, cohort: x.cohort, time: x.time, program: x.program, place: x.place, students: [] });
+      lessons.get(id).students.push(x);
+    }
+    if (!lessons.size) return tell('아직 출석부에 넣을 학생이 없습니다');
+    const dayAt = (t) => '월화수목금토일'.indexOf(t[0]) * 100 + parseInt(t.slice(1), 10), all = [...lessons.values()];
+    const classes = new Map(); // 반 묶음 → 「1~4반」
+    for (const x of all) { const set = classes.get(x.cohort) || new Set(); x.students.forEach((s) => set.add(s.class)); classes.set(x.cohort, set); }
+    const span = (c) => { const v = [...classes.get(c)].sort((a, b) => a - b); return v.length > 1 && v[v.length - 1] - v[0] === v.length - 1 ? `${v[0]}~${v[v.length - 1]}반` : `${v.join('·')}반`; };
+    for (const x of all) { // 같은 영역이 여러 시간이면 주제1 · 주제2
+      const times = [...new Set(all.filter((y) => y.area === x.area && y.cohort === x.cohort).map((y) => y.time))].sort((a, b) => dayAt(a) - dayAt(b));
+      x.kind = x.area + (times.length > 1 ? times.indexOf(x.time) + 1 : '');
+      x.folder = `${x.term}기/${x.kind.replace('주제선택', '주제').replace('진로탐색', '진탐')}`;
+      x.file = `출석부_${x.term}기_${x.kind}(${span(x.cohort)})_${x.program}.xlsx`.replace(/[\\/:*?"<>|]/g, ' ');
+    }
+    all.sort((a, b) => a.term - b.term || a.cohort.localeCompare(b.cohort) || a.kind.localeCompare(b.kind) || a.program.localeCompare(b.program));
+    const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const first = new Date(year, 2, 3); while (first.getDay() !== 1) first.setDate(first.getDate() + 1); // 개학(3월 초) 뒤 첫 월요일
+    const weeks = [...new Set(all.map((x) => x.term))].map((term, i) => [term, el('input', { type: 'date', value: iso(new Date(first.getFullYear(), first.getMonth(), first.getDate() + i * 70)), 'aria-label': `${term}기 첫 주` })]);
+    const hours = el('input', { type: 'number', inputmode: 'numeric', min: '9', max: '40', value: '17', 'aria-label': '차시' });
+    const pick = el('select', { 'aria-label': '프로그램' }, el('option', { value: '' }, `모든 프로그램 ${all.length}개 (ZIP)`), all.map((x, i) => el('option', { value: String(i) }, `${x.term}기 ${x.kind} · ${x.program}`)));
+    const close = () => { dlg.close(); dlg.remove(); };
+    const box = msgBox();
+    const make = action(box, async () => {
+      const names = teacher.demo ? null : await pickNames();
+      if (names === false) return;
+      const nameOf = (s) => (teacher.demo ? fakeName(s) : s.name || (names ? names.get(sKey(s)) || '' : ''));
+      const total = Math.min(40, Math.max(9, Number(hours.value) || 17)), start = new Map(weeks.map(([t, input]) => [t, input.value]));
+      const time = (t) => t.replace(/^([월화수목금토일])\s*(.*)$/, (m, d, p) => `${d}요일 ${p.replace(/,/g, '·')}교시`);
+      const book = (x) => WorkbookForm.buildXlsx([WorkbookForm.rollSheet({ program: x.program, days: WorkbookForm.lessonDates(start.get(x.term), x.time, total), blankRows: 2,
+        info: [`${year}학년도 자유학기`, `${x.term}기 ${x.kind}`, span(x.cohort), time(x.time), x.place].filter(Boolean).join(' · '), students: x.students.map((s) => ({ grade: s.grade, class: s.class, number: s.number, name: nameOf(s) })) })]);
+      if (pick.value) { const x = all[Number(pick.value)]; downloadBlob(x.file, xlsxBlob(book(x))); } else downloadBlob(`${data.title}_출석부.zip`.replace(/[\\/:*?"<>|]/g, ' '), new Blob([WorkbookForm.zipStore(all.map((x) => [`${x.folder}/${x.file}`, book(x)]))], { type: 'application/zip' }));
+      close();
+      if (names) namedNote(names, data.lessons);
+    });
+    const dlg = el('dialog', { class: 'confirm', 'aria-label': '출석부' }, el('h2', {}, '출석부'), pick,
+      el('div', { class: 'row who-row' }, weeks.map(([term, input]) => el('label', { class: 'grow' }, `${term}기 첫 주`, input)), el('label', {}, '차시', hours)),
+      tip('날짜는 매주 같은 요일로 채웁니다. 쉬는 날은 엑셀에서 고치세요.' + (teacher.demo ? '\n이름은 가상입니다.' : '')), box,
+      el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '취소'), el('button', { class: 'primary grow', onclick: make }, '엑셀로 받기')));
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+    document.body.append(dlg); dlg.showModal();
   }
 
   /** 출석부: 배정 뒤 프로그램마다. 시수 칸 수와 날짜(빈칸 가능)를 담당자가 정한다 */

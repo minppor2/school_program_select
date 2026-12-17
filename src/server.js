@@ -359,10 +359,10 @@ function createApp(opts = {}) {
     return { rounds, input, idOf };
   }
   /** 선착순 자리 잡기: 정원·겹침·"남은 학생 전원 배정 가능"을 저장하는 트랜잭션 안에서 판정한다 */
-  function claimSeat(round, student, list) {
+  function claimSeat(round, student, list, ownSeat) {
     if (list.length !== 1) throw bad('시간대마다 프로그램을 하나만 고릅니다.', 'BAD_PREFS');
     const res = fcfs.tryClaim(groupInput(round).input, skey(student), round.id, list[0]);
-    if (res.ok) return;
+    if (res.ok || (ownSeat && res.code === 'HELD')) return; // 교사가 이 학생 몫으로 늘린 자리는 다른 학생 몫으로 보지 않는다
     const name = db.get('SELECT name FROM programs WHERE id = ?', list[0]).name;
     const message = {
       FULL: `"${name}"은(는) 방금 정원이 찼습니다. 다른 프로그램을 골라 주세요.`,
@@ -546,7 +546,7 @@ function createApp(opts = {}) {
    * 요청 식별자로 멱등 처리하고, 버전 확인으로 조용한 덮어쓰기를 막는다.
    * 마감 판정은 이 트랜잭션 안에서 서버 시각으로 한다.
    */
-  function saveApplication({ roundId, student, actor, kind, prefs, note, requestId, baseVersion }) {
+  function saveApplication({ roundId, student, actor, kind, prefs, note, requestId, baseVersion, ownSeat }) {
     if (typeof requestId !== 'string' || !/^[A-Za-z0-9_-]{8,64}$/.test(requestId)) throw bad('요청 식별자가 올바르지 않습니다.');
     if (!Number.isInteger(baseVersion) || baseVersion < 0) throw bad('버전 값이 올바르지 않습니다.');
     return db.tx(() => {
@@ -570,7 +570,7 @@ function createApp(opts = {}) {
         throw new HttpError(409, 'WRONG_STATUS', '배정이 시작된 뒤에는 신청을 바꿀 수 없습니다.');
       }
       const list = kind === 'SUBMITTED' ? validatePrefs(roundId, student.id, prefs, actor) : [];
-      if (kind === 'SUBMITTED' && isFcfs(round)) claimSeat(round, student, list);
+      if (kind === 'SUBMITTED' && isFcfs(round)) claimSeat(round, student, list, ownSeat);
       const cur = db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', roundId, student.id);
       const curVersion = cur ? cur.version : 0;
       if (baseVersion !== curVersion) {
@@ -767,9 +767,9 @@ function createApp(opts = {}) {
 
   route('GET', '/api/teacher/me', (ctx) => {
     const t = teacherOf(ctx.req);
-    if (!t) return { teacher: null, signupCodeRequired: !!signupCode, demoOn };
+    if (!t) return { teacher: null, signupCodeRequired: !!signupCode, demoOn, demoFree: demoOn && freeSemester };
     purgeOld();
-    return { demoOn, teacher: { demo: isDemo(t.school_id), name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, freeSemester, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
+    return { demoOn, teacher: { demo: isDemo(t.school_id), demoGroup: isDemo(t.school_id) ? demoGroupOf(t.school_id) : null, name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, freeSemester, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
   /** 대상 학년: 0 은 전교생, 그 밖에는 고른 학년을 작은 것부터 이어 쓴 수(1 = 1학년, 12 = 1·2학년, 456 = 4·5·6학년).
@@ -1624,6 +1624,113 @@ function createApp(opts = {}) {
     });
   });
 
+  // ───────── 자리 현황: 막힌 학생 보기 · 정원 늘리기 · 교사가 자리 넣기(접수 중·마감 뒤, 배정 전) ─────────
+  /** 자리를 손볼 수 있는 자유학기 묶음의 시간대들 */
+  function seatRounds(ctx) {
+    const t = needTeacher(ctx);
+    const rounds = groupRounds(ctx.params.key, t);
+    if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
+    if (!isFcfs(rounds[0]) || isSolo(rounds[0])) throw bad('선착순 묶음에서만 쓸 수 있습니다.');
+    return { t, rounds };
+  }
+  const seatEditable = (r) => { if (r.status !== 'OPEN' && r.status !== 'CLOSED') throw new HttpError(409, 'WRONG_STATUS', '접수 중이거나 마감한 뒤, 배정하기 전에만 할 수 있습니다.'); };
+  /** 정원을 바꾼다. 묶음 설정(수업 표)에도 같이 적어, 준비 단계로 되돌렸다 다시 열어도 그대로이게 한다 */
+  function setCapacity(t, round, program, capacity) {
+    db.run('UPDATE programs SET target = ? WHERE id = ?', capacity, program.id);
+    const g = db.get('SELECT * FROM groups WHERE key = ?', round.group_key);
+    if (g) {
+      const cfg = groupConfig(g);
+      const [term, area, cohort, time] = String(round.slot_key || '').split('|');
+      const list = cfg.programs[area] || [];
+      const i = list.findIndex((p) => p.name === program.name && p.cohort === cohort && p.time === time && (!p.term || p.term === Number(term)));
+      if (i >= 0) {
+        // 모든 기에 함께 쓰는 줄이면 기마다 한 줄로 나눠, 이 기의 정원만 바꾼다
+        const split = !list[i].term && g.terms > 1 ? Array.from({ length: g.terms }, (_, k) => ({ ...list[i], term: k + 1 })) : [{ ...list[i] }];
+        for (const p of split) if (!p.term || p.term === Number(term)) p.capacity = capacity;
+        list.splice(i, 1, ...split);
+        db.run('UPDATE groups SET config = ? WHERE key = ?', JSON.stringify(cfg), g.key);
+      }
+    }
+    audit(t.school_id, round.id, `teacher:${t.id}`, 'SEAT_CAPACITY', `program:${program.id} ${program.target} → ${capacity}`);
+  }
+  route('GET', '/api/teacher/groups/:key/seats', (ctx) => {
+    const { rounds } = seatRounds(ctx);
+    const { input } = groupInput(rounds[0]);
+    const taken = new Map(), mine = new Map(), chosen = new Set();
+    const program = new Map(input.programs.map((p) => [p.id, p]));
+    for (const [k, slot, pid] of input.claims) {
+      taken.set(pid, (taken.get(pid) || 0) + 1);
+      chosen.add(`${slot}|${k}`);
+      if (!mine.has(k)) mine.set(k, new Set());
+      mine.get(k).add(program.get(pid).key);
+    }
+    const banned = new Set(input.forbidden.map(([k, pid]) => `${k}|${pid}`));
+    const waiting = new Map();
+    for (const slot of input.slots) {
+      const list = input.programs.filter((p) => p.slot === slot.id);
+      for (const k of slot.students) {
+        if (chosen.has(`${slot.id}|${k}`)) continue;
+        const blocked = list.filter((p) => (mine.has(k) && mine.get(k).has(p.key)) || banned.has(`${k}|${p.id}`)).map((p) => p.id);
+        // 막힘: 겹치지 않는 빈자리가 한 곳 이하(서버가 갈 곳을 남겨 두므로 0곳까지 가는 일은 드물다)
+        const stuck = list.filter((p) => !blocked.includes(p.id) && (taken.get(p.id) || 0) < p.capacity).length <= 1;
+        if (!waiting.has(k)) waiting.set(k, []);
+        waiting.get(k).push({ roundId: slot.id, stuck, blocked });
+      }
+    }
+    return {
+      slots: rounds.map((r) => ({ id: r.id, label: r.slot_label, status: r.status, programs: programsOf(r.id).map((p) => ({ id: p.id, name: p.name, capacity: p.target, taken: taken.get(p.id) || 0 })) })),
+      waiting: [...waiting].map(([k, slots]) => { const [grade, cls, number] = k.split('-').map(Number); return { grade, class: cls, number, slots }; }).sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number),
+    };
+  });
+  route('PUT', '/api/teacher/groups/:key/capacity', (ctx) => {
+    const { t } = seatRounds(ctx);
+    const capacity = ctx.body.capacity;
+    if (!Number.isInteger(capacity) || capacity < 1 || capacity > 999) throw bad('정원은 1 이상의 숫자여야 합니다.');
+    return db.tx(() => {
+      const { rounds } = seatRounds(ctx);
+      const p = db.get('SELECT * FROM programs WHERE id = ?', Number(ctx.body.programId));
+      const round = p && rounds.find((r) => r.id === p.round_id);
+      if (!round) throw new HttpError(404, 'NOT_FOUND', '프로그램을 찾을 수 없습니다.');
+      seatEditable(round);
+      if (capacity < p.target) {
+        const { input } = groupInput(round);
+        const n = input.claims.filter(([, , pid]) => pid === p.id).length;
+        if (capacity < n) throw new HttpError(409, 'CAPACITY_TAKEN', `이미 ${n}명이 신청해 그보다 줄일 수 없습니다.`);
+        const before = fcfs.shortage(input);
+        input.programs.find((x) => x.id === p.id).capacity = capacity;
+        if (fcfs.shortage(input) > before) throw new HttpError(409, 'CAPACITY_NEEDED', '줄이면 아직 못 고른 학생이 겹치지 않게 들어갈 자리가 모자랍니다.');
+      }
+      if (capacity !== p.target) setCapacity(t, round, p, capacity);
+      return { ok: true, capacity };
+    });
+  });
+  // 교사가 학생 한 명을 자리에 넣는다. 정원이 찼으면 raise 일 때만 한 명 늘려 넣는다. 중복 불가와 참여 제한은 그대로 지킨다
+  route('POST', '/api/teacher/groups/:key/place', (ctx) => {
+    const { t } = seatRounds(ctx);
+    const b = ctx.body;
+    return db.tx(() => {
+      const { rounds } = seatRounds(ctx);
+      const round = rounds.find((r) => r.id === Number(b.roundId));
+      if (!round) throw new HttpError(404, 'NOT_FOUND', '시간대를 찾을 수 없습니다.');
+      seatEditable(round);
+      const st = db.get('SELECT * FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', round.id, Number(b.grade), Number(b.class), Number(b.number));
+      if (!st) throw new HttpError(404, 'NOT_FOUND', '학생을 찾을 수 없습니다.');
+      const p = programIn(round, b.programId);
+      const done = typeof b.requestId === 'string' && db.get('SELECT receipt FROM application_versions WHERE round_id = ? AND student_id = ? AND request_id = ?', round.id, st.id, b.requestId);
+      if (done) return { ok: true, raised: false, capacity: p.target, receipt: done.receipt }; // 같은 요청이 다시 왔다: 정원을 또 늘리지 않는다
+      const cur = db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', round.id, st.id);
+      if (cur && cur.kind === 'SUBMITTED') throw new HttpError(409, 'ALREADY_PICKED', '그사이 학생이 이 시간을 골랐습니다. 화면을 새로 고쳤습니다.');
+      const res = fcfs.tryClaim(groupInput(round).input, skey(st), round.id, p.id);
+      const raised = !res.ok && (res.code === 'FULL' || res.code === 'HELD');
+      if (raised) {
+        if (b.raise !== true) throw new HttpError(409, 'NEED_RAISE', `"${p.name}"의 정원을 한 명 늘려야 넣을 수 있습니다.`);
+        setCapacity(t, round, p, p.target + 1);
+      }
+      const out = saveApplication({ roundId: round.id, student: st, actor: `teacher:${t.id}`, kind: 'SUBMITTED', prefs: [p.id], note: '', requestId: b.requestId, baseVersion: cur ? cur.version : 0, ownSeat: raised });
+      return { ok: true, raised, capacity: p.target + (raised ? 1 : 0), receipt: out.receipt };
+    });
+  });
+
   // 선착순 묶음 배정: 잡은 자리는 그대로 확정하고, 못 잡은 시간대만 남은 자리에 무작위로 채운다. 모든 시간대를 한 번에 한다.
   route('POST', '/api/teacher/groups/:key/allocate', (ctx) => {
     const t = needTeacher(ctx);
@@ -1754,9 +1861,14 @@ function createApp(opts = {}) {
     if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '묶음을 찾을 수 없습니다.');
     const students = new Map();
     const slots = [];
+    const sample = ctx.query.get('sample') === '1' && isDemo(t.school_id) && isFcfs(rounds[0]);
     const lessons = []; // 한 줄 = 학생 한 명의 수업 하나(자유학기 운영 사이트가 읽는 모양)
     for (const r of rounds) {
       const run = verifiedRun(r.id);
+      if (!run && sample) { // 체험: 배정하기 전에도 지금 신청한 대로 출석부가 어떻게 나오는지 본다
+        const [, , cohort = '', time = ''] = String(r.slot_key || '').split('|');
+        for (const x of db.all("SELECT s.grade, s.class, s.number, s.name, p.name AS program, p.place, p.target FROM applications a JOIN students s ON s.id = a.student_id JOIN programs p ON p.id = json_extract(a.prefs, '$[0]') WHERE a.round_id = ? AND a.kind = 'SUBMITTED'", r.id)) lessons.push({ term: r.slot_term, area: r.slot_area, time, cohort, program: x.program, place: x.place, capacity: x.target, grade: x.grade, class: x.class, number: x.number, name: x.name });
+      }
       if (!run) continue;
       const col = r.slot_col || r.slot_label;
       if (!slots.includes(col)) slots.push(col);
@@ -1886,6 +1998,17 @@ function createApp(opts = {}) {
     if (!p) throw bad('이 모집에 없는 프로그램입니다.');
     return p;
   };
+  /** 자유학기 묶음: 이 학생이 다른 시간에 이미 배정받은 프로그램과 중복해서 들을 수 없는 곳이면 막는다 */
+  function noOverlap(round, st, p) {
+    if (!round.group_key || !isFcfs(round) || isSolo(round)) return;
+    const key = dupKeyOf(round.slot_area || round.slot_label, p);
+    for (const r of groupRounds(round.group_key, round.school_id)) {
+      if (r.id === round.id) continue;
+      const run = verifiedRun(r.id);
+      const x = run && db.get('SELECT p.* FROM results x JOIN students s ON s.id = x.student_id JOIN programs p ON p.id = x.program_id WHERE x.run_id = ? AND s.grade = ? AND s.class = ? AND s.number = ?', run.id, st.grade, st.class, st.number);
+      if (x && dupKeyOf(r.slot_area || r.slot_label, x) === key) throw new HttpError(409, 'SEAT_DUPLICATE', `${st.class}반 ${st.number}번은 ${r.slot_label}에 「${x.name}」이(가) 있어 「${p.name}」과(와) 중복해서 들을 수 없습니다.`);
+    }
+  }
   /** 직접 고친 뒤: 검증 결과와 입력 기록을 지금 상태로 맞춘다(공개 전 확인에서 "입력이 달라짐"으로 막히지 않게) */
   function afterManual(t, round, run, what) {
     const students = db.all('SELECT id FROM students WHERE round_id = ?', round.id);
@@ -1923,6 +2046,7 @@ function createApp(opts = {}) {
       const s = db.get('SELECT * FROM students WHERE id = ? AND round_id = ?', Number(ctx.params.sid), round.id);
       if (!s) throw new HttpError(404, 'NOT_FOUND', '학생을 찾을 수 없습니다.');
       const p = programIn(round, ctx.body.programId);
+      noOverlap(round, s, p);
       const cur = db.get('SELECT * FROM results WHERE run_id = ? AND student_id = ?', run.id, s.id);
       if (cur) db.run("UPDATE results SET program_id = ?, stage = 'R', trail = ? WHERE run_id = ? AND student_id = ?", p.id, JSON.stringify({ trail: [], manual: true }), run.id, s.id);
       else db.run("INSERT INTO results (run_id, student_id, program_id, stage, trail) VALUES (?,?,?,'R',?)", run.id, s.id, p.id, JSON.stringify({ trail: [], manual: true }));
@@ -1943,6 +2067,9 @@ function createApp(opts = {}) {
       if (ra.program_id === rb.program_id) throw bad('두 학생이 이미 같은 프로그램입니다.');
       const banned = new Set(restrictionsOf(round.id).map((r) => `${r.student_id}|${r.program_id}`));
       if (banned.has(`${a}|${rb.program_id}`) || banned.has(`${b}|${ra.program_id}`)) throw bad('참여 제한에 걸리는 학생이 있어 맞바꿀 수 없습니다.', 'RESTRICTED');
+      const who = (id) => db.get('SELECT * FROM students WHERE id = ?', id);
+      noOverlap(round, who(a), programIn(round, rb.program_id));
+      noOverlap(round, who(b), programIn(round, ra.program_id));
       const trail = JSON.stringify({ trail: [], manual: true });
       db.run("UPDATE results SET program_id = ?, stage = 'R', trail = ? WHERE run_id = ? AND student_id = ?", rb.program_id, trail, run.id, a);
       db.run("UPDATE results SET program_id = ?, stage = 'R', trail = ? WHERE run_id = ? AND student_id = ?", ra.program_id, trail, run.id, b);
@@ -1974,6 +2101,7 @@ function createApp(opts = {}) {
     return db.tx(() => {
       if (db.get('SELECT 1 AS x FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', round.id, g, c, n)) throw new HttpError(409, 'DUPLICATE', `${g}학년 ${c}반 ${n}번은 이미 명단에 있습니다.`);
       const p = programIn(round, ctx.body.programId);
+      noOverlap(round, { grade: g, class: c, number: n }, p);
       const sid = db.run('INSERT INTO students (school_id, round_id, grade, class, number, name) VALUES (?,?,?,?,?,?)', t.school_id, round.id, g, c, n, name).lastInsertRowid;
       db.run("INSERT INTO results (run_id, student_id, program_id, stage, trail) VALUES (?,?,?,'R',?)", run.id, sid, p.id, JSON.stringify({ trail: [], manual: true, transferIn: true }));
       afterManual(t, round, run, `transfer-in ${g}-${c}-${n} → program:${p.id}`);
@@ -2620,7 +2748,15 @@ function createApp(opts = {}) {
         seen.add(r.group_key);
         const all = groupRounds(r.group_key).map(publicStatus);
         const status = all.includes('open') ? 'open' : all.includes('scheduled') ? 'scheduled' : all.length && all.every((x) => x === 'published') ? 'published' : null;
-        if (status) items.push({ title: r.group_title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/g/${r.group_key}`, deadlineAt: r.deadline_at, openAt: r.open_at });
+        // 들어온 학생: 자기 시간대를 모두 신청했으면 「신청 완료」
+        const own = me && r.auth_mode === 'SCHOOL' ? groupRounds(r.group_key).map((x) => [x, rowIn(x)]).filter(([, st]) => st) : [];
+        const picks = own.map(([x, st]) => { const app = db.get('SELECT note, prefs FROM applications WHERE round_id = ? AND student_id = ?', x.id, st.id); return app && app.note !== UNSUBMITTED_NOTE ? { x, pid: JSON.parse(app.prefs)[0] } : { x, none: true }; });
+        const keyOf = (x, p) => dupKeyOf(x.slot_area || x.slot_label, p);
+        const have = new Set(picks.filter((p) => p.pid).map((p) => keyOf(p.x, db.get('SELECT * FROM programs WHERE id = ?', p.pid))));
+        // 겹치지 않는 빈자리가 없어 비워 둔 칸은 더 할 일이 없는 것으로 본다
+        const open = (x) => db.all("SELECT p.*, (SELECT COUNT(*) FROM applications a WHERE a.round_id = p.round_id AND a.kind = 'SUBMITTED' AND json_extract(a.prefs, '$[0]') = p.id) AS taken FROM programs p WHERE p.round_id = ?", x.id).some((p) => p.taken < p.target && !have.has(keyOf(x, p)));
+        const submitted = picks.some((p) => !p.none) && picks.every((p) => !p.none || (isFcfs(p.x) && !open(p.x)));
+        if (status) items.push({ title: r.group_title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/g/${r.group_key}`, deadlineAt: r.deadline_at, openAt: r.open_at, ...(own.length ? { submitted } : {}) });
         continue;
       }
       const status = publicStatus(r);
@@ -2879,6 +3015,7 @@ function createApp(opts = {}) {
       contact: rounds[0].contact,
       mode: rounds[0].group_mode, solo: isSolo(rounds[0]), auth: studentAuth(rounds[0].auth_mode), codeOnly: rounds[0].auth_mode === 'SCHOOL', notice: rounds[0].notice || '', loginSlug: rounds[0].slug,
       schoolSlug: schoolSlug(rounds[0].school_id),
+      trialClaim: !!db.get('SELECT trial_claim FROM schools WHERE id = ?', rounds[0].school_id).trial_claim, // 체험: 공통 화면에서 번호를 받아 들어온다
       student: inGroup ? { grade: s.grade, class: s.class, number: s.number, name: s.name } : null,
       slots: rounds.map((r) => {
         const out = { slug: r.slug, label: r.slot_label, status: publicStatus(r), deadlineAt: r.deadline_at, submitted: null, result: null };
@@ -3160,7 +3297,7 @@ function createApp(opts = {}) {
     const ipKey = `trial:${school.id}:${clientIp(req)}`;
     if (!demo && isLocked(ipKey, TRIAL_MAX + 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
     const got = db.tx(() => {
-      const x = db.get(`SELECT * FROM school_students WHERE school_id = ? ${demo ? '' : 'AND trial = 1 '}AND claimed_at IS NULL ORDER BY grade, class, number LIMIT 1`, school.id);
+      const x = db.get(`SELECT * FROM school_students WHERE school_id = ? ${demo ? '' : 'AND trial = 1 '}AND claimed_at IS NULL ORDER BY ${demo && demoGroupOf(school.id) ? 'number, class' : 'grade, class, number'} LIMIT 1`, school.id); // 자유학기 체험: 앞반·뒷반이 골고루 나가게
       if (!x) return null;
       const code = genCode();
       const ok = db.run('UPDATE school_students SET claimed_at = ?, code_hash = ?, code_key = ?, code_version = code_version + 1 WHERE id = ? AND claimed_at IS NULL', iso(), schoolCodeHash(x.id, code), schoolCodeKey(school.id, code), x.id).changes === 1;
@@ -3345,8 +3482,113 @@ function createApp(opts = {}) {
   const DEMO_PERKS = [['생기부 AI 빙의 프리패스', '내 자리 컴퓨터', 3], ['교장선생님 투명인간 모드', '교무실 사각지대', 5], ['4시 30분 00초 순간이동권', '학교 정문', 5],
     ["공문서 기안 '반려 없음' 부적", '탕비실', 7], ['월요일 1교시 자체 휴강 소망권', '교사 휴게실', 10], ['열정 만렙 교무실 지킴이', '교무실 본진', 470]];
   const DEMO_SPORTS = [['풋살', '운동장', 25], ['피구', '체육관', 25], ['줄넘기', '강당', 25], ['탁구', '탁구실', 25], ['플라잉디스크', '운동장', 25]];
-  route('POST', '/api/demo/start', async ({ req, res }) => {
+  // ── 자유학기 체험: 1학년 8반 × 24명, 앞반(1~4반)·뒷반(5~8반), 1기·2기 여섯 시간. 접수가 열려 있고 가상 학생 일부가 이미 신청해 있다
+  const DEMO_TOPIC1 = [['보드게임 수학', '게임으로 배우는 수학'], ['영화로 보는 세계', '영화 속 나라와 문화'], ['생활 속 과학', '집에서 해 보는 실험'], ['캘리그라피', '손글씨 작품 만들기'], ['뉴스포츠', '새로운 체육 종목']];
+  const DEMO_TOPIC2 = [['코딩 놀이터', '블록 코딩 작품'], ['우쿨렐레', '쉬운 곡 연주'], ['그림책 만들기', '나만의 책 한 권'], ['탁구', '기본 자세와 경기'], ['독서 토론', '짧은 글 읽고 말하기']];
+  const DEMO_CAREER = [['직업 탐험대', '직업인 만나기'], ['창업 교실', '가게 열어 보기'], ['미래 설계', '10년 뒤 나'], ['목공', '작은 소품 만들기'], ['요리와 진로', '음식과 직업']];
+  const DEMO_CROWD = 24; // 한 번에 신청하는 가상 학생 수
+  const DEMO_GUESTS = 4; // 반마다 앞 번호 네 명(모두 32명)은 손님 몫, 나머지 160명은 가상 학생
+  const DEMO_CASES = ['버전 1 · 자리가 넉넉할 때', '버전 2 · 자리가 막혔을 때'];
+  /** 자유학기 체험 학교이면 버전 1 묶음의 주소 값 */
+  const demoGroupOf = (schoolId) => (db.get('SELECT key FROM groups WHERE school_id = ? ORDER BY title LIMIT 1', schoolId) || {}).key || null;
+  /** 가상 학생의 신청을 기록한다: [학생 키, 시간대, 프로그램] */
+  function demoApply(t, added, idOf) {
+    const at = iso();
+    for (const [k, rid, pid] of added) {
+      const sid = idOf.get(`${rid}|${k}`);
+      const ins = db.run('INSERT INTO application_versions (school_id, round_id, student_id, version, kind, prefs, note, accepted_at, entered_by, request_id, receipt, payload_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+        t.school_id, rid, sid, 1, 'SUBMITTED', JSON.stringify([pid]), '', at, 'student', 'demo-' + crypto.randomBytes(9).toString('hex'), '', '');
+      const receipt = `${at.slice(2, 10).replace(/-/g, '')}-${String(ins.lastInsertRowid).padStart(6, '0')}`;
+      db.run('UPDATE application_versions SET receipt = ? WHERE id = ?', receipt, ins.lastInsertRowid);
+      db.run('INSERT INTO applications (school_id, round_id, student_id, kind, prefs, version, accepted_at, entered_by, note, receipt) VALUES (?,?,?,?,?,?,?,?,?,?)',
+        t.school_id, rid, sid, 'SUBMITTED', JSON.stringify([pid]), 1, at, 'student', '', receipt);
+    }
+  }
+  /** 가상 학생 몇 명이 여섯 시간을 한 번에 신청한다. 남은 학생 모두가 겹치지 않게 들어갈 수 있을 때만 넣는다. 반환: 신청한 학생 수 */
+  function demoCrowd(t, key, count) {
+    return db.tx(() => {
+      const rounds = groupRounds(key, t);
+      if (!rounds.length || rounds.some((r) => publicStatus(r) !== 'open')) throw new HttpError(409, 'WRONG_STATUS', '접수 중일 때만 가상 학생이 신청합니다.');
+      const { input, idOf } = groupInput(rounds[0]);
+      const busy = new Set(input.claims.map(([s]) => s));
+      const free = db.all('SELECT id, grade, class, number FROM school_students WHERE school_id = ? AND number > ? ORDER BY number DESC, class', t.school_id, DEMO_GUESTS).filter((x) => !busy.has(skey(x)));
+      const base = fcfs.shortage(input);
+      for (let n = Math.min(count, free.length); n > 0; n = Math.floor(n / 2)) {
+        for (let attempt = 0; attempt < 4; attempt++) {
+          const left = new Map(input.programs.map((p) => [p.id, p.capacity]));
+          for (const [, , p] of input.claims) left.set(p, left.get(p) - 1);
+          const added = [];
+          for (const st of free.slice(0, n)) {
+            const k = skey(st), mine = new Set();
+            for (const slot of input.slots) {
+              if (!slot.students.includes(k)) continue;
+              const list = input.programs.filter((p) => p.slot === slot.id);
+              const can = list.map((p, i) => ({ p, w: 1 + ((i * 3) % 5) })).filter((x) => left.get(x.p.id) > 0 && !mine.has(x.p.key)); // 인기가 조금씩 다르게
+              if (!can.length) continue;
+              let x = crypto.randomInt(can.reduce((a, c) => a + c.w, 0)), pick = can[0].p;
+              for (const c of can) { if (x < c.w) { pick = c.p; break; } x -= c.w; }
+              mine.add(pick.key); left.set(pick.id, left.get(pick.id) - 1); added.push([k, slot.id, pick.id]);
+            }
+          }
+          if (fcfs.shortage({ ...input, claims: [...input.claims, ...added] }) > base) continue;
+          demoApply(t, added, idOf);
+          return n;
+        }
+      }
+      return 0;
+    });
+  }
+  async function demoFreeSemester(ck, t, year) {
+    const students = [];
+    for (let c = 1; c <= 8; c++) for (let n = 1; n <= 24; n++) students.push({ grade: 1, class: c, number: n });
+    await inner(ck, 'PUT', '/api/teacher/school/numbers', { students });
+    await inner(ck, 'POST', '/api/teacher/school/codes', { mode: 'missing' });
+    db.run('UPDATE schools SET trial_claim = 1 WHERE id = ?', t.school_id);
+    db.run('UPDATE school_students SET claimed_at = ? WHERE school_id = ? AND number > ?', iso(), t.school_id, DEMO_GUESTS); // 가상 학생 번호는 손님에게 나가지 않게
+    const tight = await demoBundle(ck, t, year, DEMO_CASES[1], 20); // 나중에 만든 것이 목록 위에 온다
+    demoTight(t, tight);
+    const key = await demoBundle(ck, t, year, DEMO_CASES[0], 22);
+    demoCrowd(t, key, DEMO_CROWD * 2);
+    return key;
+  }
+  /** 1기·2기 여섯 시간짜리 묶음을 만들어 접수를 연다. 1기·2기는 이름을 다르게 두고 서로 중복 불가로 묶는다 */
+  async function demoBundle(ck, t, year, title, capacity) {
+    const { key } = await inner(ck, 'POST', '/api/teacher/groups', { title, year, terms: 2, grade: 1 });
+    const make = (names, time, cohort, floor) => [1, 2].flatMap((term) => names.map(([name, description], i) => ({ term, name: `${name} ${term}기`, time, cohort, capacity, place: `${floor}층 ${i + 1}실`, description, clash: [`${name} ${3 - term}기`] })));
+    await inner(ck, 'PUT', `/api/teacher/groups/${key}/setup`, { cohorts: [{ name: 'A', classes: [1, 2, 3, 4] }, { name: 'B', classes: [5, 6, 7, 8] }], programs: {
+      주제선택: [...make(DEMO_TOPIC1, '월2,3', 'A', 1), ...make(DEMO_TOPIC2, '수5,6', 'A', 2), ...make(DEMO_TOPIC1, '월5,6', 'B', 1), ...make(DEMO_TOPIC2, '수2,3', 'B', 2)],
+      진로탐색: [...make(DEMO_CAREER, '수2,3', 'A', 3), ...make(DEMO_CAREER, '월2,3', 'B', 3)] } });
+    for (const r of groupRounds(key, t)) await inner(ck, 'POST', `/api/teacher/rounds/${r.id}/open`, {});
+    return key;
+  }
+  /**
+   * 버전 2: 가상 학생이 모두 신청해, 한 시간(월요일 주제선택)에는 1기도 2기도 같은 프로그램만 자리가 남아 있다.
+   * 둘은 중복 불가라 손님은 누구나 한쪽만 신청할 수 있다 → 고른 다섯 칸만 신청되고, 남은 칸은 교사가 정원을 늘려 넣는다.
+   */
+  function demoTight(t, key) {
+    db.tx(() => {
+      const rounds = groupRounds(key, t), { input, idOf } = groupInput(rounds[0]), added = [];
+      for (const r of rounds) {
+        const list = input.programs.filter((p) => p.slot === r.id), second = r.slot_term === 2;
+        const hot = r.slot_area === '주제선택' && /\|월/.test(r.slot_key); // 이 시간은 마지막 프로그램만 비워 둔다(20명 × 4개 = 가상 학생 80명)
+        const m = hot ? list.length - 1 : list.length;
+        input.slots.find((x) => x.id === r.id).students.filter((x) => Number(x.split('-')[2]) > DEMO_GUESTS)
+          .forEach((x, i) => added.push([x, r.id, list[(i + (second ? 1 + (Math.floor(i / m) % (m - 1)) : 0)) % m].id])); // 2기는 1기와 겹치지 않게 민다
+      }
+      demoApply(t, added, idOf);
+    });
+  }
+  // 체험 선생님이 누르면 가상 학생들이 더 신청한다(남은 자리가 줄어드는 것을 함께 본다). 체험 학교에서만 된다
+  route('POST', '/api/demo/crowd', (ctx) => {
+    const t = needTeacher(ctx);
+    const key = isDemo(t.school_id) ? demoGroupOf(t.school_id) : null;
+    if (!key) throw new HttpError(404, 'NOT_FOUND', '찾을 수 없습니다.');
+    return { count: demoCrowd(t, key, DEMO_CROWD) };
+  });
+  route('POST', '/api/demo/start', async ({ req, res, body }) => {
     if (!demoOn) throw new HttpError(404, 'NOT_FOUND', '찾을 수 없습니다.');
+    const free = !!body && body.kind === 'free'; // 자유학기 체험(자유학기를 켠 사이트에서만)
+    if (free && !freeSemester) throw new HttpError(403, 'FREE_SEMESTER_OFF', '이 사이트에서는 자유학기 묶음을 쓰지 않습니다.');
     const ipKey = 'demo:' + clientIp(req);
     if (isLocked(ipKey, DEMO_PER_IP)) throw new HttpError(429, 'TOO_MANY', '체험을 너무 여러 번 만들었습니다. 잠시 후 다시 해 주세요.');
     addFail(ipKey, 60 * 60000);
@@ -3360,7 +3602,10 @@ function createApp(opts = {}) {
       schoolId, 'demo-' + crypto.randomBytes(9).toString('hex'), '체험 선생님', crypto.randomBytes(16).toString('hex'), crypto.randomBytes(64).toString('hex'), iso()).lastInsertRowid;
     const token = newSession('teacher_sessions', 'teacher_id', tid, DEMO_HOURS * 60);
     const ck = 'tt=' + token;
+    let group = null;
     try {
+      if (free) group = await demoFreeSemester(ck, db.get('SELECT * FROM teachers WHERE id = ?', tid), now().getFullYear());
+      else {
       // 1학년 20반 × 25명 = 500명, 모두 코드 발급. 모집 셋은 모두 「준비」: 연수 중 강사가 하나씩 「접수 시작」을 누른다
       const students = [];
       for (let c = 1; c <= 20; c++) for (let n = 1; n <= 25; n++) students.push({ grade: 1, class: c, number: n });
@@ -3388,6 +3633,7 @@ function createApp(opts = {}) {
       await make('동아리 신청', 'LOTTERY', fit(DEMO_CLUBS)); // ③ 1~3지망 · 추첨
       await make('스포츠클럽', 'LOTTERY', fit(DEMO_SPORTS), (id) => inner(ck, 'PUT', `/api/teacher/rounds/${id}/max-prefs`, { count: 1 })); // ② 1지망만 · 단일 추첨
       await make('교무실 특권 뽑기', 'FCFS', DEMO_PERKS); // ① 선착순 · 500자리
+      }
     } catch (e) {
       console.error('[demo]', e && e.message);
       deleteSchool(schoolId);
@@ -3395,7 +3641,7 @@ function createApp(opts = {}) {
     }
     audit(schoolId, null, `teacher:${tid}`, 'DEMO_CREATED');
     setCookie(res, 'tt', token, DEMO_HOURS * 3600);
-    return { ok: true };
+    return { ok: true, group };
   });
   // 체험 학교의 학생 한 명으로 학생 화면에 들어간다(코드 없이). 체험 학교에서만 된다
   route('POST', '/api/demo/student', (ctx) => {
