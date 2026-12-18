@@ -1017,7 +1017,8 @@
       card.replaceChildren(...[
         el('div', { class: 'row' }, el('h2', { class: 'grow' }, stuck.length ? `막힌 학생 ${stuck.length}명` : '막힌 학생이 없습니다'), el('button', { class: 'gray', onclick: action(box, reload) }, '새로고침')),
         stuck.length ? el('p', { class: 'muted' }, '겹치지 않는 빈자리가 한 곳 이하입니다') : null, box,
-        ...stuck.map((s) => row(s, s.slots.filter((x) => x.stuck), true)),
+        ...stuck.slice(0, 5).map((s) => row(s, s.slots.filter((x) => x.stuck), true)),
+        stuck.length > 5 ? fold('stuck', `막힌 학생 나머지 ${stuck.length - 5}명`, ...stuck.slice(5).map((s) => row(s, s.slots.filter((x) => x.stuck), true))) : null,
         data.waiting.length ? fold('wait', `아직 다 고르지 않은 학생 ${data.waiting.length}명`, ...data.waiting.map((s) => row(s, s.slots, false))) : el('p', { class: 'muted' }, '모든 학생이 다 골랐습니다'),
         fold('cap', '수업별 정원', ...data.slots.map((x) => el('div', { class: 'cap-slot' }, el('h3', {}, x.label), ...x.programs.map((p) => el('div', { class: 'cap-row' },
           el('span', { class: 'grow' }, p.name), el('b', { class: p.taken >= p.capacity ? 'full' : '' }, `${p.taken} / ${p.capacity}`),
@@ -1343,7 +1344,7 @@
           el('div', { class: 'grow' }, el('div', { class: 'url' }, groupUrl),
             /^http:\/\/(localhost|127\.)/.test(groupUrl) ? el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소') : null,
             el('button', { class: 'gray', onclick: () => window.open(`/api/teacher/groups/${key}/qr.svg`, '_blank', 'noopener') }, '크게 보기')))),
-      el('div', { class: 'danger-zone' }, el('button', { class: 'link', onclick: run(async () => {
+      el('details', { class: 'danger-zone' }, el('summary', {}, '위험한 작업'), el('button', { class: 'link', onclick: run(async () => {
         await askRisky(`“${list[0].groupTitle}” 묶음을 삭제할까요?\n시간대 ${n}개의 명부·프로그램·신청·배정 결과가 모두 지워집니다. 되돌릴 수 없습니다.`, '삭제');
         await each([...list].reverse(), (r) => api('POST', url(r, 'delete'), {}));
       }) }, '묶음 삭제')));

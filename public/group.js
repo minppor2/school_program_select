@@ -514,11 +514,11 @@
       el('h1', {}, '내 자유학기 시간표'),
       note || null, flashBar(),
       open.length ? el('section', { class: 'card bd-sum ok' },
-        el('div', { class: 'bd-count' }, el('b', {}, blank ? `${done}칸` : `${all}칸 모두`), ' 신청했습니다'),
-        blank ? el('p', {}, `고르지 못한 ${blank}칸은 랜덤 배정됩니다.`) : null,
+        el('div', { class: 'bd-count' }, el('b', {}, blank ? `활동 ${done}개` : `활동 ${all}개 모두`), ' 신청했습니다'),
+        blank ? el('p', {}, `고르지 못한 ${blank}개는 랜덤 배정됩니다.`) : null,
         el('p', { class: 'muted' }, '이제 나가도 됩니다. 마감 전까지 바꿀 수 있습니다.')) : null,
       terms.map((term) => el('section', { class: 'card board' }, term ? el('h2', {}, term) : null, list.filter((x) => x.w.term === term).map(row))),
-      open.length ? el('p', { class: 'muted' }, '먼저 신청한 순서로 자리가 정해집니다. 비어 있는 칸은 마감 뒤 랜덤 배정됩니다.') : null,
+      open.length ? el('p', { class: 'muted' }, '먼저 신청한 순서로 자리가 정해집니다. 고르지 않은 시간은 마감 뒤 랜덤 배정됩니다.') : null,
       inquiryButton(PREVIEW, aboutMe), foot());
   }
 
@@ -566,7 +566,8 @@
       const n = new Map();
       for (const x of list) if (x.w.term === term && x.slot.area) n.set(x.slot.area, (n.get(x.slot.area) || 0) + 1);
       const areas = [...n].sort((a, b) => (AREAS.indexOf(a[0]) + 1 || 9) - (AREAS.indexOf(b[0]) + 1 || 9)).map(([area, c]) => `${SHORT[area] || area}${c}`);
-      return areas.length ? el('li', {}, term ? el('b', {}, term) : null, areas.join(' ')) : null;
+      const jump = () => { const t = [...document.querySelectorAll('.sp-term')].find((x) => x.dataset.term === term); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      return areas.length ? el('li', {}, terms.length > 1 && term ? el('button', { type: 'button', class: 'sp-jump', 'aria-label': `${term}로 내려가기`, onclick: jump }, el('b', {}, term), areas.join(' ')) : [term ? el('b', {}, term) : null, areas.join(' ')]) : null;
     }).filter(Boolean);
     return [el('h1', {}, `총 활동 ${list.length}개 선택`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
       el('p', { class: 'sp-live' }, el('b', {}, '남은 인원을 확인하고 선택하세요'), ' 5초마다 바뀝니다')];
@@ -588,7 +589,7 @@
         el('div', { class: 'sp-head' }, el('h3', {}, w.time || slot.label), el('span', {}, areaName(slot.area))),
         lost.has(slot.slug) && !now ? el('p', { class: 'sp-lost', role: 'alert' }, lost.get(slot.slug)) : null,
         !on ? el('p', { class: 'muted' }, now ? `${now.name} · 신청 완료` : STATUS[slot.status] || '')
-          : [stuck ? el('div', { class: 'sp-note' }, el('p', {}, el('b', {}, b ? '겹치는 프로그램만 남았습니다.' : '고를 자리가 없습니다.'), ' 이 칸은 랜덤 배정됩니다.'),
+          : [stuck ? el('div', { class: 'sp-note' }, el('p', {}, el('b', {}, b ? '겹치는 프로그램만 남았습니다.' : '고를 자리가 없습니다.'), ' 이 시간은 랜덤 배정됩니다.'),
               b && b.canChange ? el('button', { class: 'mini', onclick: () => goTo(b.slug) }, `‘${b.name}’ 바꾸기`) : null) : null,
             el('div', { class: 'tiles', role: 'radiogroup', 'aria-label': fullName(w, slot) }, slot.programs.map(tile))]);
     };
@@ -598,7 +599,7 @@
       el('div', { class: 'who' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번 ${view.student.name}`.trim()),
       howMany(list, terms),
       note || null, flashBar(),
-      terms.map((term) => el('section', { class: 'sp-term' }, term ? el('h2', {}, term) : null, el('div', { class: 'sp-days' }, list.filter((x) => x.w.term === term).map(block)))),
+      terms.map((term) => el('section', { class: 'sp-term', 'data-term': term || '' }, term ? el('h2', {}, term) : null, el('div', { class: 'sp-days' }, list.filter((x) => x.w.term === term).map(block)))),
       inquiryButton(PREVIEW, aboutMe), foot(),
       drafts.size || left.length ? [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar sp-bar' }, el('div', { class: 'actionbar-in' },
         el('div', { class: 'sp-count', role: 'status' }, el('b', {}, `${done}/${list.length}개 선택`), el('div', { class: 'bd-bar', 'aria-hidden': 'true' }, list.map((x) => el('i', { class: picked(x.slot) ? 'on' : '' })))),
@@ -614,7 +615,7 @@
     told = now;
     const close = (go) => { dlg.close(); dlg.remove(); if (go && drafts.size) openAt(REVIEW); };
     const dlg = el('dialog', { class: 'confirm stack', 'aria-label': '랜덤 배정 안내' }, el('h2', {}, '더 고를 수 있는 자리가 없습니다'),
-      el('p', { class: 'confirm-text' }, `지금 고른 ${drafts.size}칸으로 신청하고,\n고르지 못한 ${blank.length}칸은 랜덤 배정됩니다.`),
+      el('p', { class: 'confirm-text' }, `지금 고른 ${drafts.size}개로 신청하고,\n고르지 못한 ${blank.length}개는 랜덤 배정됩니다.`),
       el('ul', { class: 'rand-list' }, blank.map(({ slot, w }) => el('li', {}, fullName(w, slot)))),
       el('div', { class: 'row' }, el('button', { class: 'primary', autofocus: true, onclick: () => close(true) }, '최종 확인하기'), el('button', { class: 'gray', onclick: () => close(false) }, '다시 고르기')));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(false); });
@@ -645,9 +646,9 @@
       flashBar(),
       el('div', { class: 'pk-head' }, el('h1', {}, '최종 확인'), el('p', { class: 'bd-warn' }, '아직 신청 전입니다. 맞으면 아래 「신청하기」를 누르세요.')),
       terms.map((term) => el('section', { class: 'card board' }, term ? el('h2', {}, term) : null, list.filter((x) => x.w.term === term).map(row))),
-      empty ? el('p', { class: 'muted' }, `고르지 못한 ${empty}칸은 마감 뒤 랜덤 배정됩니다.`) : null,
+      empty ? el('p', { class: 'muted' }, `고르지 못한 ${empty}개는 마감 뒤 랜덤 배정됩니다.`) : null,
       // 화면 아래에 붙여 두면 목록을 가린다: 여섯 칸을 다 보고 누르게 맨 끝에 둔다
-      el('div', { class: 'actionbar flat' }, el('div', { class: 'actionbar-in' }, el('button', { class: 'primary big', disabled: !n || busy, onclick: submitAll }, busy ? '신청하는 중…' : n === list.length ? `${n}칸 모두 신청하기` : `${n}칸 신청하기`))));
+      el('div', { class: 'actionbar flat' }, el('div', { class: 'actionbar-in' }, el('button', { class: 'primary big', disabled: !n || busy, onclick: submitAll }, busy ? '신청하는 중…' : n === list.length ? `활동 ${n}개 모두 신청하기` : `활동 ${n}개 신청하기`))));
   }
 
   /** 고른 칸을 한 번에 신청한다. 칸마다 따로 판정하므로, 잡힌 칸은 확정되고 못 잡은 칸만 다시 고르게 한다 */
@@ -689,8 +690,8 @@
     saveDrafts();
     const miss = sent.length - got.length;
     const why = sent.filter(([slug]) => lost.has(slug)).map(([slug]) => { const slot = view.slots.find((x) => x.slug === slug), w = slot && when(slot); return slot ? `${[w.term, w.time].filter(Boolean).join(' ')} · ${lost.get(slug)}` : ''; });
-    flash = miss ? { ok: false, text: [got.length ? `${got.length}칸은 신청되었고, ${miss}칸은 신청하지 못했습니다. 그 칸만 다시 골라 주세요.` : '신청하지 못했습니다. 다시 골라 주세요.', ...why, '고를 자리가 없는 칸은 랜덤 배정됩니다. 신청된 칸은 그대로입니다.'].join('\n') }
-      : { ok: true, text: `신청이 끝났습니다 · ${got.length}칸`, note: PREVIEW ? '미리보기 · 실제로 신청되지 않습니다' : null };
+    flash = miss ? { ok: false, text: [got.length ? `${got.length}개는 신청되었고, ${miss}개는 신청하지 못했습니다. 그 시간만 다시 골라 주세요.` : '신청하지 못했습니다. 다시 골라 주세요.', ...why, '고를 자리가 없는 시간은 랜덤 배정됩니다. 신청된 활동은 그대로입니다.'].join('\n') }
+      : PREVIEW ? { ok: true, text: '미리보기 · 실제로 신청되지 않습니다' } : null; // 신청 결과는 바로 아래 큰 글씨가 알려 준다
     toBoard();
   }
   /** 고르기만 하고 나가려 할 때: 신청한 줄 알고 나가지 않게 한 번 알려 준다 */
@@ -698,7 +699,7 @@
     if (PREVIEW || !view || !drafts.size) return go();
     const done = (ok) => { dlg.close(); dlg.remove(); if (ok) go(); };
     const dlg = el('dialog', { class: 'confirm', 'aria-label': '나가기 확인' }, el('h2', {}, '아직 신청하지 않았습니다'),
-      el('p', { class: 'confirm-text' }, `고른 ${drafts.size}칸은 신청 전입니다.\n지금 나가면 자리가 잡히지 않습니다.`),
+      el('p', { class: 'confirm-text' }, `고른 활동 ${drafts.size}개는 신청 전입니다.\n지금 나가면 자리가 잡히지 않습니다.`),
       el('div', { class: 'row' }, el('button', { class: 'gray', onclick: () => done(true) }, '나가기'), el('button', { class: 'primary grow', autofocus: true, onclick: () => done(false) }, '계속 신청하기')));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); done(false); });
     document.body.append(dlg);

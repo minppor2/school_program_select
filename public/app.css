@@ -1493,6 +1493,9 @@ dialog.stack .row button { flex: none; width: 100%; margin: 0; }
 .sp-plan { display: flex; align-items: center; gap: 10px; margin: 2px 0 0; }
 .sp-plan ul { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 14px; list-style: none; margin: 0; padding: 0; font-size: 0.94rem; font-weight: 600; }
 .sp-plan li b { margin-right: 5px; color: var(--brand-press); }
+.sp-jump { min-height: 0; margin: 0; padding: 4px 9px; border: 0; border-radius: 9px; background: var(--brand-soft); color: inherit; font: inherit; cursor: pointer; }
+.sp-jump::after { content: ' ↓'; color: var(--brand-press); }
+.sp-term { scroll-margin-top: 64px; }
 /* 보이는 크기만 아주 작게: 손가락으로 누르는 범위는 ::after 로 둘레까지 넓힌다 */
 button.sp-fresh, button.sp-fresh:hover:not(:disabled) { position: relative; flex: none; width: auto; min-width: 54px; min-height: 24px; margin: 0; padding: 0 7px; border: 1px solid var(--brand); border-radius: 7px; background: #fff; color: var(--brand-press); font-size: 0.72rem; font-weight: 650; line-height: 1; box-shadow: none; }
 button.sp-fresh::after { content: ''; position: absolute; inset: -10px -8px; }
