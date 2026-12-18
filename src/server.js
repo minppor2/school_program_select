@@ -3488,7 +3488,7 @@ function createApp(opts = {}) {
   const DEMO_CAREER = [['직업 탐험대', '직업인 만나기'], ['창업 교실', '가게 열어 보기'], ['미래 설계', '10년 뒤 나'], ['목공', '작은 소품 만들기'], ['요리와 진로', '음식과 직업']];
   const DEMO_CROWD = 24; // 한 번에 신청하는 가상 학생 수
   const DEMO_GUESTS = 4; // 반마다 앞 번호 네 명(모두 32명)은 손님 몫, 나머지 160명은 가상 학생
-  const DEMO_CASES = ['버전 1 · 자리가 넉넉할 때', '버전 2 · 자리가 막혔을 때'];
+  const DEMO_CASES = ['버전 1 · 자리가 넉넉할 때', '버전 2 · 신청 마감 안내'];
   /** 자유학기 체험 학교이면 버전 1 묶음의 주소 값 */
   const demoGroupOf = (schoolId) => (db.get('SELECT key FROM groups WHERE school_id = ? ORDER BY title LIMIT 1', schoolId) || {}).key || null;
   /** 가상 학생의 신청을 기록한다: [학생 키, 시간대, 프로그램] */

@@ -258,7 +258,7 @@ const otherOpenNote = (() => {
       if (!todo.length) return;
       const go = () => { location.href = todo.length === 1 ? todo[0].url : '/s/' + slug; };
       box.append(el('span', {}, todo.length === 1 ? '다른 신청이 열려 있습니다 · ' + todo[0].title : '다른 신청 ' + todo.length + '개가 열려 있습니다'),
-        el('button', { class: 'mini', onclick: go }, todo.length === 1 ? '신청하러 가기' : '목록 보기'));
+        el('button', { class: 'mini', onclick: go }, todo.length === 1 ? '신청 화면으로' : '목록 보기'));
       box.hidden = false;
     });
     return box;

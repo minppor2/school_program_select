@@ -346,7 +346,7 @@
               way('우리 학교 처음 만들기', codeRequired ? '개설 코드는 서비스 운영자에게 받습니다' : '학교 공간을 새로 만듭니다', again('signup')),
               way('기존 학교에 합류', '초대 코드는 학교 관리자 선생님께 받습니다', again('join')),
               demoOn ? way('가상 학교로 체험하기', '가입 없이 교사 운영과 학생 신청을 모두 해 봅니다', action(box, async () => { await api('POST', '/api/demo/start', {}); location.hash = ''; await boot(); })) : null,
-              demoFree ? way('자유학기 체험하기', '버전 1 자리가 넉넉할 때 · 버전 2 자리가 막혔을 때', action(box, async () => { await api('POST', '/api/demo/start', { kind: 'free' }); location.hash = ''; await boot(); })) : null)
+              demoFree ? way('자유학기 체험하기', '버전 1 자리가 넉넉할 때 · 버전 2 신청 마감 안내', action(box, async () => { await api('POST', '/api/demo/start', { kind: 'free' }); location.hash = ''; await boot(); })) : null)
               : el('p', { class: 'auth-forgot' }, el('button', { class: 'link small', onclick: again('login') }, '← 로그인으로')))))));
     Front.start(frontCanvas, (k) => steps.forEach((li, i) => li.classList.toggle('on', i === k)));
   }

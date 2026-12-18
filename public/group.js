@@ -421,7 +421,9 @@
   }
   /** 시간표 순서: 기 → 요일 → 교시 */
   const inOrder = () => view.slots.map((slot, i) => ({ slot, i, w: when(slot) })).sort((a, b) => a.w.sort[0] - b.w.sort[0] || a.w.sort[1] - b.w.sort[1] || a.w.sort[2] - b.w.sort[2] || a.i - b.i);
-  const fullName = (w, slot) => [w.term, w.time, slot.area].filter(Boolean).join(' · ');
+  /** 학생에게 보이는 영역 이름: 「주제 선택」「진로 탐색」 */
+  const areaName = (a) => ({ 주제선택: '주제 선택', 진로탐색: '진로 탐색' })[a] || a || '';
+  const fullName = (w, slot) => [w.term, w.time, areaName(slot.area)].filter(Boolean).join(' · ');
   // 고른 것은 「최종 확인」에서 신청하기를 누를 때까지 이 창에만 담아 둔다(자리는 신청할 때 잡힌다)
   const drafts = new Map(); // 칸 → 고른 프로그램
   const lost = new Map(); // 칸 → 다시 골라야 하는 까닭(고르는 사이 자리가 찼거나 신청이 거절됨)
@@ -501,8 +503,8 @@
     const row = ({ slot, w }) => {
       const p = picked(slot), draft = drafts.has(slot.slug), on = slot.status === 'open', why = on && !p ? lost.get(slot.slug) : null;
       const inside = [whenCell(w),
-        el('span', { class: 'bd-main' }, el('small', {}, slot.area || ''), p ? el('b', {}, p.name) : el('span', { class: 'bd-empty' }, why || (on ? (canTake(slot) ? '아직 안 골랐습니다' : '랜덤 배정 예정') : slot.status === 'closed' ? '남은 자리에 랜덤 배정됩니다' : '비어 있음')),
-          p ? el('small', { class: draft ? 'bd-draft' : 'bd-done' }, [on ? (draft ? '고름 · 신청 전' : '신청 완료') : null, p.place, !draft && slot.byTeacher ? '선생님 입력' : null].filter(Boolean).join(' · ')) : null),
+        el('span', { class: 'bd-main' }, el('small', {}, areaName(slot.area)), p ? el('b', {}, p.name) : el('span', { class: 'bd-empty' }, why || (on ? (canTake(slot) ? '아직 안 골랐습니다' : '랜덤 배정 예정') : slot.status === 'closed' ? '남은 자리에 랜덤 배정됩니다' : '비어 있음')),
+          p ? el('small', { class: draft ? 'bd-draft' : 'bd-done' }, [on ? (draft ? '선택됨 · 신청 전' : '신청 완료') : null, p.place, !draft && slot.byTeacher ? '선생님 입력' : null].filter(Boolean).join(' · ')) : null),
         on ? el('span', { class: 'bd-go' + (p ? '' : ' todo') }, p ? '바꾸기' : '고르기') : el('span', { class: 'state' }, STATUS[slot.status] || '')];
       return on ? el('button', { type: 'button', class: 'bd-row', 'data-slug': slot.slug, disabled: busy, 'aria-label': [fullName(w, slot), p ? p.name : null, p ? '바꾸기' : '고르기'].filter(Boolean).join(' · '), onclick: () => openAt(EDIT, slot.slug) }, inside)
         : el('div', { class: 'bd-row', 'data-slug': slot.slug }, inside);
@@ -566,8 +568,8 @@
       const areas = [...n].sort((a, b) => (AREAS.indexOf(a[0]) + 1 || 9) - (AREAS.indexOf(b[0]) + 1 || 9)).map(([area, c]) => `${SHORT[area] || area}${c}`);
       return areas.length ? el('li', {}, term ? el('b', {}, term) : null, areas.join(' ')) : null;
     }).filter(Boolean);
-    return [el('h1', {}, `총 ${list.length}개 고르기`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
-      el('p', { class: 'sp-live' }, el('b', {}, '남은 자리를 보고 고르세요'), ' 5초마다 바뀝니다')];
+    return [el('h1', {}, `총 ${list.length}과목 선택`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
+      el('p', { class: 'sp-live' }, el('b', {}, '남은 인원을 확인하고 선택하세요'), ' 5초마다 바뀝니다')];
   }
 
   /** 펼친 화면: 기마다 요일이 나란히(휴대전화는 위아래로), 그 안에 프로그램이 모두 보인다. 누르면 바로 골라진다 */
@@ -578,12 +580,12 @@
       const mine = slot.programs.find((p) => p.id === slot.claim), stuck = on && !mine && !canTake(slot), b = stuck ? blocker(slot) : null;
       const tile = (p) => {
         const isMine = p === mine, sel = p === now, dup = !isMine && taken.get(dkOf(slot, p)), full = !isMine && p.left <= 0;
-        const state = (q) => isMine ? (sel ? '신청 완료' : '지금 신청한 곳') : sel ? `고름 · ${q.left}자리` : full ? '마감' : dup ? `${[dup.w.term, dup.w.day].filter(Boolean).join(' ')}과 중복` : `${q.left}자리`;
+        const state = (q) => isMine ? (sel ? '신청 완료' : '지금 신청한 곳') : sel ? `선택됨 · ${q.left}명 가능` : full ? '마감' : dup ? `${[dup.w.term, dup.w.day].filter(Boolean).join(' ')}과 중복` : `${q.left}명 신청 가능`;
         return el('button', { type: 'button', role: 'radio', class: 'tile' + (sel ? ' on' : ''), 'aria-checked': sel ? 'true' : 'false', disabled: busy || ((full || !!dup) && !sel), onclick: () => choose(slot, p) },
           el('b', {}, p.name), seatLabel(p, state));
       };
       return el('section', { class: 'sp-slot' + (now ? ' done' : ''), 'data-slug': slot.slug },
-        el('div', { class: 'sp-head' }, el('h3', {}, w.time || slot.label), el('span', {}, slot.area || '')),
+        el('div', { class: 'sp-head' }, el('h3', {}, w.time || slot.label), el('span', {}, areaName(slot.area))),
         lost.has(slot.slug) && !now ? el('p', { class: 'sp-lost', role: 'alert' }, lost.get(slot.slug)) : null,
         !on ? el('p', { class: 'muted' }, now ? `${now.name} · 신청 완료` : STATUS[slot.status] || '')
           : [stuck ? el('div', { class: 'sp-note' }, el('p', {}, el('b', {}, b ? '겹치는 프로그램만 남았습니다.' : '고를 자리가 없습니다.'), ' 이 칸은 랜덤 배정됩니다.'),
@@ -599,8 +601,8 @@
       terms.map((term) => el('section', { class: 'sp-term' }, term ? el('h2', {}, term) : null, el('div', { class: 'sp-days' }, list.filter((x) => x.w.term === term).map(block)))),
       inquiryButton(PREVIEW, aboutMe), foot(),
       drafts.size || left.length ? [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar sp-bar' }, el('div', { class: 'actionbar-in' },
-        el('div', { class: 'sp-count', role: 'status' }, el('b', {}, `${done}/${list.length}`), el('div', { class: 'bd-bar', 'aria-hidden': 'true' }, list.map((x) => el('i', { class: picked(x.slot) ? 'on' : '' })))),
-        left.length ? el('button', { class: 'primary big', disabled: busy, onclick: () => goTo(left[0].slot.slug) }, `남은 ${left.length}칸 고르기`)
+        el('div', { class: 'sp-count', role: 'status' }, el('b', {}, `${done}/${list.length}개 선택`), el('div', { class: 'bd-bar', 'aria-hidden': 'true' }, list.map((x) => el('i', { class: picked(x.slot) ? 'on' : '' })))),
+        left.length ? el('button', { class: 'primary big', disabled: busy, onclick: () => goTo(left[0].slot.slug) }, done ? `활동 ${left.length}개 더 선택하기` : `활동 ${left.length}개 선택하기`)
           : el('button', { class: 'primary big', disabled: busy, onclick: () => openAt(REVIEW) }, '최종 확인하기')))] : null);
   }
   /** 고를 수 있는 칸은 다 골랐고 남은 칸은 모두 막혔을 때: 고른 것만 신청하고 나머지는 랜덤 배정된다고 한 번 알려 준다 */
@@ -634,7 +636,7 @@
     const row = ({ slot, w }) => {
       const p = picked(slot), draft = drafts.has(slot.slug), was = draft && slot.programs.find((x) => x.id === slot.claim);
       return el('div', { class: 'bd-row' }, whenCell(w),
-        el('span', { class: 'bd-main' }, el('small', {}, slot.area || ''), p ? el('b', {}, p.name) : el('span', { class: 'bd-empty' }, lost.get(slot.slug) || (canTake(slot) ? '고르지 않음' : '랜덤 배정 예정')),
+        el('span', { class: 'bd-main' }, el('small', {}, areaName(slot.area)), p ? el('b', {}, p.name) : el('span', { class: 'bd-empty' }, lost.get(slot.slug) || (canTake(slot) ? '고르지 않음' : '랜덤 배정 예정')),
           was ? el('small', {}, `지금 신청한 ‘${was.name}’ 자리는 취소됩니다`) : p && !draft ? el('small', { class: 'bd-done' }, '이미 신청함') : p && p.place ? el('small', {}, p.place) : null),
         slot.status === 'open' ? el('button', { type: 'button', class: 'mini gray', disabled: busy, 'aria-label': fullName(w, slot) + ' 고치기', onclick: () => openAt(null, slot.slug) }, '고치기') : null);
     };
