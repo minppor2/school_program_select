@@ -568,7 +568,7 @@
       const areas = [...n].sort((a, b) => (AREAS.indexOf(a[0]) + 1 || 9) - (AREAS.indexOf(b[0]) + 1 || 9)).map(([area, c]) => `${SHORT[area] || area}${c}`);
       return areas.length ? el('li', {}, term ? el('b', {}, term) : null, areas.join(' ')) : null;
     }).filter(Boolean);
-    return [el('h1', {}, `총 ${list.length}과목 선택`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
+    return [el('h1', {}, `총 활동 ${list.length}개 선택`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
       el('p', { class: 'sp-live' }, el('b', {}, '남은 인원을 확인하고 선택하세요'), ' 5초마다 바뀝니다')];
   }
 
