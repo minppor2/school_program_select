@@ -1106,6 +1106,17 @@
     const cohorts = G.group.cohorts;
     const many = cohorts.length > 1;
     const multi = G.group.terms > 1; // 기가 여럿이면 수업마다 몇 기인지 고른다
+    /** 반 이름: 둘로 나눴으면 「앞반 · 1~4반」「뒷반 · 5~8반」 */
+    const cohortLabel = (c, i) => `${cohorts.length === 2 ? (i ? '뒷반' : '앞반') : c.name}${c.classes.length ? ` · ${showClasses(c.classes)}반` : ''}`;
+    /** 수업 표에서 바로 앞반·뒷반으로 나눈다: 등록한 학급을 반으로 갈라 저장하고, 적어 둔 수업은 앞반 것으로 둔다(학급은 ① 구성에서 고친다) */
+    const split = async () => {
+      const classes = G.roster.classes.map(([n]) => n);
+      if (classes.length < 2) throw new Error('학급이 둘 이상 있어야 나눌 수 있습니다. 「구성」에서 직접 나눠 주세요.');
+      const half = Math.ceil(classes.length / 2), front = classes.slice(0, half), back = classes.slice(half);
+      await ask(`앞반 ${showClasses(front)}반 · 뒷반 ${showClasses(back)}반으로 나눌까요?\n지금 적어 둔 수업은 앞반 것으로 둡니다. 학급은 「구성」에서 고칠 수 있습니다.`, '나누기');
+      await saveSetup({ cohorts: [{ name: 'A', classes: front }, { name: 'B', classes: back }], programs: Object.fromEntries(AREAS.map((x) => [x, send(draft[x]).map((p) => ({ ...p, cohort: 'A' }))])) });
+      await renderRounds();
+    };
     const body = el('tbody', {});
     const sums = el('div', {});
     const ready = (p) => String(p.name || '').trim() && String(p.time || '').trim() && Number.isInteger(p.capacity);
@@ -1160,9 +1171,9 @@
           onchange: key === 'name' ? () => drawSessions() : null });
         return el('tr', {}, multi ? el('td', {}, el('select', { 'aria-label': '기', onchange: (ev) => { p.term = Number(ev.target.value); changed(); } }, [[0, '모든 기'], ...Array.from({ length: G.group.terms }, (_, k) => [k + 1, `${k + 1}기`])].map(([v, l]) => el('option', { value: String(v), selected: (p.term || 0) === v }, l)))) : null,
           el('td', {}, inp('name', '프로그램')),
-          many ? el('td', {}, el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c) => el('option', { value: c.name, selected: p.cohort === c.name }, `${c.name} · ${showClasses(c.classes)}반`)))) : null,
+          el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name }, cohortLabel(c, k)))) : el('span', { class: 'muted cohort-all' }, '전체')),
           clashCell(p),
-          el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')), el('td', {}, inp('description', '설명')),
+          el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')),
           el('td', {}, el('button', { class: 'mini danger', 'aria-label': '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '삭제')));
       }));
       changed();
@@ -1174,9 +1185,10 @@
     draw();
     const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
     return el('section', { class: 'card' }, el('h2', {}, `${area} · 수업 ${G.group.programs[area].length}개`),
-      el('p', { class: 'muted' }, `프로그램 이름만 적어도 저장됩니다. 요일·교시, 정원, 장소, 설명은 나중에 채워도 됩니다.${many ? ' 반마다 프로그램이 다르면 줄을 따로 적습니다. 학생에게는 자기 반의 프로그램만 보입니다.' : ''}`),
+      el('p', { class: 'muted' }, `프로그램 이름만 적어도 저장됩니다. 나머지는 나중에 채워도 됩니다.${many ? ' 학생에게는 자기 반의 프로그램만 보입니다.' : ''}`),
+      many ? null : el('div', { class: 'row cohort-split' }, el('span', { class: 'grow' }, '앞반·뒷반 프로그램이 다른가요?'), el('button', { class: 'gray', onclick: action(box, split) }, '앞반·뒷반 나누기')),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
-        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], many ? ['반', 'c-cohort'] : null, ['중복 불가', 'c-dup'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['설명', 'c-desc'], ['', 'c-del']].filter((h) => h !== null).map(([h, c]) => el('th', { class: c }, h)))), body)),
+        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], ['반', 'c-cohort'], ['중복 불가', 'c-dup'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c]) => el('th', { class: c }, h)))), body)),
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
         el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더')),

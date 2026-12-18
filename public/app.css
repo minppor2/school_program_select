@@ -256,15 +256,17 @@ table.edit { min-width: 640px; table-layout: fixed; }
 table.edit th:nth-child(1) { width: 19%; }
 table.edit th:nth-child(4), table.edit th:nth-child(5) { width: 86px; }
 table.edit th:nth-child(6) { width: 70px; }
-table.edit.lessons { min-width: 800px; }
+table.edit.lessons { min-width: 760px; }
 table.edit.lessons th { width: auto; }
 table.edit.lessons th.c-term { width: 76px; }
 table.edit.lessons th.c-name { width: 18%; }
-table.edit.lessons th.c-cohort { width: 122px; }
+table.edit.lessons th.c-cohort { width: 136px; }
+table.edit.lessons .cohort-all { display: block; padding: 10px 4px; }
+.cohort-split { align-items: center; margin: 0 0 10px; padding: 8px 12px; border-radius: 12px; background: var(--brand-soft); font-weight: 600; }
+.cohort-split button { margin: 0; }
 table.edit.lessons th.c-dup { width: 20%; }
 table.edit.lessons th.c-time { width: 76px; }
-table.edit.lessons th.c-cap { width: 56px; }
-table.edit.lessons th.c-place { width: 70px; }
+table.edit.lessons th.c-cap { width: 66px; }
 table.edit.lessons th.c-del { width: 58px; }
 table.edit.lessons td { vertical-align: top; }
 table.edit.lessons td.clash-cell select { width: 100%; }
