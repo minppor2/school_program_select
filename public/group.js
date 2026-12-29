@@ -5,7 +5,9 @@
 (function () {
   const root = document.getElementById('app');
   const key = location.pathname.split('/')[2];
-  const PREVIEW = location.pathname.startsWith('/preview/'); // 교사 화면의 미리보기: 교사 화면이 넣어 준 자료로 그린다
+  const TRIAL = location.pathname.startsWith('/try/'); // 신입생 연습: 서버가 준 자료로 이 기기 안에서만 신청해 본다(저장하지 않는다)
+  const PREVIEW = TRIAL || location.pathname.startsWith('/preview/'); // 교사 화면의 미리보기: 교사 화면이 넣어 준 자료로 그린다
+  const DRY = TRIAL ? '연습 · 실제로 신청되지 않습니다' : '미리보기 · 실제로 신청되지 않습니다';
   const STATUS = { before: '시작 전', scheduled: '시작 예정', open: '신청 중', paused: '잠시 멈춤', closed: '마감', published: '결과 발표', ended: '열람 종료' };
   const norm = (v) => String(v || '').normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 
@@ -63,12 +65,30 @@
   const toList = () => { if (!PREVIEW) location.href = '/s/' + info.schoolSlug; else if (previewPortal) location.href = previewPortal; };
   const appbar = (withLogout) => [el('header', { class: 'appbar' },
     el('div', { class: 'row' }, PREVIEW || info.schoolSlug ? el('button', { class: 'mini gray', 'aria-label': '모집 목록으로', onclick: () => leave(toList) }, '목록') : null, el('div', { class: 'appbar-title' }, info.title)),
-    withLogout ? el('button', { class: 'mini gray', onclick: () => leave(logout) }, '나가기') : null),
+    withLogout ? el('button', { class: 'mini gray', onclick: () => leave(logout) }, TRIAL ? '연습 끝내기' : '나가기') : null),
     withLogout && !PREVIEW ? otherOpenNote(info.schoolSlug) : null];
   const foot = () => (info.contact ? el('footer', { class: 'foot' }, `문의 · ${info.contact}`) : null);
   const actionBar = (...buttons) => [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar' }, el('div', { class: 'actionbar-in' }, buttons))];
 
+  /** 화면 위의 학생 줄. 연습에서는 어느 반으로 연습하는지와 「처음부터 다시」 */
+  const whoLine = () => (TRIAL
+    ? el('div', { class: 'who trial-who' }, el('span', {}, el('b', {}, '연습'), view.trial ? ` · ${view.trial}` : ''),
+      el('button', { type: 'button', class: 'mini gray', onclick: () => { try { sessionStorage.removeItem('preview:' + previewKey); } catch (e) { /* 무시 */ } location.reload(); } }, '처음부터 다시'))
+    : el('div', { class: 'who' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번 ${view.student.name}`.trim()));
+
   async function start() {
+    if (TRIAL) {
+      try {
+        const data = await api('GET', `/api/public/groups/${encodeURIComponent(key)}/trial?cohort=${encodeURIComponent(location.pathname.split('/')[3])}`);
+        info = data.info; view = data.view; previewPortal = data.portal;
+        previewFresh = JSON.stringify(view); previewKey = data.pkey;
+        settle();
+        renderForm();
+      } catch (e) {
+        mount(root, el('div', { class: 'hero' }, el('h1', {}, '연습해 보기')), fail(e), el('p', {}, el('button', { class: 'gray', onclick: () => history.back() }, '돌아가기')));
+      }
+      return;
+    }
     if (PREVIEW) {
       window.addEventListener('message', (ev) => {
         if (ev.origin !== location.origin || !ev.data || !ev.data.view) return;
@@ -135,6 +155,7 @@
   }
 
   async function logout() {
+    if (TRIAL) return toList(); // 연습: 학교 공통 화면으로 돌아간다
     if (PREVIEW) return renderLogin(); // 미리보기: 본인 확인 화면으로 나간다
     clearInterval(timer);
     if (view) { drafts.clear(); refused.clear(); saveDrafts(); } // 같은 기기의 다음 학생에게 남기지 않는다
@@ -253,7 +274,7 @@
       if (before) before.left++;
       p.left = Math.max(0, p.left - 1);
       slot.claim = p.id;
-      flash = { ok: true, text: `신청에 성공하였습니다 · ${p.name}`, note: '미리보기 · 실제로 신청되지 않습니다' };
+      flash = { ok: true, text: `신청에 성공하였습니다 · ${p.name}`, note: DRY };
       repick.delete(slot.slug);
       remember();
     } else {
@@ -349,7 +370,7 @@
         slot.claim = p.id;
         won(i + 1, p.id);
       }
-      flash.note = '미리보기 · 실제로 신청되지 않습니다';
+      flash.note = DRY;
       remember();
     } else {
       try {
@@ -510,7 +531,7 @@
         : el('div', { class: 'bd-row', 'data-slug': slot.slug }, inside);
     };
     mount(root, appbar(true),
-      el('div', { class: 'who' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번 ${view.student.name}`.trim()),
+      whoLine(),
       el('h1', {}, '내 자유학기 시간표'),
       note || null, flashBar(),
       open.length ? el('section', { class: 'card bd-sum ok' },
@@ -519,7 +540,7 @@
         el('p', { class: 'muted' }, '이제 나가도 됩니다. 마감 전까지 바꿀 수 있습니다.')) : null,
       terms.map((term) => el('section', { class: 'card board' }, term ? el('h2', {}, term) : null, list.filter((x) => x.w.term === term).map(row))),
       open.length ? el('p', { class: 'muted' }, '먼저 신청한 순서로 자리가 정해집니다. 고르지 않은 시간은 마감 뒤 랜덤 배정됩니다.') : null,
-      inquiryButton(PREVIEW, aboutMe), foot());
+      (TRIAL ? null : inquiryButton(PREVIEW, aboutMe)), foot());
   }
 
   const seats = new Map(); // 프로그램 → { label, text }: 자리 수만 바뀌면 그 글자만 고친다
@@ -596,11 +617,11 @@
     const done = list.filter((x) => picked(x.slot)).length;
     mount(root, appbar(true),
       at === EDIT && !left.length && !drafts.size ? el('button', { class: 'link pk-back', onclick: () => { flash = null; toBoard(); } }, '← 내 시간표로') : null,
-      el('div', { class: 'who' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번 ${view.student.name}`.trim()),
+      whoLine(),
       howMany(list, terms),
       note || null, flashBar(),
       terms.map((term) => el('section', { class: 'sp-term', 'data-term': term || '' }, term ? el('h2', {}, term) : null, el('div', { class: 'sp-days' }, list.filter((x) => x.w.term === term).map(block)))),
-      inquiryButton(PREVIEW, aboutMe), foot(),
+      (TRIAL ? null : inquiryButton(PREVIEW, aboutMe)), foot(),
       drafts.size || left.length ? [el('div', { class: 'actionbar-space' }), el('div', { class: 'actionbar sp-bar' }, el('div', { class: 'actionbar-in' },
         el('div', { class: 'sp-count', role: 'status' }, el('b', {}, `${done}/${list.length}개 선택`), el('div', { class: 'bd-bar', 'aria-hidden': 'true' }, list.map((x) => el('i', { class: picked(x.slot) ? 'on' : '' })))),
         left.length ? el('button', { class: 'primary big', disabled: busy, onclick: () => goTo(left[0].slot.slug) }, done ? `활동 ${left.length}개 더 선택하기` : `활동 ${left.length}개 선택하기`)
@@ -691,7 +712,7 @@
     const miss = sent.length - got.length;
     const why = sent.filter(([slug]) => lost.has(slug)).map(([slug]) => { const slot = view.slots.find((x) => x.slug === slug), w = slot && when(slot); return slot ? `${[w.term, w.time].filter(Boolean).join(' ')} · ${lost.get(slug)}` : ''; });
     flash = miss ? { ok: false, text: [got.length ? `${got.length}개는 신청되었고, ${miss}개는 신청하지 못했습니다. 그 시간만 다시 골라 주세요.` : '신청하지 못했습니다. 다시 골라 주세요.', ...why, '고를 자리가 없는 시간은 랜덤 배정됩니다. 신청된 활동은 그대로입니다.'].join('\n') }
-      : PREVIEW ? { ok: true, text: '미리보기 · 실제로 신청되지 않습니다' } : null; // 신청 결과는 바로 아래 큰 글씨가 알려 준다
+      : PREVIEW ? { ok: true, text: DRY } : null; // 신청 결과는 바로 아래 큰 글씨가 알려 준다
     toBoard();
   }
   /** 고르기만 하고 나가려 할 때: 신청한 줄 알고 나가지 않게 한 번 알려 준다 */
@@ -735,7 +756,7 @@
       view.slots.map(slotCard),
       open.length && view.slots.length > 1 ? el('p', { class: 'muted' }, '같은 프로그램은 한 번만 들을 수 있습니다. 이름이 같거나 ‘중복 신청 불가’로 적힌 프로그램은 중복해서 신청할 수 없습니다.') : null,
       open.length ? el('p', { class: 'muted' }, '먼저 신청한 순서로 자리가 정해집니다. 신청하지 않으면 마감 뒤 남은 자리에 배정됩니다.') : null,
-      inquiryButton(PREVIEW, aboutMe), foot());
+      (TRIAL ? null : inquiryButton(PREVIEW, aboutMe)), foot());
     watch(open.length > 0 || view.slots.some((s) => ['scheduled', 'closed', 'paused', 'before'].includes(s.status)));
   }
 
@@ -762,7 +783,7 @@
       el('div', { class: 'hero result-hero' }, el('div', { class: 'hero-sub' }, `${view.student.grade}학년 ${view.student.class}반 ${view.student.number}번`),
         el('h1', {}, view.student.name), el('div', { class: 'hero-sub' }, view.slots.length > 1 ? `배정 결과 · 시간대 ${done}개` : '배정 결과')),
       terms.map((t) => el('section', { class: 'card timetable' }, t.term ? el('h2', {}, t.term) : null, t.slots.map(row))),
-      inquiryButton(PREVIEW, aboutMe), foot());
+      (TRIAL ? null : inquiryButton(PREVIEW, aboutMe)), foot());
     watch(view.slots.some((s) => !s.result));
   }
 

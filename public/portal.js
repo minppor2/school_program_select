@@ -26,13 +26,61 @@
       schoolName ? el('p', { class: 'front-sub' }, schoolName) : null);
   }
 
+  // ── 신입생 안내: 실제 접수 전에 프로그램을 보여 주고 연습 신청을 열어 준다(여는 시각은 선생님이 정한다) ──
+  const DAYS = '일월화수목금토';
+  const whenText = (v) => { const d = new Date(v), p = (n) => String(n).padStart(2, '0'); return `${d.getMonth() + 1}월 ${d.getDate()}일(${DAYS[d.getDay()]}) ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const tryButtons = (g) => el('div', { class: 'gd-btns' }, g.cohorts.map((c) => el('a', { class: 'btn', href: `/try/${g.key}/${c.i}` }, c.label ? `${c.label} 연습` : '연습해 보기')));
+  let wake = null;
+  function guideCards() {
+    const list = framed ? [] : (school.guides || []);
+    // 여는 시각이 되면 화면을 저절로 새로 읽는다
+    clearTimeout(wake);
+    const next = list.flatMap((g) => [g.guideOpen ? null : g.guideAt, g.trialOpen ? null : g.trialAt]).filter(Boolean).map((v) => new Date(v) - Date.now()).filter((ms) => ms > 0).sort((a, b) => a - b)[0];
+    if (next && next < 2e9) wake = setTimeout(start, next + 1500);
+    return list.map((g) => {
+      const step = (n, title, sub, open, body) => el('li', { class: 'gd-step' + (open ? ' on' : '') }, el('span', { class: 'gd-n', 'aria-hidden': 'true' }, String(n)),
+        el('div', { class: 'grow' }, el('b', {}, title), el('span', { class: 'gd-sub' }, sub), body || null));
+      return el('section', { class: 'card guide' }, el('h2', {}, g.title),
+        el('ol', { class: 'gd-steps' },
+          step(1, '프로그램 안내', g.guideOpen ? '어떤 활동이 열리는지 볼 수 있습니다' : `${whenText(g.guideAt)}부터 볼 수 있습니다`, g.guideOpen,
+            g.guideOpen ? el('div', { class: 'gd-btns' }, el('button', { type: 'button', onclick: () => showGuide(g) }, '프로그램 보기')) : null),
+          g.trialAt ? step(2, '연습 신청', g.trialOpen ? (g.cohorts.length > 1 ? '아직 반을 모르니 둘 다 연습해 보세요' : '실제 신청과 똑같이 연습해 보세요') : `${whenText(g.trialAt)}부터 연습할 수 있습니다`, g.trialOpen, g.trialOpen ? tryButtons(g) : null) : null,
+          step(g.trialAt ? 3 : 2, '실제 신청', g.note || '입학식 날 · 신청코드는 그날 받습니다', false)));
+    });
+  }
+  // 프로그램 안내 화면: 반 묶음을 골라, 기·영역·시간마다 열리는 활동을 본다
+  let guideTab = 0;
+  async function showGuide(g, back) {
+    let data;
+    try { data = await api('GET', `/api/public/groups/${encodeURIComponent(g.key)}/guide`); } catch (e) { return start(); }
+    if (!back) history.pushState({ guide: g.key }, '');
+    const AREA = { 주제선택: '주제 선택', 진로탐색: '진로 탐색' };
+    const drawIt = () => {
+      const c = data.cohorts[guideTab] || data.cohorts[0];
+      const terms = [...new Set(c.slots.map((x) => x.term))];
+      mount(root, head(school.schoolName),
+        el('button', { type: 'button', class: 'link gd-back', onclick: () => history.back() }, '← 돌아가기'),
+        el('section', { class: 'card guide-list' }, el('h2', {}, `${data.title} · 프로그램 안내`),
+          data.cohorts.length > 1 ? el('div', { class: 'seg', role: 'group', 'aria-label': '반 고르기' }, data.cohorts.map((x) => el('button', { type: 'button', class: x.i === c.i ? 'on' : '', 'aria-pressed': x.i === c.i ? 'true' : 'false', onclick: () => { guideTab = x.i; mount.still = true; drawIt(); } }, x.label))) : null,
+          c.slots.length ? terms.map((term) => [data.terms > 1 ? el('h3', {}, `${term}기`) : null,
+            c.slots.filter((x) => x.term === term).map((x) => el('div', { class: 'gd-slot' }, el('div', { class: 'gd-time' }, el('b', {}, x.time), el('span', {}, AREA[x.area] || x.area)),
+              el('ul', {}, x.programs.map((p) => el('li', {}, el('b', {}, p.name), el('span', {}, [p.place, `${p.capacity}명`].filter(Boolean).join(' · ')))))))])
+            : el('p', { class: 'muted' }, '아직 등록된 프로그램이 없습니다')),
+        data.trialOpen ? el('section', { class: 'card guide' }, el('h2', {}, '연습 신청'), tryButtons(g)) : data.trialAt ? el('p', { class: 'muted gd-foot' }, `연습 신청은 ${whenText(data.trialAt)}부터 할 수 있습니다`) : null);
+      window.scrollTo(0, 0);
+    };
+    drawIt();
+  }
+  window.addEventListener('popstate', () => { if (school) draw(); });
+
   // 코드를 나눠 준 학교: 신청코드 하나로 먼저 들어온다(학년·반·번호를 묻지 않는다)
   function drawLogin() {
     const code = el('input', { type: 'text', class: 'code-input', id: 'code', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', maxlength: '9', placeholder: 'XXXX-XXXX', enterkeyhint: 'go' });
     const btn = el('button', { class: 'primary big', type: 'submit' }, '시작');
     const msg = el('div', {});
-    mount(root, head(school.schoolName),
-      el('section', { class: 'card' }, el('form', { autocomplete: 'off', onsubmit: async (ev) => {
+    const guides = guideCards();
+    mount(root, head(school.schoolName), guides,
+      el('section', { class: 'card' }, guides.length ? el('h2', {}, '신청코드가 있다면') : null, el('form', { autocomplete: 'off', onsubmit: async (ev) => {
         ev.preventDefault();
         btn.disabled = true;
         try {
@@ -41,7 +89,7 @@
         } catch (e) { msg.replaceChildren(fail(e)); btn.disabled = false; }
       } }, el('label', { for: 'code' }, '신청코드'), code, el('p', { class: 'field-hint enter-hint' }, '선생님께 받은 신청코드만 입력하세요'), msg, btn),
         school.trialClaim ? trialBox(msg) : null));
-    setTimeout(() => code.focus(), 0);
+    if (!guides.length) setTimeout(() => code.focus(), 0);
   }
   // 연수·시연: 체험 번호를 받아 바로 들어간다. 받은 번호는 이 기기에 적어 두어(같은 사람이 또 받지 않게) 다시 열면 그 번호로 들어간다
   const TRIAL_KEY = 'trial-code:' + slug;
@@ -94,13 +142,15 @@
     } }, g ? gradeName(g) : '전체');
     const open = mine.filter((it) => it.status !== 'published');
     const done = mine.filter((it) => it.status === 'published');
+    const guides = guideCards();
     mount(root,
       head(school.schoolName),
       school.me ? el('div', { class: 'portal-me' }, el('b', {}, `${school.me.grade}학년 ${school.me.class}반 ${school.me.number}번`), el('button', { type: 'button', class: 'mini gray', onclick: logout }, '나가기'))
         : grades.length ? el('div', { class: 'seg grades', role: 'group', 'aria-label': '학년 고르기' }, pick(0), grades.map(pick)) : null,
+      guides,
       open.length ? el('section', { class: 'card' }, el('h2', {}, '신청'), open.map(row)) : null,
       done.length ? el('section', { class: 'card' }, el('h2', {}, '배정 결과'), done.map(row)) : null,
-      mine.length ? null : el('div', { class: 'banner info' }, grade ? `${gradeName(grade)} 대상으로 신청을 받거나 결과를 발표한 모집이 없습니다` : school.me ? '지금 열린 신청이나 발표된 결과가 없습니다' : '지금 신청을 받거나 결과를 발표한 모집이 없습니다'));
+      mine.length || guides.length ? null : el('div', { class: 'banner info' }, grade ? `${gradeName(grade)} 대상으로 신청을 받거나 결과를 발표한 모집이 없습니다` : school.me ? '지금 열린 신청이나 발표된 결과가 없습니다' : '지금 신청을 받거나 결과를 발표한 모집이 없습니다'));
   }
 
   // 개인 QR 쪽지로 온 학생: 주소의 # 뒤에 든 코드로 바로 들어간다. 코드는 읽자마자 주소에서 지운다(주소 기록·화면에 남지 않게)

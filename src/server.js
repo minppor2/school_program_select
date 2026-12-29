@@ -1355,6 +1355,7 @@ function createApp(opts = {}) {
     return {
       cohorts: Array.isArray(c.cohorts) && c.cohorts.length ? c.cohorts : [{ name: '전체', classes: [] }],
       programs: Object.fromEntries(AREAS.map((area) => [area, (c.programs && c.programs[area]) || []])),
+      guide: { guideAt: (c.guide && c.guide.guideAt) || null, trialAt: (c.guide && c.guide.trialAt) || null, note: (c.guide && c.guide.note) || '' }, // 신입생 안내·연습을 여는 시각
       settings: { authMode: codeOnly ? 'SCHOOL' : 'NAME', deviceLock: false, entryPin: null, deadlineAt: null, openAt: null, contact: '', notice: '', ...(c.settings || {}), ...(codeOnly ? { authMode: 'SCHOOL', entryPin: null } : {}) },
     };
   };
@@ -1573,6 +1574,74 @@ function createApp(opts = {}) {
       audit(t.school_id, null, `teacher:${t.id}`, 'GROUP_SETUP', `${title} · 시간대 ${slots}개`);
       return { ok: true, slots };
     });
+  });
+
+  // ── 신입생 안내 · 연습 ──
+  // 실제 접수를 시작하기 전에, 학교 공통 QR 로 들어온 학생에게 정한 시각부터 프로그램을 보여 주고 연습 신청을 열어 준다.
+  // 연습은 학생 브라우저 안에서만 돌아가고 서버에는 아무것도 남기지 않는다(코드·학번도 묻지 않는다).
+  const classSpan = (list) => {
+    const x = [...list].sort((a, b) => a - b), out = [];
+    for (let i = 0; i < x.length; i++) { let j = i; while (j + 1 < x.length && x[j + 1] === x[j] + 1) j++; out.push(j > i ? `${x[i]}~${x[j]}` : String(x[i])); i = j; }
+    return out.join(', ');
+  };
+  const cohortLabels = (cfg) => cfg.cohorts.map((c, i) => ({ i, label: `${cfg.cohorts.length === 2 ? (i ? '뒷반' : '앞반') : cfg.cohorts.length > 1 ? c.name + '반' : ''}${c.classes.length ? ` (${classSpan(c.classes)}반)` : ''}`.trim() }));
+  /** 이 묶음의 안내 상태. 안내를 정하지 않았거나 실제 접수가 열린 뒤에는 null */
+  const guideOf = (g) => {
+    if (!freeSemester || !g) return null;
+    const cfg = groupConfig(g), x = cfg.guide;
+    if (!x.guideAt && !x.trialAt) return null;
+    if (db.all('SELECT * FROM rounds WHERE group_key = ?', g.key).some((r) => !['before', 'paused', 'scheduled'].includes(publicStatus(r)))) return null;
+    const now = iso(), trialOpen = !!x.trialAt && now >= x.trialAt;
+    return { cfg, guideAt: x.guideAt || x.trialAt, trialAt: x.trialAt, note: x.note, trialOpen, guideOpen: trialOpen || (!!x.guideAt && now >= x.guideAt) };
+  };
+  /** 한 반 묶음의 시간대와 프로그램(설정에서 바로 만든다. 시간대를 만들기 전에도 보인다) */
+  const guideSlots = (g, cfg, cohort) => {
+    const packOf = clashPacks(cfg), out = [];
+    let id = 0;
+    for (let term = 1; term <= g.terms; term++) for (const area of AREAS) {
+      const rows = cfg.programs[area].filter((p) => p.cohort === cohort.name && sessionReady(p));
+      for (const time of [...new Set(rows.map((p) => p.time))]) out.push({
+        slug: `${term}|${area}|${time}`, term, area, time, label: `${g.terms > 1 ? term + '기 ' : ''}${area} ${time}`,
+        programs: rows.filter((p) => p.time === time && (!p.term || p.term === term)).map((p) => ({ id: ++id, dk: packOf(p.name) ? `d:${normName(packOf(p.name))}` : `n:${area}:${normName(p.name)}`, name: p.name, description: '', place: p.place || '', capacity: p.capacity, left: p.capacity })),
+      });
+    }
+    return out.filter((x) => x.programs.length);
+  };
+  const guideGroup = (key) => {
+    const g = db.get('SELECT * FROM groups WHERE key = ?', key), st = guideOf(g);
+    if (!st) throw new HttpError(404, 'NOT_FOUND', '지금은 볼 수 없습니다. 학교 QR로 다시 들어와 주세요.');
+    return { g, st };
+  };
+  route('PUT', '/api/teacher/groups/:key/guide', (ctx) => {
+    const t = needTeacher(ctx);
+    const g = groupRow(ctx.params.key, t), cfg = groupConfig(g);
+    const guideAt = parseDeadline(ctx.body.guideAt), trialAt = parseDeadline(ctx.body.trialAt);
+    if (guideAt && trialAt && guideAt > trialAt) throw bad('프로그램 안내는 연습보다 늦게 열 수 없습니다.');
+    cfg.guide = { guideAt, trialAt, note: text(ctx.body.note, 60, '실제 신청 안내') };
+    db.run('UPDATE groups SET config = ? WHERE key = ?', JSON.stringify(cfg), g.key);
+    audit(t.school_id, null, `teacher:${t.id}`, 'GROUP_GUIDE', `${g.title} · 안내 ${guideAt || '없음'} · 연습 ${trialAt || '없음'}`);
+    return { ok: true, guide: cfg.guide };
+  });
+  // 프로그램 안내(정한 시각부터): 반 묶음마다 어떤 활동이 언제 어디서 열리는지
+  route('GET', '/api/public/groups/:key/guide', (ctx) => {
+    const { g, st } = guideGroup(ctx.params.key);
+    if (!st.guideOpen) throw new HttpError(403, 'NOT_YET', '프로그램 안내가 아직 열리지 않았습니다.');
+    const labels = cohortLabels(st.cfg);
+    return { title: g.title, terms: g.terms, trialOpen: st.trialOpen, trialAt: st.trialAt,
+      cohorts: st.cfg.cohorts.map((c, i) => ({ i, label: labels[i].label, slots: guideSlots(g, st.cfg, c).map((x) => ({ term: x.term, area: x.area, time: x.time, programs: x.programs.map((p) => ({ name: p.name, place: p.place, capacity: p.capacity })) })) })) };
+  });
+  // 연습(정한 시각부터): 학생 화면이 미리보기와 같은 방식으로 그릴 자료만 준다. 신청은 서버로 오지 않는다
+  route('GET', '/api/public/groups/:key/trial', (ctx) => {
+    const { g, st } = guideGroup(ctx.params.key);
+    if (!st.trialOpen) throw new HttpError(403, 'NOT_YET', '연습이 아직 열리지 않았습니다.');
+    const i = Number(ctx.query.get('cohort')), c = st.cfg.cohorts[i];
+    if (!Number.isInteger(i) || !c) throw new HttpError(404, 'NOT_FOUND', '주소를 찾을 수 없습니다.');
+    const slots = guideSlots(g, st.cfg, c);
+    if (!slots.length) throw new HttpError(404, 'NOT_FOUND', '아직 등록된 프로그램이 없습니다.');
+    return { pkey: `try:${g.key}:${i}`, portal: `/s/${schoolSlug(g.school_id)}`,
+      info: { title: g.title, contact: st.cfg.settings.contact, mode: 'FCFS', solo: false, auth: 'SCHOOL', notice: '' },
+      view: { title: g.title, contact: st.cfg.settings.contact, trial: cohortLabels(st.cfg)[i].label, student: { grade: gradesOf(g.grade)[0] || 1, class: 0, number: 0, name: '' },
+        slots: slots.map((x) => ({ slug: x.slug, label: x.label, area: x.area, status: 'open', deadlineAt: null, openAt: null, member: true, programs: x.programs, claim: null, byTeacher: false, result: null })) } };
   });
 
   // ── 자유학기 운영지원시스템 연동 ──
@@ -2904,7 +2973,12 @@ function createApp(opts = {}) {
       const status = publicStatus(r);
       if (show.has(status)) items.push({ title: r.title, grade: r.grade, grades: gradesOf(r.grade), status, url: `/r/${r.slug}`, alt: r.group_key ? `/g/${r.group_key}` : null, deadlineAt: r.deadline_at, openAt: r.open_at, ...extra(r) }); // alt: 선착순 한 모집이 실제로 열리는 주소
     }
-    return { schoolName: school.name, items,
+    // 신입생 안내: 접수 전인 자유학기 묶음의 프로그램 안내·연습(여는 시각과 지금 열렸는지)
+    const guides = db.all('SELECT * FROM groups WHERE school_id = ? ORDER BY created_at', school.id).filter((g) => !me || inGrade(g.grade, me.grade)).map((g) => {
+      const st = guideOf(g);
+      return st ? { key: g.key, title: g.title, grade: g.grade, guideAt: st.guideAt, trialAt: st.trialAt, guideOpen: st.guideOpen, trialOpen: st.trialOpen, note: st.note, cohorts: cohortLabels(st.cfg) } : null;
+    }).filter(Boolean);
+    return { schoolName: school.name, items, guides,
       codeLogin: !!db.get('SELECT 1 AS x FROM school_students WHERE school_id = ? AND code_hash IS NOT NULL LIMIT 1', school.id) || !!school.trial_claim, // 코드를 나눠 준 학교: 코드로 먼저 들어온다
       trialClaim: !!school.trial_claim, // 연수·시연: 「내 체험 번호 바로 받기」
       me: me ? { grade: me.grade, class: me.class, number: me.number } : null };
@@ -3887,6 +3961,7 @@ function createApp(opts = {}) {
         if (/^\/privacy\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'privacy.html');
         if (/^\/r\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'student.html');
         if (/^\/g\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'group.html');
+        if (/^\/try\/[A-Za-z0-9_-]+\/\d$/.test(p)) return sendFile(res, 'group.html'); // 신입생 연습(서버에 저장하지 않는다)
         if (/^\/c\/[A-Za-z0-9_-]+\/\d{1,2}-\d{1,2}\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'class.html');
         if (/^\/s\/[A-Za-z0-9_-]+$/.test(p)) return sendFile(res, 'portal.html', PUBLIC_DIR, { 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': SECURITY_HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", "frame-ancestors 'self'") });
         // 교사 화면의 학생 화면 미리보기: 자료는 교사 화면이 넣어 준다(서버에 저장하지 않는다). 같은 사이트의 틀 안에서만 열린다.
