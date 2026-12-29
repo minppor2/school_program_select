@@ -179,6 +179,9 @@ function openDb(path) {
   db.exec("CREATE TABLE IF NOT EXISTS consents (school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE, grade INTEGER NOT NULL, class INTEGER NOT NULL, number INTEGER NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('SELF','PAPER')), agreed INTEGER NOT NULL, at TEXT NOT NULL, by TEXT NOT NULL, PRIMARY KEY (school_id, grade, class, number))");
   // 학교 공통 화면에 신청코드만으로 들어온 학생의 접속(모집 목록·결과를 보고, 모집마다 다시 로그인하지 않게 한다)
   db.exec('CREATE TABLE IF NOT EXISTS portal_sessions (token_hash TEXT PRIMARY KEY, school_student_id INTEGER NOT NULL REFERENCES school_students(id) ON DELETE CASCADE, expires_at TEXT NOT NULL)');
+  // 자유학기 운영지원시스템 연동: 학교마다 주소와 연동 키(암호화해 보관), 묶음마다 마지막 전송 결과
+  db.exec('CREATE TABLE IF NOT EXISTS freesem_links (school_id INTEGER PRIMARY KEY REFERENCES schools(id) ON DELETE CASCADE, url TEXT NOT NULL, key_enc TEXT NOT NULL, updated_at TEXT NOT NULL)');
+  db.exec("CREATE TABLE IF NOT EXISTS freesem_sends (group_key TEXT PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE, at TEXT NOT NULL, ok INTEGER NOT NULL, text TEXT NOT NULL, failed TEXT NOT NULL DEFAULT '[]', auto INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0)");
   addColumn('schools', 'demo_at', 'TEXT'); // 체험 학교를 만든 때(가상 자료만 든 학교. 몇 시간 뒤 통째로 지운다)
   addColumn('schools', 'consent_on', 'INTEGER NOT NULL DEFAULT 0'); // 학생이 처음 들어올 때 동의 확인
   addColumn('schools', 'self_grade', 'INTEGER NOT NULL DEFAULT 3'); // 이 학년 이상은 학생 본인 온라인 동의(만 14세 이상), 그 아래는 보호자 종이 동의(0 이면 모두 종이)

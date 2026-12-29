@@ -1520,3 +1520,16 @@ img.demo-qr { display: block; width: min(260px, 70vw); margin: 8px auto 12px; }
 .cap-row b.full { color: var(--rose); }
 .cap-row button { min-width: 44px; }
 .seat-dlg > .row { margin-top: 18px; }
+
+/* ── v116 ── 자유학기 사이트 연동 */
+.link-note { margin-top: 8px; }
+.link-note button.link { padding: 2px 0; font-size: 0.92rem; }
+.link-note button.link.ok { color: var(--brand-press); }
+.link-note button.link.bad { color: var(--rose); }
+dialog.link-dlg { width: min(520px, 92vw); }
+dialog.link-dlg .link-on { margin: 0 0 10px; overflow-wrap: anywhere; }
+dialog.link-dlg .link-on b { color: var(--brand-press); margin-right: 6px; }
+dialog.link-dlg button.big { width: 100%; margin: 0 0 10px; }
+dialog.link-dlg details { margin: 12px 0 0; }
+dialog.link-dlg .link-failed ul { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; font-size: 0.92rem; }
+dialog.link-dlg .link-set .row { margin: 10px 0 14px; }

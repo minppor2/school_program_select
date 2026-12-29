@@ -10,6 +10,7 @@ const QRCode = require('qrcode');
 const { openDb } = require('./db');
 const engine = require('./engine');
 const fcfs = require('./fcfs');
+const freesem = require('./freesem');
 const { parseRoster, toCsv } = require('./csv');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -1574,6 +1575,144 @@ function createApp(opts = {}) {
     });
   });
 
+  // ── 자유학기 운영지원시스템 연동 ──
+  // 공개한 시간대의 배정을 묶음 통째로 보낸다. 학생 이름은 보내지 않는다(학년·반·번호만. 이름은 받는 쪽 명부에 있다).
+  // 연동 키는 암호화해 서버에만 두고, 어떤 응답에도 내보내지 않는다. 체험 학교는 쓸 수 없다(누구나 만들 수 있는 학교가 바깥으로 요청하지 못하게).
+  const freesemLocal = !!opts.freesemAllowLocal; // 개발·시험 때만: http 와 이 컴퓨터 주소를 허용
+  const linkCipherKey = crypto.createHmac('sha256', secret).update('freesem-link-key').digest();
+  const sealKey = (plain) => {
+    const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', linkCipherKey, iv);
+    const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+    return [iv, c.getAuthTag(), body].map((b) => b.toString('base64url')).join('.');
+  };
+  const openKey = (sealed) => {
+    try {
+      const [iv, tag, body] = String(sealed).split('.').map((x) => Buffer.from(x, 'base64url'));
+      const d = crypto.createDecipheriv('aes-256-gcm', linkCipherKey, iv);
+      d.setAuthTag(tag);
+      return Buffer.concat([d.update(body), d.final()]).toString('utf8');
+    } catch { return null; } // 서버 비밀값이 바뀌었으면 키를 다시 넣어야 한다
+  };
+  const freesemOn = (schoolId) => freeSemester && !isDemo(schoolId);
+  const needFreesem = (t) => { if (!freesemOn(t.school_id)) throw new HttpError(403, 'FREESEM_OFF', '이 학교에서는 자유학기 사이트 연동을 쓸 수 없습니다.'); };
+  const freesemLink = (schoolId) => {
+    const row = db.get('SELECT url, key_enc FROM freesem_links WHERE school_id = ?', schoolId);
+    const key = row ? openKey(row.key_enc) : null;
+    return row ? { url: row.url, key } : null;
+  };
+  const freesemLast = (groupKey, schoolId) => {
+    const x = db.get('SELECT at, ok, text, failed, auto, sent FROM freesem_sends WHERE group_key = ? AND school_id = ?', groupKey, schoolId);
+    return x ? { at: x.at, ok: !!x.ok, text: x.text, failed: JSON.parse(x.failed), auto: !!x.auto, rows: x.sent } : null;
+  };
+  /** 묶음에서 공개한 시간대의 배정: 한 줄 = 학생 한 명의 수업 하나(이름 없음) */
+  const freesemRows = (rounds) => {
+    const rows = [];
+    for (const r of rounds) {
+      if (r.status !== 'PUBLISHED' || !r.active_run_id) continue;
+      const [, , cohort = '', time = ''] = String(r.slot_key || '').split('|');
+      for (const x of db.all('SELECT s.grade, s.class, s.number, p.name AS program, p.place, p.target FROM results x JOIN students s ON s.id = x.student_id JOIN programs p ON p.id = x.program_id WHERE x.run_id = ?', r.active_run_id)) {
+        rows.push({ term: r.slot_term || 1, area: r.slot_area, time, cohort, program: x.program, place: x.place || '', capacity: Number.isInteger(x.target) ? x.target : null, grade: x.grade, class: x.class, number: x.number });
+      }
+    }
+    return rows;
+  };
+  const freesemBusy = new Map(); // 묶음 → 보내는 중인 전송(같은 묶음을 겹쳐 보내지 않는다)
+  /** 묶음 전체를 보내고 결과를 남긴다. mode: apply 저장 · preview 요약만. 실패해도 던지지 않고 결과로 돌려준다 */
+  async function freesemSend(schoolId, groupKey, { auto = false, actor = 'system', mode = 'apply' } = {}) {
+    if (freesemBusy.has(groupKey)) return freesemBusy.get(groupKey);
+    const job = (async () => {
+      let ok = false, text = '', failed = [], sent = 0;
+      try {
+        const link = freesemLink(schoolId);
+        if (!link) throw new freesem.LinkError('자유학기 사이트 연동을 먼저 설정해 주세요.');
+        if (!link.key) throw new freesem.LinkError('연동 키를 다시 넣어 주세요.');
+        const rounds = db.all('SELECT * FROM rounds WHERE group_key = ? AND school_id = ? ORDER BY group_sort, id', groupKey, schoolId);
+        if (!rounds.length) throw new freesem.LinkError('묶음을 찾을 수 없습니다.');
+        const rows = freesemRows(rounds);
+        sent = rows.length;
+        if (!rows.length) throw new freesem.LinkError('공개한 시간대가 없습니다. 결과를 공개한 뒤 보내 주세요.');
+        if (rows.length > 20000) throw new freesem.LinkError('한 번에 보낼 수 있는 양(20,000줄)을 넘습니다.');
+        const r = await freesem.call({ base: link.url, key: link.key, method: 'POST', body: { year: rounds[0].year, mode, rows }, allowLocal: freesemLocal, timeoutMs: opts.freesemTimeout || 30000 });
+        ok = r.status === 200 && r.data.ok === true;
+        text = freesem.line(ok ? r.data.message : r.data.error) || (ok ? '자유학기 사이트에 반영했습니다.' : r.status === 401 ? '연동 키가 맞지 않습니다. 키를 다시 넣어 주세요.' : '자유학기 사이트가 받지 않았습니다. (응답 ' + r.status + ')');
+        failed = freesem.lines(r.data.failed).concat(ok ? [] : freesem.lines(r.data.problems)).slice(0, 200);
+      } catch (e) {
+        if (!(e instanceof freesem.LinkError)) console.error('[freesem]', e && e.message);
+        text = e instanceof freesem.LinkError ? e.message : '자유학기 사이트로 보내지 못했습니다.';
+      }
+      if (mode === 'apply') {
+        db.run('INSERT INTO freesem_sends (group_key, school_id, at, ok, text, failed, auto, sent) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(group_key) DO UPDATE SET school_id = excluded.school_id, at = excluded.at, ok = excluded.ok, text = excluded.text, failed = excluded.failed, auto = excluded.auto, sent = excluded.sent',
+          groupKey, schoolId, iso(), ok ? 1 : 0, text, JSON.stringify(failed), auto ? 1 : 0, sent);
+        audit(schoolId, null, actor, ok ? 'FREESEM_SENT' : 'FREESEM_FAILED', (auto ? 'auto' : 'manual') + ' · rows:' + sent);
+      }
+      return { ok, text, failed, rows: sent, auto };
+    })().finally(() => freesemBusy.delete(groupKey));
+    freesemBusy.set(groupKey, job);
+    return job;
+  }
+  // 결과를 공개하면 잠시 뒤 묶음 전체를 저절로 보낸다. 「모두 공개」는 시간대를 하나씩 공개하므로, 마지막 공개 뒤에 한 번만 나가게 모은다
+  const freesemTimers = new Map();
+  const freesemAuto = (schoolId, groupKey, actor) => {
+    if (!groupKey || !freesemOn(schoolId) || !db.get('SELECT 1 AS x FROM freesem_links WHERE school_id = ?', schoolId)) return;
+    clearTimeout(freesemTimers.get(groupKey));
+    const timer = setTimeout(() => { freesemTimers.delete(groupKey); freesemSend(schoolId, groupKey, { auto: true, actor }).catch(() => {}); }, opts.freesemDelay == null ? 4000 : opts.freesemDelay);
+    if (timer.unref) timer.unref();
+    freesemTimers.set(groupKey, timer);
+  };
+
+  route('GET', '/api/teacher/freesem', (ctx) => {
+    const t = needTeacher(ctx);
+    const row = freesemOn(t.school_id) ? db.get('SELECT url, updated_at FROM freesem_links WHERE school_id = ?', t.school_id) : null;
+    return { available: freesemOn(t.school_id), canEdit: isAdmin(t), url: row ? row.url : '', keySet: !!row, updatedAt: row ? row.updated_at : null };
+  });
+  // 저장하기 전에 그 주소와 키로 실제로 연결해 본다. 연결되지 않으면 저장하지 않는다
+  route('PUT', '/api/teacher/freesem', async (ctx) => {
+    const t = needAdmin(ctx);
+    needFreesem(t);
+    const lock = 'freesem-set:' + t.school_id;
+    if (isLocked(lock, 20)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
+    addFail(lock, 10 * 60 * 1000);
+    let url, key;
+    try {
+      url = freesem.normalizeBase(ctx.body.url, freesemLocal);
+      const old = freesemLink(t.school_id);
+      // 주소를 바꾸면 키도 다시 넣는다(저장해 둔 키가 다른 주소로 나가지 않게)
+      key = ctx.body.key ? freesem.cleanKey(ctx.body.key) : old && old.url === url && old.key ? old.key : null;
+      if (!key) throw new freesem.LinkError('연동 키를 넣어 주세요.');
+    } catch (e) { if (e instanceof freesem.LinkError) throw bad(e.message, 'FREESEM_INPUT'); throw e; }
+    let r;
+    try { r = await freesem.call({ base: url, key, allowLocal: freesemLocal, timeoutMs: opts.freesemTimeout || 30000 }); } catch (e) {
+      if (e instanceof freesem.LinkError) throw bad(e.message, 'FREESEM_UNREACHABLE');
+      throw e;
+    }
+    if (r.status === 401) throw bad('연동 키가 맞지 않습니다. 자유학기 사이트에서 키를 다시 확인해 주세요.', 'FREESEM_KEY');
+    if (r.status !== 200 || r.data.ok !== true) throw bad(freesem.line(r.data.error) || '자유학기 사이트가 응답하지 않았습니다. 주소를 확인해 주세요. (응답 ' + r.status + ')', 'FREESEM_UNREACHABLE');
+    db.run('INSERT INTO freesem_links (school_id, url, key_enc, updated_at) VALUES (?,?,?,?) ON CONFLICT(school_id) DO UPDATE SET url = excluded.url, key_enc = excluded.key_enc, updated_at = excluded.updated_at', t.school_id, url, sealKey(key), iso());
+    audit(t.school_id, null, 'teacher:' + t.id, 'FREESEM_LINKED', url);
+    return { ok: true, url, school: freesem.line(r.data.school, 60), year: Number.isInteger(r.data.year) ? r.data.year : null };
+  });
+  route('POST', '/api/teacher/freesem/delete', (ctx) => {
+    const t = needAdmin(ctx);
+    db.run('DELETE FROM freesem_links WHERE school_id = ?', t.school_id);
+    audit(t.school_id, null, 'teacher:' + t.id, 'FREESEM_UNLINKED');
+    return { ok: true };
+  });
+  route('GET', '/api/teacher/groups/:key/freesem', (ctx) => {
+    const t = needTeacher(ctx);
+    const g = groupRow(ctx.params.key, t);
+    const on = freesemOn(t.school_id);
+    return { available: on, linked: on && !!db.get('SELECT 1 AS x FROM freesem_links WHERE school_id = ?', t.school_id), canEdit: isAdmin(t), last: on ? freesemLast(g.key, t.school_id) : null };
+  });
+  route('POST', '/api/teacher/groups/:key/freesem', async (ctx) => {
+    const t = needTeacher(ctx);
+    needFreesem(t);
+    const g = groupRow(ctx.params.key, t);
+    const lock = 'freesem-send:' + t.school_id;
+    if (isLocked(lock, 30)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
+    addFail(lock, 10 * 60 * 1000);
+    return freesemSend(t.school_id, g.key, { actor: 'teacher:' + t.id, mode: ctx.body.mode === 'preview' ? 'preview' : 'apply' });
+  });
+
   route('POST', '/api/teacher/groups/:key/delete', (ctx) => {
     const t = needTeacher(ctx);
     const g = groupRow(ctx.params.key, t);
@@ -1581,6 +1720,7 @@ function createApp(opts = {}) {
       db.run('DELETE FROM inquiries WHERE school_id = ? AND round_id IN (SELECT id FROM rounds WHERE group_key = ? AND school_id = ?)', t.school_id, g.key, t.school_id);
       db.run('DELETE FROM rounds WHERE group_key = ? AND school_id = ?', g.key, t.school_id); // 딸린 자료는 함께 지워진다
       db.run('DELETE FROM groups WHERE key = ?', g.key);
+      db.run('DELETE FROM freesem_sends WHERE group_key = ?', g.key);
       audit(t.school_id, null, `teacher:${t.id}`, 'GROUP_DELETED');
     });
     return { ok: true };
@@ -2716,7 +2856,9 @@ function createApp(opts = {}) {
   route('GET', '/api/public/privacy/:slug', (ctx) => {
     const school = db.get('SELECT * FROM schools WHERE slug = ?', ctx.params.slug);
     if (!school) throw new HttpError(404, 'NOT_FOUND', '주소를 찾을 수 없습니다.');
-    return { schoolName: school.name, settings: privacyOf(school) };
+    // 자유학기 운영 사이트로 배정을 보내는 학교는 처리방침에 그 사실이 저절로 적힌다(어디로, 무엇을)
+    const link = freeSemester && !school.demo_at ? db.get('SELECT url FROM freesem_links WHERE school_id = ?', school.id) : null;
+    return { schoolName: school.name, settings: privacyOf(school), sendsTo: link ? new URL(link.url).host : null };
   });
 
   route('GET', '/api/public/schools/:slug', (ctx) => {
@@ -2879,6 +3021,7 @@ function createApp(opts = {}) {
       db.run('UPDATE runs SET published_at = ? WHERE id = ?', iso(), run.id);
       audit(t.school_id, id, `teacher:${t.id}`, 'PUBLISHED', `run:${run.id}`);
     });
+    freesemAuto(t.school_id, db.get('SELECT group_key FROM rounds WHERE id = ?', id).group_key, `teacher:${t.id}`); // 자유학기 묶음이면 잠시 뒤 자유학기 사이트로 보낸다(실패해도 공개는 그대로)
     return { ok: true };
   });
 

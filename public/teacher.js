@@ -1314,6 +1314,8 @@
     }) }, '자유학기 사이트용 엑셀'));
     const sample = teacher.demo && fcfs && !has('PREP'); // 체험: 배정하기 전에도 예시를 받아 본다
     if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) buttons.push(el('button', { onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
+    const linkable = list[0].configured && has('PUBLISHED') && !teacher.demo; // 공개한 묶음: 자유학기 운영 사이트로 배정을 보낼 수 있다
+    if (linkable) buttons.push(el('button', { onclick: () => freesemDialog(key) }, '자유학기 사이트로 보내기'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -1325,6 +1327,7 @@
         return el('details', { class: 'slots-fold' }, el('summary', {}, `시간대 ${n}개 · ${steps.join(' · ')}`), rows);
       })(),
       buttons.length ? el('div', { class: 'row group-actions' }, buttons) : null,
+      linkable ? freesemNote(key) : null,
       fcfs && has('PREP') && !list[0].configured ? groupPrograms(list, run) : null,
       fcfs && has('OPEN', 'CLOSED') && !has('REVIEW', 'PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
         await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.' + String.fromCharCode(10) + '명부·수업 표를 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다.', '되돌리기');
@@ -3578,6 +3581,62 @@
   /** 체험 학교의 가상 이름(학생마다 늘 같다) */
   const fakeName = (s) => { const i = (s.class - 1) * 31 + s.number; return '김이박최정강조윤장임한오서신권황안송류전'[(i * 7) % 20] + ['하늘', '바다', '서연', '민준', '지우', '도윤', '하은', '예준', '수아', '시우', '지호', '서윤', '주원'][(i * 5 + s.class) % 13]; };
   /** 자유학기 출석부: 수업마다 엑셀 한 파일. 모두 받으면 「1기/주제1/」 폴더로 묶는다. 이름은 이 컴퓨터에서만 넣는다 */
+  // ── 자유학기 운영 사이트 연동 ──
+  const sentAt = (iso) => new Date(iso).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  /** 마지막 전송 결과: 됐는지, 언제, 받는 쪽이 한 말, 반영하지 못한 학생 */
+  const freesemResult = (x) => [
+    el('div', { class: 'banner ' + (x.ok ? 'ok' : 'bad'), role: x.ok ? 'status' : 'alert' }, x.text),
+    x.at ? el('p', { class: 'muted small' }, sentAt(x.at) + ' · ' + (x.auto ? '공개할 때 자동 전송' : '직접 보냄') + ' · ' + x.rows + '건') : null,
+    x.failed.length ? el('details', { class: 'link-failed', open: x.failed.length <= 5 }, el('summary', {}, '반영하지 못한 ' + x.failed.length + '건'), el('ul', {}, x.failed.map((t) => el('li', {}, t)))) : null];
+  /** 묶음 카드 아래 한 줄: 공개할 때 저절로 나간 전송이 됐는지 바로 보인다 */
+  function freesemNote(key) {
+    const box = el('div', { class: 'link-note' });
+    api('GET', '/api/teacher/groups/' + key + '/freesem').then((d) => {
+      if (d.last) box.replaceChildren(el('button', { class: 'link ' + (d.last.ok ? 'ok' : 'bad'), onclick: () => freesemDialog(key) }, (d.last.ok ? '자유학기 사이트로 보냄 · ' : '자유학기 사이트로 보내지 못함 · ') + sentAt(d.last.at)));
+    }).catch(() => {});
+    return box;
+  }
+  async function freesemDialog(key) {
+    let info, link;
+    try { [info, link] = await Promise.all([api('GET', '/api/teacher/groups/' + key + '/freesem'), api('GET', '/api/teacher/freesem')]); } catch (e) { return tell(e.message); }
+    if (!info.available) return tell('이 학교에서는 자유학기 사이트 연동을 쓸 수 없습니다');
+    const close = () => { dlg.close(); dlg.remove(); renderRounds(); };
+    const box = msgBox(), result = el('div', {}, info.last ? freesemResult(info.last) : null);
+    const url = el('input', { type: 'text', inputmode: 'url', id: 'fsUrl', value: link.url || '', placeholder: 'https://freesem.vercel.app', maxlength: '200', autocomplete: 'off' });
+    const keyIn = el('input', { type: 'password', id: 'fsKey', placeholder: link.keySet ? '바꿀 때만 다시 넣습니다' : 'fs_ 로 시작하는 키', maxlength: '60', autocomplete: 'off' });
+    const body = el('div', {});
+    const draw = () => body.replaceChildren(...[
+      link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : el('p', { class: 'banner warn' }, link.canEdit ? '자유학기 사이트 주소와 연동 키를 먼저 넣어 주세요.' : '학교 관리자 선생님이 먼저 연결해야 합니다.'),
+      link.keySet ? el('button', { class: 'primary big', onclick: action(box, async () => {
+        const r = await api('POST', '/api/teacher/groups/' + key + '/freesem', {});
+        result.replaceChildren(...freesemResult({ ...r, at: new Date().toISOString() }).filter(Boolean));
+      }) }, '지금 보내기') : null,
+      box, result,
+      link.canEdit ? el('details', { class: 'link-set', open: !link.keySet }, el('summary', {}, '연결 설정'),
+        el('label', { for: 'fsUrl' }, '자유학기 사이트 주소'), url,
+        el('label', { for: 'fsKey' }, '연동 키'), keyIn,
+        el('p', { class: 'muted small' }, '키는 자유학기 사이트 [수강 배정] 화면에서 만듭니다. 저장한 키는 다시 보이지 않습니다.'),
+        el('div', { class: 'row' }, el('button', { class: 'gray', onclick: action(box, async () => {
+          const r = await api('PUT', '/api/teacher/freesem', { url: url.value, key: keyIn.value.trim() || undefined });
+          link = { ...link, url: r.url, keySet: true };
+          keyIn.value = '';
+          draw();
+          box.replaceChildren(el('div', { class: 'banner ok', role: 'status' }, '연결되었습니다' + (r.school ? ' · ' + r.school : '') + (r.year ? ' ' + r.year + '학년도' : '')));
+        }) }, '저장 · 연결 확인'),
+        link.keySet ? el('button', { class: 'link', onclick: action(box, async () => {
+          await ask('자유학기 사이트 연결을 끊을까요?\n저장한 연동 키를 지웁니다. 이미 보낸 배정은 자유학기 사이트에 그대로 남습니다.', '연결 끊기');
+          await api('POST', '/api/teacher/freesem/delete', {});
+          link = { ...link, url: '', keySet: false };
+          url.value = '';
+          draw();
+        }) }, '연결 끊기') : null)) : null].filter(Boolean));
+    const dlg = el('dialog', { class: 'confirm stack link-dlg', 'aria-label': '자유학기 사이트로 보내기' }, el('h2', {}, '자유학기 사이트로 보내기'),
+      el('p', { class: 'muted' }, '공개한 시간대의 배정을 학년·반·번호로 보냅니다. 학생 이름은 보내지 않습니다. 결과를 공개하면 저절로 한 번 나갑니다.'),
+      body, el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기')));
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+    draw(); document.body.append(dlg); dlg.showModal();
+  }
+
   async function rollDialog(key, year) {
     let data;
     try { data = await api('GET', `/api/teacher/groups/${key}/table${teacher.demo ? '?sample=1' : ''}`); } catch (e) { return tell(e.message); }
