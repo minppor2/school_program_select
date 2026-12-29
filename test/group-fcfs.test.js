@@ -343,3 +343,19 @@ test('선착순 · 1~3지망: 내는 순간 1지망부터 자리가 있는 곳�
     stop();
   }
 });
+
+test('배정 가능 검사: 같은 내용이 네 시간대에 있어 모두 한 번씩 들어야 하는 배치도 가능으로 본다', () => {
+  const fcfs = require('../src/fcfs');
+  const make = (n, kinds, cap) => {
+    const students = Array.from({ length: n }, (_, i) => i), slots = [], programs = [];
+    let id = 1;
+    for (let k = 0; k < 4; k++) { slots.push({ id: `s${k}`, area: '주제선택', students }); for (let i = 0; i < kinds; i++) programs.push({ id: id++, slot: `s${k}`, key: `c${i}`, capacity: cap }); }
+    return { slots, programs, claims: [], forbidden: [] };
+  };
+  assert.equal(fcfs.feasible(make(75, 4, 19)), true); // 뒷반 75명 · 내용 4개 × 19명: 네 칸에 넷을 한 번씩
+  assert.equal(fcfs.feasible(make(75, 4, 25)), true);
+  assert.equal(fcfs.feasible(make(75, 4, 18)), false); // 자리가 모자라면 여전히 불가능
+  assert.equal(fcfs.feasible(make(75, 4, 19)), fcfs.feasible(make(75, 4, 19))); // 같은 입력이면 같은 답
+  const done = fcfs.fill(make(75, 4, 19), 'seed');
+  assert.equal(done.method !== 'FORCED' && fcfs.verify(make(75, 4, 19), done.fills).ok, true);
+});

@@ -9,7 +9,7 @@ const freesem = require('../src/freesem');
 const KEY = 'fs_' + 'a'.repeat(43);
 
 /** 가짜 자유학기 사이트: 받은 요청을 적어 두고, 정해 둔 대로 답한다 */
-async function receiver(reply) {
+async function receiver(reply, wait = 0) {
   const got = [];
   const server = http.createServer((req, res) => {
     let raw = '';
@@ -19,8 +19,7 @@ async function receiver(reply) {
       got.push({ method: req.method, url: req.url, auth: req.headers.authorization, body });
       const out = req.headers.authorization !== `Bearer ${KEY}` ? [401, { error: '연동 키가 맞지 않습니다.' }]
         : req.method === 'GET' ? [200, { ok: true, school: '시험 중학교', year: 2027 }] : reply(body);
-      res.writeHead(out[0], { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(out[1]));
+      setTimeout(() => { res.writeHead(out[0], { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out[1])); }, req.method === 'POST' ? wait : 0);
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -144,6 +143,29 @@ test('공개하면 저절로 묶음 전체가 나가고, 학번만 간다. 다�
     assert.equal(r.got[r.got.length - 1].body.mode, 'preview');
     assert.equal(pre.data.ok, true);
     assert.equal((await t('GET', `/api/teacher/groups/${key}/freesem`)).data.last.auto, false); // 미리 보기는 기록을 바꾸지 않는다
+  } finally { close(); r.close(); }
+});
+
+test('받는 쪽이 느려 전송이 가는 중에 다음 시간대를 공개해도, 마지막 전송에는 모든 시간대가 들어 있다', async () => {
+  const r = await receiver((body) => [200, { ok: true, message: `배정 ${body.rows.length}건 반영` }], 300);
+  const { session, close } = await setup();
+  try {
+    const t = session();
+    const key = await bundle(t);
+    assert.equal((await t('PUT', '/api/teacher/freesem', { url: r.url, key: KEY })).status, 200);
+    const rounds = (await t('GET', `/api/teacher/groups/${key}`)).data.rounds;
+    for (const x of rounds) await t('POST', `/api/teacher/rounds/${x.id}/open`, {});
+    for (const x of rounds) await t('POST', `/api/teacher/rounds/${x.id}/close`, {});
+    assert.equal((await t('POST', `/api/teacher/groups/${key}/allocate`, {})).status, 200);
+    const before = r.got.length;
+    const publish = async (x) => assert.equal((await t('POST', `/api/teacher/rounds/${x.id}/publish`, { runId: (await t('GET', `/api/teacher/rounds/${x.id}`)).data.run.id })).status, 200);
+    await publish(rounds[0]);
+    await new Promise((res) => setTimeout(res, 150)); // 첫 전송(8건)이 가는 중
+    await publish(rounds[1]);
+    await new Promise((res) => setTimeout(res, 1000));
+    const posts = r.got.slice(before).filter((x) => x.method === 'POST');
+    assert.deepEqual(posts.map((x) => x.body.rows.length), [8, 16]);
+    assert.equal((await t('GET', `/api/teacher/groups/${key}/freesem`)).data.last.rows, 16);
   } finally { close(); r.close(); }
 });
 

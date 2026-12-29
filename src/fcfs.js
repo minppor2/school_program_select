@@ -151,12 +151,24 @@ function orders(n) {
 
 /** 못 잡은 학생 전원이 남은 자리에 겹치지 않게 들어갈 수 있는가 */
 function feasible(input) {
-  return orders(input.slots.length).some((order) => complete(input, { order }).ok);
+  if (orders(input.slots.length).some((order) => complete(input, { order }).ok)) return true;
+  // 정해진 순서로는 못 찾는 배치가 있다(같은 내용이 여러 시간대에 있어 모두 한 번씩 들어야 하는 경우 등).
+  // 기준이 고정된 무작위 순서로 몇 번 더 찾아본다. 같은 입력이면 늘 같은 답이 나온다.
+  return mixed(input).some(({ order, rng }) => complete(input, { order, rng }).ok);
+}
+const MIXED = 8;
+function mixed(input) {
+  return Array.from({ length: MIXED }, (_, a) => {
+    const rng = rngOf('feasible', String(a));
+    return { order: shuffle(input.slots.map((_, i) => i), rng), rng };
+  });
 }
 
 /** 남은 자리에 겹치지 않게 들어갈 수 없는 칸의 수(가장 잘 채웠을 때). skip 인 학생의 칸은 세지 않는다 */
 function shortage(input, skip) {
-  return Math.min(...orders(input.slots.length).map((order) => complete(input, { order, count: true, skip }).missed));
+  const fixed = Math.min(...orders(input.slots.length).map((order) => complete(input, { order, count: true, skip }).missed));
+  if (!fixed) return 0;
+  return Math.min(fixed, ...mixed(input).map(({ order, rng }) => complete(input, { order, rng, count: true, skip }).missed));
 }
 
 /**

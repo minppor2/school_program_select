@@ -1731,7 +1731,13 @@ function createApp(opts = {}) {
   const freesemAuto = (schoolId, groupKey, actor) => {
     if (!groupKey || !freesemOn(schoolId) || !db.get('SELECT 1 AS x FROM freesem_links WHERE school_id = ?', schoolId)) return;
     clearTimeout(freesemTimers.get(groupKey));
-    const timer = setTimeout(() => { freesemTimers.delete(groupKey); freesemSend(schoolId, groupKey, { auto: true, actor }).catch(() => {}); }, opts.freesemDelay == null ? 4000 : opts.freesemDelay);
+    const timer = setTimeout(() => {
+      freesemTimers.delete(groupKey);
+      // 앞선 전송이 아직 가는 중이면(받는 쪽이 느릴 때) 그 전송에는 방금 공개한 시간대가 빠져 있다. 끝난 뒤 한 번 더 보낸다
+      const busy = freesemBusy.get(groupKey);
+      const go = () => freesemSend(schoolId, groupKey, { auto: true, actor }).catch(() => {});
+      if (busy) busy.catch(() => {}).then(go); else go();
+    }, opts.freesemDelay == null ? 4000 : opts.freesemDelay);
     if (timer.unref) timer.unref();
     freesemTimers.set(groupKey, timer);
   };
