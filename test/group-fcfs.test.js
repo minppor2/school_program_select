@@ -359,3 +359,17 @@ test('배정 가능 검사: 같은 내용이 네 시간대에 있어 모두 한 
   const done = fcfs.fill(make(75, 4, 19), 'seed');
   assert.equal(done.method !== 'FORCED' && fcfs.verify(make(75, 4, 19), done.fills).ok, true);
 });
+
+test('스스로 막히는 선택은 받지 않는다: 그래야 못 고른 칸을 정원을 넘기지 않고 채운다', () => {
+  const fcfs = require('../src/fcfs');
+  // 1기에 x·y(정원 2씩), 2기에는 x 만 두 자리. 학생 a·b
+  const input = { slots: [{ id: 1, area: 'T', students: ['a', 'b'] }, { id: 2, area: 'T', students: ['a', 'b'] }], programs: [{ id: 11, slot: 1, key: 'x', capacity: 2 }, { id: 12, slot: 1, key: 'y', capacity: 2 }, { id: 21, slot: 2, key: 'x', capacity: 2 }], claims: [], forbidden: [] };
+  assert.equal(fcfs.feasible(input), true);
+  const no = fcfs.tryClaim(input, 'a', 1, 11); // a 가 1기 x 를 고르면 a 의 2기에는 겹치는 x 뿐이다
+  assert.deepEqual([no.ok, no.code, no.self], [false, 'HELD', true]);
+  const yes = fcfs.tryClaim(input, 'a', 1, 12);
+  assert.equal(yes.ok, true);
+  const out = fcfs.fill({ ...input, claims: yes.claims }, 'seed');
+  assert.equal(out.flags.length, 0);
+  assert.equal(fcfs.verify({ ...input, claims: yes.claims }, out.fills).ok, true);
+});

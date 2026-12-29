@@ -370,6 +370,7 @@ function createApp(opts = {}) {
       DUPLICATE: `"${name}"은(는) 다른 시간에 고른 프로그램과 중복해서 들을 수 없습니다. 다른 프로그램을 골라 주세요.`,
       HELD: `"${name}"의 남은 자리는 다른 학생의 배정에 필요해 고를 수 없습니다. 다른 프로그램을 골라 주세요.`,
     }[res.code] || '선택할 수 없는 프로그램입니다.';
+    if (res.self) throw new HttpError(409, 'SEAT_HELD', `"${name}"을(를) 고르면 다른 시간에 들어갈 수 있는 프로그램이 남지 않습니다. 다른 프로그램을 골라 주세요.`);
     throw new HttpError(409, `SEAT_${res.code}`, message);
   }
   /** 신청하지 않은 학생을 "남은 자리로 처리"했다고 신청 기록에 남긴다(배정을 취소하면 다시 미제출로 돌아간다) */
@@ -1943,12 +1944,12 @@ function createApp(opts = {}) {
       const cur = db.get('SELECT * FROM applications WHERE round_id = ? AND student_id = ?', round.id, st.id);
       if (cur && cur.kind === 'SUBMITTED') throw new HttpError(409, 'ALREADY_PICKED', '그사이 학생이 이 시간을 골랐습니다. 화면을 새로 고쳤습니다.');
       const res = fcfs.tryClaim(groupInput(round).input, skey(st), round.id, p.id);
-      const raised = !res.ok && (res.code === 'FULL' || res.code === 'HELD');
+      const raised = !res.ok && (res.code === 'FULL' || (res.code === 'HELD' && !res.self)); // 이 학생 자신의 다른 시간이 막히는 것(self)은 정원을 늘려도 풀리지 않는다: 교사가 넣는 것은 그대로 받는다
       if (raised) {
         if (b.raise !== true) throw new HttpError(409, 'NEED_RAISE', `"${p.name}"의 정원을 한 명 늘려야 넣을 수 있습니다.`);
         setCapacity(t, round, p, p.target + 1);
       }
-      const out = saveApplication({ roundId: round.id, student: st, actor: `teacher:${t.id}`, kind: 'SUBMITTED', prefs: [p.id], note: '', requestId: b.requestId, baseVersion: cur ? cur.version : 0, ownSeat: raised });
+      const out = saveApplication({ roundId: round.id, student: st, actor: `teacher:${t.id}`, kind: 'SUBMITTED', prefs: [p.id], note: '', requestId: b.requestId, baseVersion: cur ? cur.version : 0, ownSeat: raised || !!res.self });
       return { ok: true, raised, capacity: p.target + (raised ? 1 : 0), receipt: out.receipt };
     });
   });

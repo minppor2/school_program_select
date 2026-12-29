@@ -6,8 +6,8 @@
  *  - 같은 영역(주제선택끼리, 진로탐색끼리)에서는 이름이 같은 프로그램을 두 번 받지 않는다.
  *  - 자리를 하나 잡을 때마다, 아직 못 잡은 학생 전원이 남은 자리에 겹치지 않게 들어갈 수 있는지 검사한다.
  *    다른 학생이 들어갈 수 없게 되는 자리는 잡지 못하게 막는다.
- *    다만 자기 신청 때문에 자기의 다른 시간이 비게 되는 것은 막지 않는다(고른 것까지만 신청된다).
- *    그렇게 빈 칸은 교사가 정원을 늘려 넣거나, 마감 뒤 배정에서 정원을 넘겨 넣고 교사에게 알린다. 겹치는 프로그램은 넣지 않는다.
+ *    자기 신청 때문에 자기의 다른 시간에 갈 곳이 없어지는 자리도 막는다(self). 그래야 못 고른 칸을 마감 뒤에
+ *    정원을 넘기지 않고 채울 수 있어, 수업 인원이 정원대로 고르게 맞는다. 겹치는 프로그램은 넣지 않는다.
  *  - 마감 뒤에는 못 잡은 시간대를 남은 자리에 무작위로 채운다.
  *
  * 입력:
@@ -185,7 +185,11 @@ function tryClaim(input, student, slotId, programId) {
   if (mine && mine.has(p.key)) return { ok: false, code: 'DUPLICATE' };
   const claims = [...(input.claims || []).filter(([s, sl]) => !(s === student && sl === slotId)), [student, slotId, programId]];
   // 모두 들어갈 수 있으면 바로 받는다. 아니면 이 신청 때문에 다른 학생의 갈 곳이 줄어드는지만 본다
-  if (!feasible({ ...input, claims }) && shortage({ ...input, claims }, student) > shortage(input, student)) return { ok: false, code: 'HELD' };
+  if (!feasible({ ...input, claims })) {
+    if (shortage({ ...input, claims }, student) > shortage(input, student)) return { ok: false, code: 'HELD' };
+    // 다른 학생은 그대로인데 못 채우는 칸이 늘었다: 이 학생 자신의 다른 시간에 갈 곳이 없어진다
+    if (shortage({ ...input, claims }) > shortage(input)) return { ok: false, code: 'HELD', self: true };
+  }
   return { ok: true, claims };
 }
 
