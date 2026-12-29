@@ -79,7 +79,7 @@
   async function start() {
     if (TRIAL) {
       try {
-        const data = await api('GET', `/api/public/groups/${encodeURIComponent(key)}/trial?cohort=${encodeURIComponent(location.pathname.split('/')[3])}`);
+        const data = await api('GET', `/api/public/groups/${encodeURIComponent(key)}/trial?cohort=${encodeURIComponent(location.pathname.split('/')[3])}${/^\?as=[0-2]$/.test(location.search) ? '&' + location.search.slice(1) : ''}`);
         info = data.info; view = data.view; previewPortal = data.portal;
         previewFresh = JSON.stringify(view); previewKey = data.pkey;
         settle();

@@ -122,3 +122,34 @@ test('자유학기를 쓰지 않는 사이트에서는 안내 주소가 없다',
     assert.equal((await pub('GET', '/api/public/groups/abcdefghijkl/trial?cohort=0')).status, 404);
   } finally { close(); }
 });
+
+test('선생님은 그날 화면을 미리 해 볼 수 있고, 학생과 다른 학교 선생님에게는 통하지 않는다', async () => {
+  const { session, close } = await setup();
+  try {
+    const t = session(), pub = session(), other = session();
+    const { key, slug } = await bundle(t);
+    await bundle(other); // 다른 학교 선생님
+    assert.equal((await t('PUT', `/api/teacher/groups/${key}/guide`, { guideAt: later(30), trialAt: later(60) })).status, 200);
+    // 선생님: 단계마다 그날 화면
+    const at = async (who, n) => (await who('GET', `/api/public/schools/${slug}?as=${n}`)).data;
+    const s0 = await at(t, 0), s1 = await at(t, 1), s2 = await at(t, 2);
+    assert.deepEqual([s0.as, s0.guides[0].guideOpen, s0.guides[0].trialOpen], [0, false, false]);
+    assert.deepEqual([s1.as, s1.guides[0].guideOpen, s1.guides[0].trialOpen], [1, true, false]);
+    assert.deepEqual([s2.as, s2.guides[0].guideOpen, s2.guides[0].trialOpen], [2, true, true]);
+    assert.equal((await t('GET', `/api/public/groups/${key}/guide?as=1`)).status, 200);
+    assert.equal((await t('GET', `/api/public/groups/${key}/trial?cohort=0&as=1`)).status, 403); // 안내 단계에서는 연습이 아직 닫혀 있다
+    const tr = await t('GET', `/api/public/groups/${key}/trial?cohort=1&as=2`);
+    assert.equal(tr.status, 200);
+    assert.ok(tr.data.portal.endsWith('?as=2')); // 연습을 끝내면 같은 미리보기로 돌아간다
+    assert.equal((await t('GET', `/api/public/groups/${key}/guide`)).status, 403); // ?as 가 없으면 선생님도 실제 시각대로
+    // 학생(로그인 없음)과 다른 학교 선생님: ?as 를 붙여도 그대로 닫혀 있다
+    for (const who of [pub, other]) {
+      const s = await at(who, 2);
+      assert.equal(s.as, undefined);
+      assert.deepEqual([s.guides[0].guideOpen, s.guides[0].trialOpen], [false, false]);
+      assert.equal((await who('GET', `/api/public/groups/${key}/guide?as=2`)).status, 403);
+      assert.equal((await who('GET', `/api/public/groups/${key}/trial?cohort=0&as=2`)).status, 403);
+    }
+    assert.equal((await at(t, 9)).as, undefined); // 정해진 값만 받는다
+  } finally { close(); }
+});

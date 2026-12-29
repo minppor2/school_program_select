@@ -29,15 +29,18 @@
   // ── 신입생 안내: 실제 접수 전에 프로그램을 보여 주고 연습 신청을 열어 준다(여는 시각은 선생님이 정한다) ──
   const DAYS = '일월화수목금토';
   const whenText = (v) => { const d = new Date(v), p = (n) => String(n).padStart(2, '0'); return `${d.getMonth() + 1}월 ${d.getDate()}일(${DAYS[d.getDay()]}) ${p(d.getHours())}:${p(d.getMinutes())}`; };
-  const tryButtons = (g) => el('div', { class: 'gd-btns' }, g.cohorts.map((c) => el('a', { class: 'btn', href: `/try/${g.key}/${c.i}` }, c.label ? `${c.label} 연습` : '연습해 보기')));
+  // 선생님의 「그날 화면 미리 보기」: 주소의 ?as= 를 그대로 서버에 넘긴다(그 학교 선생님이 로그인한 브라우저에서만 통한다)
+  const AS = (new URLSearchParams(location.search).get('as') || '').replace(/[^0-2]/g, '').slice(0, 1), asQ = AS ? `?as=${AS}` : '';
+  const asBanner = () => (school && school.as !== undefined ? el('div', { class: 'banner info gd-as' }, `선생님 미리 보기 · ${['여는 날 전', '프로그램 안내가 열린 뒤', '연습이 열린 뒤'][school.as]} 화면입니다. 학생에게는 보이지 않습니다.`) : null);
+  const tryButtons = (g) => el('div', { class: 'gd-btns' }, g.cohorts.map((c) => el('a', { class: 'btn', href: `/try/${g.key}/${c.i}${asQ}` }, c.label ? `${c.label} 연습` : '연습해 보기')));
   let wake = null;
   function guideCards() {
     const list = framed ? [] : (school.guides || []);
     // 여는 시각이 되면 화면을 저절로 새로 읽는다
     clearTimeout(wake);
     const next = list.flatMap((g) => [g.guideOpen ? null : g.guideAt, g.trialOpen ? null : g.trialAt]).filter(Boolean).map((v) => new Date(v) - Date.now()).filter((ms) => ms > 0).sort((a, b) => a - b)[0];
-    if (next && next < 2e9) wake = setTimeout(start, next + 1500);
-    return list.map((g) => {
+    if (next && next < 2e9 && school.as === undefined) wake = setTimeout(start, next + 1500);
+    return [list.length ? asBanner() : null, ...list.map((g) => {
       const step = (n, title, sub, open, body) => el('li', { class: 'gd-step' + (open ? ' on' : '') }, el('span', { class: 'gd-n', 'aria-hidden': 'true' }, String(n)),
         el('div', { class: 'grow' }, el('b', {}, title), el('span', { class: 'gd-sub' }, sub), body || null));
       return el('section', { class: 'card guide' }, el('h2', {}, g.title),
@@ -46,13 +49,13 @@
             g.guideOpen ? el('div', { class: 'gd-btns' }, el('button', { type: 'button', onclick: () => showGuide(g) }, '프로그램 보기')) : null),
           g.trialAt ? step(2, '연습 신청', g.trialOpen ? (g.cohorts.length > 1 ? '아직 반을 모르니 둘 다 연습해 보세요' : '실제 신청과 똑같이 연습해 보세요') : `${whenText(g.trialAt)}부터 연습할 수 있습니다`, g.trialOpen, g.trialOpen ? tryButtons(g) : null) : null,
           step(g.trialAt ? 3 : 2, '실제 신청', g.note || '입학식 날 · 신청코드는 그날 받습니다', false)));
-    });
+    })].filter(Boolean);
   }
   // 프로그램 안내 화면: 반 묶음을 골라, 기·영역·시간마다 열리는 활동을 본다
   let guideTab = 0;
   async function showGuide(g, back) {
     let data;
-    try { data = await api('GET', `/api/public/groups/${encodeURIComponent(g.key)}/guide`); } catch (e) { return start(); }
+    try { data = await api('GET', `/api/public/groups/${encodeURIComponent(g.key)}/guide${asQ}`); } catch (e) { return start(); }
     if (!back) history.pushState({ guide: g.key }, '');
     const AREA = { 주제선택: '주제 선택', 진로탐색: '진로 탐색' };
     const drawIt = () => {
@@ -184,7 +187,7 @@
   async function start() {
     if (framed) window.parent.postMessage({ previewAt: location.pathname }, location.origin); // 교사 화면에 지금 위치만 알린다
     try {
-      school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}`);
+      school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}${asQ}`);
       if (school.trialClaim && !school.me && !framed && !autoTried && await autoTrial()) {
         school = await api('GET', `/api/public/schools/${encodeURIComponent(slug)}`);
         // 막 들어왔고 아직 안 낸 신청이 하나뿐이면 그 신청 화면으로 바로 간다(목록으로 돌아오면 다시 넘기지 않는다)

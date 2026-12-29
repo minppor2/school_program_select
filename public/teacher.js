@@ -1232,7 +1232,11 @@
       el('p', {}, el('button', { onclick: action(box, async () => {
         await api('PUT', `/api/teacher/groups/${G.group.key}/guide`, { guideAt: fromLocalInput(guideAt.value), trialAt: fromLocalInput(trialAt.value), note: note.value });
         await renderRounds();
-      }) }, '저장')));
+      }) }, '저장')),
+      on && preview.portal ? [el('h3', {}, '그날 학생 화면 미리 해 보기'),
+        el('p', { class: 'muted' }, '아직 그 날짜가 아니어도 선생님은 새 창에서 그날 화면을 눌러 볼 수 있습니다. 학생에게는 정한 시각 전까지 보이지 않습니다.'),
+        el('div', { class: 'gd-see' }, [['여는 날 전', '날짜만 보입니다'], [x.guideAt ? `${fmtShort(x.guideAt)}부터` : '안내가 열린 뒤', '프로그램 보기'], x.trialAt ? [`${fmtShort(x.trialAt)}부터`, '프로그램 보기 + 연습 신청'] : null]
+          .map((v, i) => v && el('button', { type: 'button', class: 'gray', id: `gdSee${i}`, onclick: () => window.open(`${preview.portal}?as=${i}`, '_blank', 'noopener') }, el('b', {}, v[0]), el('span', {}, v[1]))))] : null);
   }
 
   function groupSettingsCard() {
