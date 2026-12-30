@@ -137,6 +137,9 @@ function notesOf(summary) {
     const label = line(t && t.label, 30), at = lines(t && t.times).slice(0, 10);
     if (label && at.length) out.push(`${label}: ${at.join(' / ')}`);
   }
+  // 받는 쪽 명부에 없던 학번은 그쪽에서 학생으로 만들어진다(이름은 찜콩 서버에 없으므로 학번이 이름 자리에 들어간다)
+  const fresh = n(s.newStudents);
+  if (fresh) out.push(`새 학생 ${fresh.toLocaleString('ko-KR')}명: 학번으로 만들어집니다 · 이름은 자유학기 사이트에 명부를 붙여 넣으면 채워집니다`);
   const count = [['학생', n(s.students), '명'], ['프로그램', n(s.programs), '개'], ['강좌', n(s.courses), '개'], ['배정', n(s.enrolls), '건']].filter((x) => x[1] !== null).map((x) => `${x[0]} ${x[1].toLocaleString('ko-KR')}${x[2]}`);
   return { count: count.join(' · '), notes: out, warnings: lines(s.warnings).slice(0, 30) };
 }

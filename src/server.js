@@ -1655,7 +1655,7 @@ function createApp(opts = {}) {
   });
 
   // ── 자유학기 운영지원시스템 연동 ──
-  // 공개한 시간대의 배정을 묶음 통째로 보낸다. 학생 이름은 보내지 않는다(학년·반·번호만. 이름은 받는 쪽 명부에 있다).
+  // 공개한 시간대의 배정을 묶음 통째로 보낸다. 학생 이름은 보내지 않는다(학년·반·번호만). 받는 쪽 명부에 없는 학번은 그쪽에서 학번으로 학생을 만든다.
   // 연동 키는 암호화해 서버에만 두고, 어떤 응답에도 내보내지 않는다. 체험 학교는 쓸 수 없다(누구나 만들 수 있는 학교가 바깥으로 요청하지 못하게).
   const freesemLocal = !!opts.freesemAllowLocal; // 개발·시험 때만: http 와 이 컴퓨터 주소를 허용
   const linkCipherKey = crypto.createHmac('sha256', secret).update('freesem-link-key').digest();

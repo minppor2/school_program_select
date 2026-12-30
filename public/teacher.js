@@ -3655,9 +3655,9 @@
     const yearWarn = (y) => (y && at.year && y !== at.year ? el('div', { class: 'banner warn', role: 'alert' }, `자유학기 사이트는 ${y}학년도, 이 묶음은 ${at.year}학년도입니다. 자유학기 사이트의 학년도를 먼저 맞춰 주세요.`) : null);
     const draw = () => body.replaceChildren(...[
       link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : link.canEdit ? el('ol', { class: 'link-steps' },
-        el('li', {}, '자유학기 사이트에 ', el('b', {}, '학생 명부'), '를 먼저 올립니다.'),
         el('li', {}, '자유학기 사이트 [수강 배정]에서 ', el('b', {}, '연동 키 만들기'), '를 눌러 주소와 키를 복사합니다.'),
-        el('li', {}, '아래에 붙여 넣고 ', el('b', {}, '저장 · 연결 확인'), '을 누릅니다.')) : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.'),
+        el('li', {}, '아래에 붙여 넣고 ', el('b', {}, '저장 · 연결 확인'), '을 누릅니다.'),
+        el('li', {}, '학생은 따로 등록하지 않습니다. ', el('b', {}, '학번'), '으로 저절로 만들어집니다.')) : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.'),
       link.keySet ? el('div', { class: 'row link-go' },
         el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', onclick: send('preview') }, '미리 확인'),
         at.published ? el('button', { id: 'fsSend', class: 'primary big', onclick: send('apply') }, '지금 보내기') : null) : null,
