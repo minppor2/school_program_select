@@ -3448,7 +3448,7 @@
       return el('tr', {}, el('td', { class: 'staff-name' }, el('b', {}, x.name), x.admin ? el('span', { class: 'state ok' }, '관리자') : null, x.me ? el('span', { class: 'muted small' }, ' (나)') : null),
         el('td', { class: 'muted staff-id', 'data-label': '아이디' }, x.loginId), el('td', { class: 'staff-rounds' }, `모집 ${x.rounds}`),
         el('td', { class: 'staff-dept', 'data-label': '부서' }, el('div', { class: 'dept-cell' }, dept, el('button', { class: 'mini gray', onclick: action(box, async () => { await api('PUT', `/api/teacher/school/teachers/${x.id}/dept`, { dept: dept.value }); await renderSchool(); }) }, '저장'))),
-        el('td', { class: 'staff-out' }, x.admin || x.me || teacher.demo ? null : el('button', { class: 'mini gray', title: '비밀번호도 복구 코드도 잊은 선생님께 임시 비밀번호를 만들어 줍니다', onclick: () => resetTeacherPassword(x).catch((e) => tell(e.message)) }, '비밀번호 초기화'), x.admin ? null : el('button', { class: 'mini danger', onclick: action(box, async () => {
+        el('td', { class: 'staff-out' }, x.admin || x.me || teacher.demo || x.viaFreesem ? null : el('button', { class: 'mini gray', title: '비밀번호도 복구 코드도 잊은 선생님께 임시 비밀번호를 만들어 줍니다', onclick: () => resetTeacherPassword(x).catch((e) => tell(e.message)) }, '비밀번호 초기화'), x.admin ? null : el('button', { class: 'mini danger', onclick: action(box, async () => {
           await askRisky(`${x.name} 선생님을 내보낼까요?\n이 선생님의 모집은 관리자에게 넘어오고, 바로 로그인이 끊깁니다.`, '내보내기');
           await api('POST', `/api/teacher/school/teachers/${x.id}/remove`, {}); await renderSchool();
         }) }, '내보내기')));

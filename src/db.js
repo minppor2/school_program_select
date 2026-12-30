@@ -182,6 +182,9 @@ function openDb(path) {
   // 자유학기 운영지원시스템 연동: 학교마다 주소와 연동 키(암호화해 보관), 묶음마다 마지막 전송 결과
   db.exec('CREATE TABLE IF NOT EXISTS freesem_links (school_id INTEGER PRIMARY KEY REFERENCES schools(id) ON DELETE CASCADE, url TEXT NOT NULL, key_enc TEXT NOT NULL, updated_at TEXT NOT NULL)');
   db.exec("CREATE TABLE IF NOT EXISTS freesem_sends (group_key TEXT PRIMARY KEY, school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE, at TEXT NOT NULL, ok INTEGER NOT NULL, text TEXT NOT NULL, failed TEXT NOT NULL DEFAULT '[]', auto INTEGER NOT NULL DEFAULT 0, sent INTEGER NOT NULL DEFAULT 0)");
+  // 자유학기 사이트에서 넘어오기: 한 번 쓴 입장권 번호(만료 때까지만 기억), 그렇게 들어온 선생님의 자유학기 사이트 번호
+  db.exec('CREATE TABLE IF NOT EXISTS freesem_tickets (n TEXT PRIMARY KEY, exp INTEGER NOT NULL)');
+  addColumn('teachers', 'fs_sid', 'INTEGER'); // 값이 있으면 자유학기 사이트로만 들어오는 계정(비밀번호 로그인 없음)
   addColumn('schools', 'demo_at', 'TEXT'); // 체험 학교를 만든 때(가상 자료만 든 학교. 몇 시간 뒤 통째로 지운다)
   addColumn('schools', 'consent_on', 'INTEGER NOT NULL DEFAULT 0'); // 학생이 처음 들어올 때 동의 확인
   addColumn('schools', 'self_grade', 'INTEGER NOT NULL DEFAULT 3'); // 이 학년 이상은 학생 본인 온라인 동의(만 14세 이상), 그 아래는 보호자 종이 동의(0 이면 모두 종이)

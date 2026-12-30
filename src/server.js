@@ -195,7 +195,7 @@ function createApp(opts = {}) {
     const t = cookies(req).tt;
     if (!t) return null;
     const row = db.get(
-      `SELECT t.id, t.school_id, t.name, t.login_id, t.role, t.dept, s.name AS school_name, ts.expires_at
+      `SELECT t.id, t.school_id, t.name, t.login_id, t.role, t.dept, t.fs_sid, s.name AS school_name, ts.expires_at
        FROM teacher_sessions ts JOIN teachers t ON t.id = ts.teacher_id JOIN schools s ON s.id = t.school_id
        WHERE ts.token_hash = ?`,
       sha256(t)
@@ -677,7 +677,8 @@ function createApp(opts = {}) {
     purgeSessions();
     const t = db.get('SELECT * FROM teachers WHERE login_id = ?', loginId);
     const hash = crypto.scryptSync(String(body.password || '').slice(0, 200), t ? t.pw_salt : 'no-such-user-salt', 64);
-    const ok = !!t && crypto.timingSafeEqual(hash, Buffer.from(t.pw_hash, 'hex'));
+    // 자유학기 사이트로만 들어오는 계정은 비밀번호로 들어올 수 없다(관리자가 임시 비밀번호를 만들어도 마찬가지)
+    const ok = !!t && crypto.timingSafeEqual(hash, Buffer.from(t.pw_hash, 'hex')) && t.fs_sid == null;
     if (!ok) {
       addFail(key, 5 * 60000);
       addFail(all, 5 * 60000);
@@ -771,7 +772,7 @@ function createApp(opts = {}) {
     const t = teacherOf(ctx.req);
     if (!t) return { teacher: null, signupCodeRequired: !!signupCode, demoOn, demoFree: demoOn && freeSemester };
     purgeOld();
-    return { demoOn, teacher: { demo: isDemo(t.school_id), demoGroup: isDemo(t.school_id) ? demoGroupOf(t.school_id) : null, name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, freeSemester, autoDeleteDays, hasRecovery: !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
+    return { demoOn, teacher: { demo: isDemo(t.school_id), demoGroup: isDemo(t.school_id) ? demoGroupOf(t.school_id) : null, name: t.name, loginId: t.login_id, schoolName: t.school_name, admin: isAdmin(t), dept: t.dept, codeOnly, freeSemester, autoDeleteDays, viaFreesem: t.fs_sid != null, hasRecovery: t.fs_sid != null || !!db.get('SELECT recovery_hash FROM teachers WHERE id = ?', t.id).recovery_hash } };
   });
 
   /** 대상 학년: 0 은 전교생, 그 밖에는 고른 학년을 작은 것부터 이어 쓴 수(1 = 1학년, 12 = 1·2학년, 456 = 4·5·6학년).
@@ -1768,6 +1769,74 @@ function createApp(opts = {}) {
     if (timer.unref) timer.unref();
     freesemTimers.set(groupKey, timer);
   };
+
+  /**
+   * 자유학기 사이트에서 넘어오기: 그 사이트가 연동 키로 서명한 일회용 입장권을 확인하고, 맞으면 이 학교 선생님으로 로그인시킨다.
+   * 입장권 = B.S · B = base64url(JSON) · S = base64url(HMAC-SHA256(sha256(연동 키), "freesem-enter-v1." + B))
+   * 돌려주는 값: 로그인시킬 선생님 번호, 아니면 null(이유는 밖에 알리지 않는다)
+   */
+  const originOf = (u) => String(u || '').trim().replace(/\/+$/, '').toLowerCase();
+  function freesemEnter(ticket, ip) {
+    const ipKey = 'fsenter:' + ip;
+    if (isLocked(ipKey, 20) || isLocked('fsenter-all', 600)) return null;
+    const fail = (schoolId, why) => {
+      addFail(ipKey, 10 * 60000);
+      addFail('fsenter-all', 10 * 60000);
+      if (schoolId) audit(schoolId, null, 'freesem', 'FREESEM_ENTER_FAILED', why);
+      return null;
+    };
+    const m = /^([A-Za-z0-9_-]{20,3000})\.([A-Za-z0-9_-]{43})$/.exec(String(ticket || ''));
+    if (!freeSemester || !m) return fail(null);
+    let c;
+    try { c = JSON.parse(Buffer.from(m[1], 'base64url').toString('utf8')); } catch { return fail(null); }
+    if (!c || typeof c !== 'object' || typeof c.iss !== 'string' || c.iss.length > 200) return fail(null);
+    // 그 주소로 연동해 둔 학교 가운데, 서명이 맞는 학교(주소가 같아도 키가 다르면 다른 학교다)
+    const given = Buffer.from(m[2], 'base64url');
+    let schoolId = null;
+    for (const row of db.all('SELECT school_id, url, key_enc FROM freesem_links')) {
+      if (originOf(row.url) !== originOf(c.iss)) continue;
+      const key = openKey(row.key_enc);
+      if (!key) continue;
+      const want = crypto.createHmac('sha256', crypto.createHash('sha256').update(key).digest()).update('freesem-enter-v1.' + m[1]).digest();
+      if (given.length === want.length && crypto.timingSafeEqual(given, want)) { schoolId = row.school_id; break; }
+    }
+    if (!schoolId) return fail(null);
+    if (!freesemOn(schoolId)) return fail(null);
+    const at = now().getTime();
+    if (c.v !== 1 || !Number.isInteger(c.iat) || !Number.isInteger(c.exp)) return fail(schoolId, 'shape');
+    if (c.exp <= at || c.iat > at + 2 * 60000 || c.exp - c.iat > 10 * 60000) return fail(schoolId, 'time');
+    if (typeof c.n !== 'string' || !/^[0-9a-f]{32}$/.test(c.n) || !Number.isInteger(c.sid) || c.sid < 1) return fail(schoolId, 'shape');
+    const name = String(c.name == null ? '' : c.name).normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 30);
+    return db.tx(() => {
+      db.run('DELETE FROM freesem_tickets WHERE exp <= ?', at);
+      if (db.get('SELECT 1 AS x FROM freesem_tickets WHERE n = ?', c.n)) return fail(schoolId, 'used'); // 입장권은 한 번만
+      db.run('INSERT INTO freesem_tickets (n, exp) VALUES (?,?)', c.n, c.exp);
+      let id;
+      if (c.admin === true) {
+        // 자유학기 담당자 → 이 학교의 관리자(학교를 만든 선생님)
+        const a = db.get("SELECT id FROM teachers WHERE school_id = ? AND role = 'ADMIN' AND fs_sid IS NULL ORDER BY id LIMIT 1", schoolId);
+        if (!a) return fail(schoolId, 'no-admin');
+        id = a.id;
+      } else {
+        // 교과 선생님만. 외부 강사(개인위탁)는 학교 선생님 화면에 들이지 않는다
+        if (c.kind !== '교사' || !name) return fail(schoolId, 'kind');
+        const old = db.get('SELECT id, name FROM teachers WHERE school_id = ? AND fs_sid = ?', schoolId, c.sid);
+        if (old) {
+          id = old.id;
+          if (old.name !== name) db.run('UPDATE teachers SET name = ? WHERE id = ?', name, id);
+        } else {
+          if (db.get('SELECT COUNT(*) AS n FROM teachers WHERE school_id = ? AND fs_sid IS NOT NULL', schoolId).n >= 300) return fail(schoolId, 'too-many');
+          // 아이디에 가입 화면에서 쓸 수 없는 글자(:)를 넣고, 비밀번호는 아무도 모르는 값으로 둔다
+          const salt = crypto.randomBytes(16).toString('hex');
+          const hash = crypto.scryptSync(crypto.randomBytes(32), salt, 64).toString('hex');
+          id = db.run("INSERT INTO teachers (school_id, login_id, name, pw_salt, pw_hash, created_at, role, fs_sid) VALUES (?,?,?,?,?,?,'MEMBER',?)", schoolId, `fs:${schoolId}:${c.sid}`, name, salt, hash, iso(), c.sid).lastInsertRowid;
+          audit(schoolId, null, `teacher:${id}`, 'TEACHER_JOINED', name + ' (자유학기 사이트)');
+        }
+      }
+      audit(schoolId, null, `teacher:${id}`, 'FREESEM_ENTER', 'sid:' + c.sid + (c.admin === true ? ' admin' : ''));
+      return id;
+    });
+  }
 
   route('GET', '/api/teacher/freesem', (ctx) => {
     const t = needTeacher(ctx);
@@ -2841,8 +2910,8 @@ function createApp(opts = {}) {
     const sc = db.get('SELECT invite_hash, invite_at FROM schools WHERE id = ?', t.school_id);
     return {
       invite: sc.invite_hash ? { at: sc.invite_at } : null, // 코드 원문은 만들 때 한 번만 보여 준다
-      teachers: db.all('SELECT id, name, login_id, role, dept, created_at FROM teachers WHERE school_id = ? ORDER BY id', t.school_id).map((x) => ({
-        id: x.id, name: x.name, loginId: x.login_id, admin: x.role === 'ADMIN', dept: x.dept, me: x.id === t.id, createdAt: x.created_at,
+      teachers: db.all('SELECT id, name, login_id, role, dept, created_at, fs_sid FROM teachers WHERE school_id = ? ORDER BY id', t.school_id).map((x) => ({
+        id: x.id, name: x.name, loginId: x.fs_sid != null ? '자유학기 사이트' : x.login_id, viaFreesem: x.fs_sid != null, admin: x.role === 'ADMIN', dept: x.dept, me: x.id === t.id, createdAt: x.created_at,
         rounds: db.get('SELECT COUNT(*) AS n FROM rounds WHERE owner_id = ? AND group_key IS NULL', x.id).n + db.get('SELECT COUNT(*) AS n FROM groups WHERE owner_id = ?', x.id).n,
       })),
     };
@@ -2882,6 +2951,7 @@ function createApp(opts = {}) {
     if (!x) throw new HttpError(404, 'NOT_FOUND', '선생님을 찾을 수 없습니다.');
     if (x.id === t.id) throw bad('내 비밀번호는 「검사 · 계정」의 「비밀번호 바꾸기」에서 바꿉니다.');
     if (x.role === 'ADMIN') throw bad('관리자의 비밀번호는 초기화할 수 없습니다.');
+    if (x.fs_sid != null) throw bad('자유학기 사이트로 들어오는 선생님은 비밀번호가 없습니다. 자유학기 사이트에서 콩 모양을 눌러 들어옵니다.');
     const me = db.get('SELECT * FROM teachers WHERE id = ?', t.id);
     const hash = crypto.scryptSync(String(ctx.body.password || '').slice(0, 200), me.pw_salt, 64);
     if (!crypto.timingSafeEqual(hash, Buffer.from(me.pw_hash, 'hex'))) {
@@ -3995,6 +4065,13 @@ function createApp(opts = {}) {
       const p = url.pathname;
       if (req.method === 'GET' && !p.startsWith('/api/')) {
         if (p === '/') { // 주소만 치고 들어오면 교사 화면으로. 학생은 QR 로 바로 신청 화면에 들어온다
+          res.writeHead(302, { ...SECURITY_HEADERS, Location: '/teacher' });
+          return res.end();
+        }
+        if (p === '/freesem/enter') {
+          // 맞든 틀리든 곧바로 교사 화면으로 넘긴다(주소창에 입장권이 남지 않는다). 틀리면 로그인 화면이 그대로 보인다
+          const id = freesemEnter(url.searchParams.get('t'), clientIp(req));
+          if (id) setCookie(res, 'tt', newSession('teacher_sessions', 'teacher_id', id, TEACHER_SESSION_MIN), TEACHER_SESSION_MIN * 60);
           res.writeHead(302, { ...SECURITY_HEADERS, Location: '/teacher' });
           return res.end();
         }
