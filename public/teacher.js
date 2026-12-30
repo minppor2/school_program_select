@@ -1190,16 +1190,16 @@
       return el('td', { class: 'clash-cell' },
         chosen.map((n) => el('button', { class: 'chip', type: 'button', 'aria-label': `${n} 중복 불가에서 빼기`, title: '누르면 뺍니다', onclick: () => link(p, n, false) }, el('span', {}, n), el('span', { 'aria-hidden': 'true' }, '×'))),
         el('select', { 'aria-label': '중복 불가 프로그램 고르기', disabled: !nameKey(p.name) || !options.length, onchange: (ev) => { if (ev.target.value) link(p, ev.target.value, true); } },
-          el('option', { value: '' }, '+ 추가'), options.map((n) => el('option', { value: n }, n))));
+          el('option', { value: '' }, '+'), options.map((n) => el('option', { value: n }, n))));
     };
     const draw = () => {
       body.replaceChildren(...rows.map((p, i) => {
         const inp = (key, ph, type = 'text') => el('input', { type, inputmode: type === 'number' ? 'numeric' : null, value: p[key] == null ? '' : String(p[key]), placeholder: ph, 'aria-label': ph,
           oninput: (ev) => { if (key === 'name') rename(p, ev.target.value); else p[key] = type === 'number' ? intOrNull(ev.target.value) : ev.target.value; changed(); },
           onchange: key === 'name' ? () => drawSessions() : null });
-        return el('tr', {}, multi ? el('td', {}, el('select', { 'aria-label': '기', onchange: (ev) => { p.term = Number(ev.target.value); changed(); } }, [[0, '모든 기'], ...Array.from({ length: G.group.terms }, (_, k) => [k + 1, `${k + 1}기`])].map(([v, l]) => el('option', { value: String(v), selected: (p.term || 0) === v }, l)))) : null,
+        return el('tr', {}, multi ? el('td', {}, el('select', { 'aria-label': '기', onchange: (ev) => { p.term = Number(ev.target.value); changed(); } }, [[0, '전체'], ...Array.from({ length: G.group.terms }, (_, k) => [k + 1, String(k + 1)])].map(([v, l]) => el('option', { value: String(v), selected: (p.term || 0) === v }, l)))) : null,
           el('td', {}, inp('name', '프로그램')),
-          el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name }, cohortLabel(c, k)))) : el('span', { class: 'muted cohort-all' }, '전체')),
+          el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name, title: cohortLabel(c, k) }, c.name))) : el('span', { class: 'muted cohort-all' }, '전체')),
           clashCell(p),
           el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')),
           el('td', {}, el('button', { class: 'row-del', type: 'button', 'aria-label': `${p.name || '이 줄'} 삭제`, title: '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '×')));
@@ -1236,6 +1236,7 @@
     const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
     return el('section', { class: 'card' }, el('h2', {}, `${area} · 수업 ${G.group.programs[area].length}개`),
       el('p', { class: 'muted' }, '프로그램 이름만 적어도 저장됩니다.'),
+      many ? el('p', { class: 'lessons-key' }, cohorts.map((x) => [el('b', {}, x.name), x.classes.length ? ` ${showClasses(x.classes)}반` : ' 학급 없음']).flatMap((x, i) => (i ? [' · ', ...x] : x))) : null,
       many ? null : el('div', { class: 'row cohort-split' }, el('span', { class: 'grow' }, '앞반·뒷반 프로그램이 다른가요?'), el('button', { class: 'gray', onclick: action(box, split) }, '앞반·뒷반 나누기')),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
         el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], ['반', 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),

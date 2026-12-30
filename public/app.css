@@ -1707,3 +1707,11 @@ body.teacher .tab-nav { margin-bottom: 72px; }
 .inbox-note textarea { width: 100%; min-height: 92px; margin-bottom: 8px; }
 .inbox-note .row { gap: 8px; }
 .inbox-note textarea { font: inherit; font-size: 0.95rem; margin-top: 6px; }
+
+/* ── v133: 수업 표의 기는 1·2, 반은 A·B(뜻은 표 위에 작게), 중복 불가 추가는 + 하나 ── */
+.lessons-key { margin: 2px 0 8px; font-size: 0.8rem; color: var(--muted); }
+.lessons-key b { color: var(--ink); font-weight: 700; }
+table.edit.lessons th.c-term { width: 54px; }
+table.edit.lessons th.c-cohort { width: 58px; }
+body.teacher table.edit.lessons td.clash-cell select, table.edit.lessons td.clash-cell select { width: 28px; padding: 0; text-align: center; text-align-last: center; font-size: 0.95rem; }
+table.edit.lessons button.chip { max-width: calc(100% - 36px); }
