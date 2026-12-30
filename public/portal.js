@@ -116,7 +116,7 @@
     const warnNow = () => { if (list.length && !warn.firstChild) warn.append(el('p', { class: 'code-warn', role: 'alert' }, el('b', {}, '신청코드는 실제 신청 때 씁니다.'), ` ${noteOf(list[0])}`)); };
     code.addEventListener('input', warnNow);
     mount(root, head(school.schoolName), guides,
-      el('section', { class: 'card' }, guides.length ? el('h2', {}, '신청코드가 있다면') : null, el('form', { autocomplete: 'off', onsubmit: async (ev) => {
+      el('section', { class: 'card' }, guides.length ? el('p', { class: 'code-when' }, '입학식 날 개별 신청코드를 받게 됩니다') : null, el('form', { autocomplete: 'off', onsubmit: async (ev) => {
         ev.preventDefault();
         btn.disabled = true;
         try {
