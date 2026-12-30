@@ -237,7 +237,7 @@
   function topHead(back) {
     return el('header', { class: 'appbar no-print' },
       el('div', { class: 'row' },
-        back ? el('button', { class: 'mini gray', 'aria-label': '뒤로', onclick: () => { if (schoolBack && location.hash === '#school') { const id = schoolBack.id; schoolBack = null; return openRound(id); } openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '←') : null,
+        back ? el('button', { class: 'mini gray top-back', 'aria-label': '이전 화면으로', onclick: () => { if (schoolBack && location.hash === '#school') { const id = schoolBack.id; schoolBack = null; return openRound(id); } openGroup = where === 'round' && d && d.round.groupKey ? d.round.groupKey : null; location.hash = openGroup ? `group-${openGroup}` : ''; renderRounds(); } }, '← 이전') : null,
         el('div', { class: 'appbar-title' }, el('span', { class: 'appbar-name' }, teacher.schoolName))),
       el('div', { class: 'row' },
         inbox.btn || null, // 문의 단추는 위쪽 줄에(화면 구석에 떠서 내용을 가리지 않게)
@@ -498,7 +498,9 @@
       body.replaceChildren(node);
       if (!first) { void node.offsetWidth; node.classList.add(dir); }
       prev.disabled = i === 0;
+      prev.textContent = i > 0 ? '← ' + list[i - 1].label : '←'; prev.hidden = i === 0;
       next.disabled = i === list.length - 1;
+      next.textContent = i < list.length - 1 ? list[i + 1].label + ' →' : '→'; next.hidden = i === list.length - 1;
     };
     go(cur, true);
     return opts.plain ? [bar, body] : [bar, body, el('div', { class: 'row tab-nav no-print' }, prev, el('div', { class: 'grow' }), next)];
@@ -1209,16 +1211,16 @@
     draw();
     const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
     return el('section', { class: 'card' }, el('h2', {}, `${area} · 수업 ${G.group.programs[area].length}개`),
-      el('p', { class: 'muted' }, `프로그램 이름만 적어도 저장됩니다. 나머지는 나중에 채워도 됩니다.${many ? ' 학생에게는 자기 반의 프로그램만 보입니다.' : ''}`),
+      el('p', { class: 'muted' }, '프로그램 이름만 적어도 저장됩니다.'),
       many ? null : el('div', { class: 'row cohort-split' }, el('span', { class: 'grow' }, '앞반·뒷반 프로그램이 다른가요?'), el('button', { class: 'gray', onclick: action(box, split) }, '앞반·뒷반 나누기')),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
-        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], ['반', 'c-cohort'], ['중복 불가', 'c-dup'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c]) => el('th', { class: c }, h)))), body)),
+        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], ['반', 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
         el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더'),
         teacher.freeSemester && !teacher.demo ? el('button', { class: 'gray', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, '자유학기 사이트에서 불러오기') : null),
       el('details', {}, el('summary', {}, '엑셀에서 붙여넣기'),
-        el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''} 순서 · 프로그램 이름 말고는 비워도 됩니다 · 중복 불가는 붙여넣은 뒤 표에서 고릅니다`),
+        el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''} 순서`),
         paste,
         el('p', {}, el('button', { class: 'gray', onclick: () => {
           const read = paste.value.split('\n').map((line) => line.split(/\t|,(?![0-9])/).map((v) => v.trim())).filter((c) => c[0]);
@@ -1230,7 +1232,6 @@
           box.replaceChildren();
           drawSessions();
         } }, '표에 넣기'))),
-      el('p', { class: 'muted' }, '이름이 같은 프로그램은 한 학생이 한 번만 들을 수 있습니다. 이름이 달라도 함께 들으면 안 되는 프로그램은 「중복 불가」에서 고릅니다(여러 개 가능 · 주제선택과 진로탐색에 걸쳐서도 됩니다). 고르면 상대 프로그램에도 똑같이 적힙니다.'),
       sums, box,
       el('p', {}, el('button', { onclick: action(box, async () => {
         // 중복 불가는 두 표에 걸쳐 있으므로 주제선택·진로탐색을 함께 저장한다
@@ -3678,19 +3679,16 @@
     const yearWarn = (y) => (y && at.year && y !== at.year ? el('div', { class: 'banner warn', role: 'alert' }, `자유학기 사이트는 ${y}학년도, 이 묶음은 ${at.year}학년도입니다. 자유학기 사이트의 학년도를 먼저 맞춰 주세요.`) : null);
     const draw = () => body.replaceChildren(...[
       link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : link.canEdit ? el('ol', { class: 'link-steps' },
-        el('li', {}, '자유학기 사이트 [수강 배정]에서 ', el('b', {}, '연동 키 만들기'), '를 눌러 주소와 키를 복사합니다.'),
-        el('li', {}, '아래에 붙여 넣고 ', el('b', {}, '저장 · 연결 확인'), '을 누릅니다.'),
-        el('li', {}, '학생은 따로 등록하지 않습니다. ', el('b', {}, '학번'), '으로 저절로 만들어집니다.')) : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.'),
+        el('li', {}, '자유학기 사이트에서 ', el('b', {}, '연동 키 만들기')),
+        el('li', {}, '아래에 붙여 넣고 ', el('b', {}, '저장 · 연결 확인'))) : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.'),
       link.keySet ? el('div', { class: 'row link-go' },
-        el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', onclick: send('preview') }, '미리 확인'),
-        at.published ? el('button', { id: 'fsSend', class: 'primary big', onclick: send('apply') }, '지금 보내기') : null) : null,
-      link.keySet && !at.published ? el('p', { class: 'muted small' }, '미리 확인은 자유학기 사이트에 아무것도 남기지 않습니다. 결과를 공개하면 저절로 보냅니다.') : null,
-      link.keySet && at.published ? el('p', { class: 'muted small' }, '다시 보내면 찜콩 기준으로 맞춥니다. 찜콩에 없는 배정은 자유학기 사이트에서 빠집니다.') : null,
+        el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', title: '자유학기 사이트에 아무것도 남기지 않고, 어떻게 들어갈지만 봅니다', onclick: send('preview') }, '미리 확인'),
+        at.published ? el('button', { id: 'fsSend', class: 'primary big', title: '찜콩 기준으로 맞춥니다. 찜콩에 없는 배정은 자유학기 사이트에서 빠집니다', onclick: send('apply') }, '지금 보내기') : null) : null,
+      link.keySet && !at.published ? el('p', { class: 'muted small' }, '결과를 공개하면 저절로 보냅니다.') : null,
       box, result,
       link.canEdit ? el('details', { class: 'link-set', open: !link.keySet }, el('summary', {}, '연결 설정'),
         el('label', { for: 'fsUrl' }, '자유학기 사이트 주소'), url,
         el('label', { for: 'fsKey' }, '연동 키'), keyIn,
-        el('p', { class: 'muted small' }, '저장한 키는 다시 보이지 않습니다. 키를 새로 만들었다면 여기에도 다시 넣어야 합니다.'),
         el('div', { class: 'row' }, el('button', { id: 'fsSave', class: link.keySet ? 'gray' : 'primary', onclick: action(box, async () => {
           const r = await api('PUT', '/api/teacher/freesem', { url: url.value, key: keyIn.value.trim() || undefined });
           link = { ...link, url: r.url, keySet: true };
@@ -3706,7 +3704,6 @@
           draw();
         }) }, '연결 끊기') : null)) : null].filter(Boolean));
     const dlg = el('dialog', { class: 'confirm stack link-dlg', 'aria-label': '자유학기 사이트로 보내기' }, el('h2', {}, '자유학기 사이트로 보내기'),
-      el('p', { class: 'muted' }, '배정을 학년·반·번호로 보냅니다. 학생 이름은 보내지 않습니다.'),
       body, el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기')));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
     draw(); document.body.append(dlg); dlg.showModal();

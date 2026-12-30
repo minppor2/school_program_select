@@ -1611,3 +1611,17 @@ dialog.link-dlg .link-go button { flex: 1; width: auto; margin: 0; }
 dialog.link-dlg .link-notes ul, dialog.link-dlg .link-warn { margin: 6px 0 0; padding-left: 18px; font-size: 0.92rem; overflow-wrap: anywhere; }
 dialog.link-dlg .link-warn { color: var(--rose); margin-top: 8px; }
 dialog.link-dlg #fsResult { margin-top: 10px; }
+
+/* ── v128: 단추를 덜 둥글고 덜 두껍게, 「이전」은 늘 왼쪽 위 같은 자리에 ── */
+button { border-radius: 8px; }
+button.mini, button.icon-btn, button.icon-btn:hover:not(:disabled) { border-radius: 7px; }
+button.big { min-height: 52px; }
+input[type=text], input[type=password], input[type=number], input[type=datetime-local], select, textarea, .banner, .pin, .notice-text { border-radius: 8px; }
+.seg { border-radius: 9px; }
+.seg button { border-radius: 7px; }
+dialog { border-radius: 12px; }
+@media (max-width: 719px) { dialog { border-radius: 12px 12px 0 0; } }
+.appbar button.inbox-btn, .appbar button.inbox-btn:hover:not(:disabled) { border-radius: 7px; }
+.appbar button.top-back { padding: 6px 13px; font-weight: 650; white-space: nowrap; }
+.tab-nav button[hidden] { display: none; }
+button.step-back, button.link.step-back, button.gray.step-back, button.step-back:hover:not(:disabled) { border-radius: 8px; }
