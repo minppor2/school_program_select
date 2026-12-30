@@ -1515,6 +1515,8 @@ function createApp(opts = {}) {
     const blank = AREAS.flatMap((a) => cfg.programs[a]).filter((p) => !sessionReady(p)).length;
     if (blank) checks.push({ ok: false, text: `요일·교시나 정원이 빠진 수업 ${blank}개` });
     if (lost.length) checks.push({ ok: false, text: `어느 반에도 들지 않은 학급: ${lost.sort((x, y) => x - y).join(', ')}반` });
+    // 자유학기 사이트로 보낼 묶음: 받는 쪽이 통째로 거절할 내용을 접수 전에 미리 알려 준다(접수를 시작하면 고칠 수 없다)
+    if (freesemOn(t.school_id)) for (const x of freesem.problemsOf(AREAS.flatMap((a) => cfg.programs[a].map((p) => ({ area: a, time: p.time, name: p.name }))))) checks.push({ ok: false, text: x });
     const failed = new Set();
     if (rounds.length && rounds.every((r) => r.status === 'PREP')) {
       for (const r of rounds) for (const c of openChecks(r)) if (!c.ok) failed.add(/전원 겹치지|입장|마감 시각|시작 시각/.test(c.text) ? c.text : `${r.slot_label}: ${c.text}`);
@@ -1682,37 +1684,61 @@ function createApp(opts = {}) {
     return x ? { at: x.at, ok: !!x.ok, text: x.text, failed: JSON.parse(x.failed), auto: !!x.auto, rows: x.sent } : null;
   };
   /** 묶음에서 공개한 시간대의 배정: 한 줄 = 학생 한 명의 수업 하나(이름 없음) */
-  const freesemRows = (rounds) => {
+  /** review = true: 공개하기 전(배정 검토) 시간대도 넣는다 — 미리 확인할 때만 쓴다(받는 쪽은 아무것도 저장하지 않는다) */
+  const freesemRows = (rounds, review = false) => {
     const rows = [];
     for (const r of rounds) {
-      if (r.status !== 'PUBLISHED' || !r.active_run_id) continue;
+      let runId = r.status === 'PUBLISHED' ? r.active_run_id : null;
+      if (!runId && review && r.status === 'REVIEW') { const run = verifiedRun(r.id); runId = run ? run.id : null; }
+      if (!runId) continue;
       const [, , cohort = '', time = ''] = String(r.slot_key || '').split('|');
-      for (const x of db.all('SELECT s.grade, s.class, s.number, p.name AS program, p.place, p.target FROM results x JOIN students s ON s.id = x.student_id JOIN programs p ON p.id = x.program_id WHERE x.run_id = ?', r.active_run_id)) {
-        rows.push({ term: r.slot_term || 1, area: r.slot_area, time, cohort, program: x.program, place: x.place || '', capacity: Number.isInteger(x.target) ? x.target : null, grade: x.grade, class: x.class, number: x.number });
+      for (const x of db.all('SELECT s.grade, s.class, s.number, p.name AS program, p.place, p.target FROM results x JOIN students s ON s.id = x.student_id JOIN programs p ON p.id = x.program_id WHERE x.run_id = ?', runId)) {
+        rows.push({ term: r.slot_term || 1, area: r.slot_area, time, cohort: cohort === '전체' ? '' : cohort, program: x.program, place: x.place || '', capacity: Number.isInteger(x.target) ? x.target : null, grade: x.grade, class: x.class, number: x.number });
       }
     }
     return rows;
   };
+  /** 받는 서버가 잠들어 있거나 잠깐 느릴 때를 넘긴다: 연결 실패·시간 초과·5xx 는 조금 기다렸다가 두 번 더 보낸다(같은 내용을 다시 받아도 결과는 같다) */
+  async function freesemCall(args) {
+    const waits = opts.freesemRetry || [3000, 8000];
+    for (let i = 0; ; i++) {
+      try {
+        const r = await freesem.call({ ...args, allowLocal: freesemLocal, timeoutMs: opts.freesemTimeout || 30000 });
+        if (r.status < 500 || i >= waits.length) return r;
+      } catch (e) { if (!(e instanceof freesem.LinkError) || !e.retry || i >= waits.length) throw e; }
+      await new Promise((ok) => setTimeout(ok, waits[i]));
+    }
+  }
   const freesemBusy = new Map(); // 묶음 → 보내는 중인 전송(같은 묶음을 겹쳐 보내지 않는다)
   /** 묶음 전체를 보내고 결과를 남긴다. mode: apply 저장 · preview 요약만. 실패해도 던지지 않고 결과로 돌려준다 */
   async function freesemSend(schoolId, groupKey, { auto = false, actor = 'system', mode = 'apply' } = {}) {
-    if (freesemBusy.has(groupKey)) return freesemBusy.get(groupKey);
+    const apply = mode === 'apply'; // 미리 확인은 받는 쪽에 아무것도 남기지 않으므로 겹쳐도 된다(전송을 가로막지 않는다)
+    if (apply && freesemBusy.has(groupKey)) return freesemBusy.get(groupKey);
     const job = (async () => {
-      let ok = false, text = '', failed = [], sent = 0;
+      let ok = false, text = '', failed = [], sent = 0, notes = [], warnings = [];
       try {
         const link = freesemLink(schoolId);
         if (!link) throw new freesem.LinkError('자유학기 사이트 연동을 먼저 설정해 주세요.');
         if (!link.key) throw new freesem.LinkError('연동 키를 다시 넣어 주세요.');
         const rounds = db.all('SELECT * FROM rounds WHERE group_key = ? AND school_id = ? ORDER BY group_sort, id', groupKey, schoolId);
         if (!rounds.length) throw new freesem.LinkError('묶음을 찾을 수 없습니다.');
-        const rows = freesemRows(rounds);
+        const preview = mode === 'preview';
+        const rows = freesemRows(rounds, preview);
         sent = rows.length;
-        if (!rows.length) throw new freesem.LinkError('공개한 시간대가 없습니다. 결과를 공개한 뒤 보내 주세요.');
+        if (!rows.length) throw new freesem.LinkError(preview ? '아직 배정한 시간대가 없습니다. 배정한 뒤 확인해 주세요.' : '공개한 시간대가 없습니다. 결과를 공개한 뒤 보내 주세요.');
         if (rows.length > 20000) throw new freesem.LinkError('한 번에 보낼 수 있는 양(20,000줄)을 넘습니다.');
-        const r = await freesem.call({ base: link.url, key: link.key, method: 'POST', body: { year: rounds[0].year, mode, rows }, allowLocal: freesemLocal, timeoutMs: opts.freesemTimeout || 30000 });
+        // 받는 쪽이 통째로 거절할 내용은 보내기 전에 여기서 알려 준다
+        const seen = new Map();
+        for (const x of rows) seen.set(x.area + '|' + x.time + '|' + x.program, { area: x.area, time: x.time, name: x.program });
+        const mine = freesem.problemsOf([...seen.values()]);
+        if (mine.length) { failed = mine.slice(1); throw new freesem.LinkError(mine[0]); }
+        const r = await freesemCall({ base: link.url, key: link.key, method: 'POST', body: { year: rounds[0].year, mode, rows } });
         ok = r.status === 200 && r.data.ok === true;
-        text = freesem.line(ok ? r.data.message : r.data.error) || (ok ? '자유학기 사이트에 반영했습니다.' : r.status === 401 ? '연동 키가 맞지 않습니다. 키를 다시 넣어 주세요.' : '자유학기 사이트가 받지 않았습니다. (응답 ' + r.status + ')');
-        failed = freesem.lines(r.data.failed).concat(ok ? [] : freesem.lines(r.data.problems)).slice(0, 200);
+        const sum = freesem.notesOf(r.data.summary);
+        notes = sum.notes; warnings = sum.warnings;
+        text = freesem.line(ok ? r.data.message : r.data.error) || (ok ? (preview ? '보낼 수 있습니다' + (sum.count ? ' · ' + sum.count : '') : '자유학기 사이트에 반영했습니다.') : r.status === 401 ? '연동 키가 맞지 않습니다. 키를 다시 넣어 주세요.' : r.status === 404 ? '자유학기 사이트 주소를 확인해 주세요. 찜콩 연동을 받는 곳이 없습니다.' : '자유학기 사이트가 받지 않았습니다. (응답 ' + r.status + ')');
+        const said = freesem.lines(r.data.problems).filter((x) => x !== text);
+        failed = freesem.lines(r.data.failed).concat(ok ? [] : said).slice(0, 200);
       } catch (e) {
         if (!(e instanceof freesem.LinkError)) console.error('[freesem]', e && e.message);
         text = e instanceof freesem.LinkError ? e.message : '자유학기 사이트로 보내지 못했습니다.';
@@ -1722,9 +1748,9 @@ function createApp(opts = {}) {
           groupKey, schoolId, iso(), ok ? 1 : 0, text, JSON.stringify(failed), auto ? 1 : 0, sent);
         audit(schoolId, null, actor, ok ? 'FREESEM_SENT' : 'FREESEM_FAILED', (auto ? 'auto' : 'manual') + ' · rows:' + sent);
       }
-      return { ok, text, failed, rows: sent, auto };
-    })().finally(() => freesemBusy.delete(groupKey));
-    freesemBusy.set(groupKey, job);
+      return { ok, text, failed, rows: sent, auto, preview: mode === 'preview', notes, warnings };
+    })().finally(() => { if (apply) freesemBusy.delete(groupKey); });
+    if (apply) freesemBusy.set(groupKey, job);
     return job;
   }
   // 결과를 공개하면 잠시 뒤 묶음 전체를 저절로 보낸다. 「모두 공개」는 시간대를 하나씩 공개하므로, 마지막 공개 뒤에 한 번만 나가게 모은다
@@ -1764,7 +1790,7 @@ function createApp(opts = {}) {
       if (!key) throw new freesem.LinkError('연동 키를 넣어 주세요.');
     } catch (e) { if (e instanceof freesem.LinkError) throw bad(e.message, 'FREESEM_INPUT'); throw e; }
     let r;
-    try { r = await freesem.call({ base: url, key, allowLocal: freesemLocal, timeoutMs: opts.freesemTimeout || 30000 }); } catch (e) {
+    try { r = await freesemCall({ base: url, key }); } catch (e) {
       if (e instanceof freesem.LinkError) throw bad(e.message, 'FREESEM_UNREACHABLE');
       throw e;
     }

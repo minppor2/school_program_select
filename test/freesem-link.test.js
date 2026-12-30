@@ -27,7 +27,7 @@ async function receiver(reply, wait = 0) {
 }
 
 async function setup(opts) {
-  const app = createApp({ dbPath: ':memory:', codeOnly: true, freesemAllowLocal: true, freesemDelay: 30, ...opts });
+  const app = createApp({ dbPath: ':memory:', codeOnly: true, freesemAllowLocal: true, freesemDelay: 30, freesemRetry: [20, 40], ...opts });
   await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const session = () => {
@@ -209,5 +209,91 @@ test('체험 학교와 다른 학교는 쓸 수 없다', async () => {
     assert.equal((await b('POST', `/api/teacher/groups/${key}/freesem`, {})).status, 404); // 남의 묶음
     assert.equal((await session()('GET', `/api/teacher/groups/${key}/freesem`)).status, 401);
     assert.equal(r.got.filter((x) => x.method === 'POST').length, 0);
+  } finally { close(); r.close(); }
+});
+
+/** 묶음을 접수 → 마감 → 배정까지(공개 전, 배정 검토) 가져간다 */
+async function toReview(t, key) {
+  const rounds = (await t('GET', `/api/teacher/groups/${key}`)).data.rounds;
+  for (const x of rounds) assert.equal((await t('POST', `/api/teacher/rounds/${x.id}/open`, {})).status, 200);
+  for (const x of rounds) assert.equal((await t('POST', `/api/teacher/rounds/${x.id}/close`, {})).status, 200);
+  assert.equal((await t('POST', `/api/teacher/groups/${key}/allocate`, {})).status, 200);
+  return rounds;
+}
+
+test('공개하기 전에도 미리 확인할 수 있다: 받는 쪽 요약과 경고를 보여 주고, 기록도 전송도 남기지 않는다', async () => {
+  const summary = { students: 8, programs: 4, courses: 4, enrolls: 16, groups: ['A 1~2반'], times: [{ label: '주제선택', times: ['A 월 2·3교시'] }, { label: '진로탐색', times: ['A 수 2·3교시'] }, { label: 7, times: 'x' }], warnings: ['주제선택에 이미 등록된 강좌의 수업 시간이 파일대로 바뀝니다.'] };
+  const r = await receiver((body) => [200, body.mode === 'preview' ? { ok: true, summary, failed: [] } : { ok: true, message: '반영', summary }]);
+  const { session, close } = await setup();
+  try {
+    const t = session();
+    const key = await bundle(t);
+    await toReview(t, key);
+    assert.equal((await t('PUT', '/api/teacher/freesem', { url: r.url, key: KEY })).status, 200);
+    const pre = (await t('POST', `/api/teacher/groups/${key}/freesem`, { mode: 'preview' })).data;
+    const sent = r.got[r.got.length - 1];
+    assert.deepEqual([sent.method, sent.body.mode, sent.body.rows.length], ['POST', 'preview', 16]);
+    assert.ok(sent.body.rows.every((x) => x.cohort === '' && !('name' in x))); // 반을 나누지 않은 묶음은 반 묶음을 비워 보낸다
+    assert.deepEqual([pre.ok, pre.preview, pre.rows], [true, true, 16]);
+    assert.equal(pre.text, '보낼 수 있습니다 · 학생 8명 · 프로그램 4개 · 강좌 4개 · 배정 16건');
+    assert.deepEqual(pre.notes, ['반 묶음: A · 1~2반', '주제선택: A 월 2·3교시', '진로탐색: A 수 2·3교시']); // 모양이 이상한 줄은 버린다
+    assert.deepEqual(pre.warnings, summary.warnings);
+    assert.equal((await t('GET', `/api/teacher/groups/${key}/freesem`)).data.last, null);
+    const real = (await t('POST', `/api/teacher/groups/${key}/freesem`, {})).data; // 실제 전송은 공개한 뒤에만
+    assert.equal(real.ok, false);
+    assert.match(real.text, /공개한 시간대가 없습니다/);
+    assert.equal(r.got.filter((x) => x.method === 'POST' && x.body.mode === 'apply').length, 0);
+  } finally { close(); r.close(); }
+});
+
+test('받는 서버가 잠깐 안 될 때(5xx)는 다시 보내서 넘기고, 끝내 안 되면 까닭을 남긴다', async () => {
+  let n = 0;
+  const r = await receiver(() => (++n <= 2 ? [503, {}] : [200, { ok: true, message: '반영' }]));
+  const { session, close } = await setup();
+  try {
+    const t = session();
+    const key = await bundle(t);
+    await toReview(t, key);
+    assert.equal((await t('PUT', '/api/teacher/freesem', { url: r.url, key: KEY })).status, 200);
+    const ok = (await t('POST', `/api/teacher/groups/${key}/freesem`, { mode: 'preview' })).data;
+    assert.deepEqual([ok.ok, n], [true, 3]); // 두 번 실패한 뒤 세 번째에 됐다
+    n = -10;
+    const no = (await t('POST', `/api/teacher/groups/${key}/freesem`, { mode: 'preview' })).data;
+    assert.deepEqual([no.ok, n], [false, -7]); // 세 번까지만 한다
+    assert.match(no.text, /받지 않았습니다. \(응답 503\)/);
+    r.close();
+    const down = (await t('POST', `/api/teacher/groups/${key}/freesem`, { mode: 'preview' })).data;
+    assert.equal(down.ok, false);
+    assert.match(down.text, /연결하지 못했습니다/);
+  } finally { close(); r.close(); }
+});
+
+test('받는 쪽이 통째로 거절할 내용은 접수 전 점검과 보내기 전에 찜콩이 먼저 알려 준다', async () => {
+  assert.equal(freesem.readableTime('월5,6'), true);
+  assert.equal(freesem.readableTime('수 2-3교시'), true);
+  for (const bad of ['화요일', '토3', '5,6', '', '월13']) assert.equal(freesem.readableTime(bad), false, bad);
+  assert.deepEqual(freesem.problemsOf([{ area: '주제선택', time: '월2,3', name: '가' }, { area: '진로탐색', time: '수2,3', name: '나' }]), []);
+  const r = await receiver(() => [200, { ok: true }]);
+  const { session, close } = await setup();
+  try {
+    const t = session();
+    assert.equal((await t('POST', '/api/teacher/signup', { schoolName: '시험 중학교', name: '담당', loginId: 'pre' + Math.random().toString(36).slice(2, 8), password: 'Tt!' + Math.random().toString(36).slice(2, 12) + '9x' })).status, 200);
+    const students = [];
+    for (let n = 1; n <= 4; n++) students.push({ grade: 1, class: 1, number: n });
+    assert.equal((await t('PUT', '/api/teacher/school/numbers', { students })).status, 200);
+    const key = (await t('POST', '/api/teacher/groups', { title: '자유학기', year: 2027, terms: 1, grade: 1 })).data.key;
+    const prog = (name, time) => ({ name, time, cohort: '전체', term: 1, capacity: 4, place: '', clash: [] });
+    assert.equal((await t('PUT', `/api/teacher/groups/${key}/setup`, { programs: { 주제선택: [prog('같은 이름', '화요일')], 진로탐색: [prog('같은 이름', '수2,3')] } })).status, 200);
+    const checks = (await t('GET', `/api/teacher/groups/${key}`)).data.checks.filter((c) => !c.ok).map((c) => c.text);
+    assert.ok(checks.some((x) => /"화요일".*읽지 못합니다.*월5,6/.test(x)), checks.join(' | '));
+    assert.ok(checks.some((x) => /"같은 이름".*주제선택과 진로탐색에 모두/.test(x)), checks.join(' | '));
+    await toReview(t, key);
+    assert.equal((await t('PUT', '/api/teacher/freesem', { url: r.url, key: KEY })).status, 200);
+    const before = r.got.length;
+    const pre = (await t('POST', `/api/teacher/groups/${key}/freesem`, { mode: 'preview' })).data;
+    assert.equal(pre.ok, false);
+    assert.match(pre.text + ' ' + pre.failed.join(' '), /"화요일".*읽지 못합니다/);
+    assert.match(pre.text + ' ' + pre.failed.join(' '), /주제선택과 진로탐색에 모두/);
+    assert.equal(r.got.length, before, '받는 쪽에 보내지 않고 먼저 알려 준다');
   } finally { close(); r.close(); }
 });

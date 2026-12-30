@@ -1603,3 +1603,11 @@ dialog.result-dlg[open] { display: flex; flex-direction: column; }
 .res-table td.over { color: #b3261e; font-weight: 700; }
 .res-table .res-id { font-weight: 600; position: sticky; left: 0; background: #fff; }
 @media (max-width: 719px) { dialog.result-dlg { width: 100%; max-width: 100%; padding: 16px; } }
+
+/* ── v123 ── 자유학기 사이트 연동: 순서 안내 · 미리 확인 · 들어가는 모양 */
+dialog.link-dlg .link-steps { margin: 0 0 12px; padding-left: 22px; line-height: 1.7; }
+dialog.link-dlg .link-go { gap: 8px; margin: 0 0 6px; }
+dialog.link-dlg .link-go button { flex: 1; width: auto; margin: 0; }
+dialog.link-dlg .link-notes ul, dialog.link-dlg .link-warn { margin: 6px 0 0; padding-left: 18px; font-size: 0.92rem; overflow-wrap: anywhere; }
+dialog.link-dlg .link-warn { color: var(--rose); margin-top: 8px; }
+dialog.link-dlg #fsResult { margin-top: 10px; }

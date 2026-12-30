@@ -1339,8 +1339,9 @@
     }) }, '자유학기 사이트용 엑셀'));
     const sample = teacher.demo && fcfs && !has('PREP'); // 체험: 배정하기 전에도 예시를 받아 본다
     if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) buttons.push(el('button', { onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
-    const linkable = list[0].configured && has('PUBLISHED') && !teacher.demo; // 공개한 묶음: 자유학기 운영 사이트로 배정을 보낼 수 있다
-    if (linkable) buttons.push(el('button', { onclick: () => freesemDialog(key) }, '자유학기 사이트로 보내기'));
+    const linkable = list[0].configured && has('REVIEW', 'PUBLISHED') && !teacher.demo; // 배정한 묶음: 공개 전에는 미리 확인, 공개한 뒤에는 자유학기 운영 사이트로 보낸다
+    const fsOpen = () => freesemDialog(key, { year: list[0].year, published: has('PUBLISHED') });
+    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기 사이트로 보내기' : '자유학기 사이트 연결 · 미리 확인'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -1352,7 +1353,7 @@
         return el('details', { class: 'slots-fold' }, el('summary', {}, `시간대 ${n}개 · ${steps.join(' · ')}`), rows);
       })(),
       buttons.length ? el('div', { class: 'row group-actions' }, buttons) : null,
-      linkable ? freesemNote(key) : null,
+      linkable ? freesemNote(key, fsOpen, has('PUBLISHED')) : null,
       fcfs && has('PREP') && !list[0].configured ? groupPrograms(list, run) : null,
       fcfs && has('OPEN', 'CLOSED') && !has('REVIEW', 'PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
         await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.' + String.fromCharCode(10) + '명부·수업 표를 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다.', '되돌리기');
@@ -3611,42 +3612,67 @@
   /** 마지막 전송 결과: 됐는지, 언제, 받는 쪽이 한 말, 반영하지 못한 학생 */
   const freesemResult = (x) => [
     el('div', { class: 'banner ' + (x.ok ? 'ok' : 'bad'), role: x.ok ? 'status' : 'alert' }, x.text),
-    x.at ? el('p', { class: 'muted small' }, sentAt(x.at) + ' · ' + (x.auto ? '공개할 때 자동 전송' : '직접 보냄') + ' · ' + x.rows + '건') : null,
-    x.failed.length ? el('details', { class: 'link-failed', open: x.failed.length <= 5 }, el('summary', {}, '반영하지 못한 ' + x.failed.length + '건'), el('ul', {}, x.failed.map((t) => el('li', {}, t)))) : null];
-  /** 묶음 카드 아래 한 줄: 공개할 때 저절로 나간 전송이 됐는지 바로 보인다 */
-  function freesemNote(key) {
+    x.preview && x.ok ? el('p', { class: 'muted small' }, '확인만 했습니다. 자유학기 사이트에는 아직 아무것도 들어가지 않았습니다.') : null,
+    !x.preview && x.at ? el('p', { class: 'muted small' }, sentAt(x.at) + ' · ' + (x.auto ? '공개할 때 자동 전송' : '직접 보냄') + ' · ' + x.rows + '건') : null,
+    (x.warnings || []).length ? el('ul', { class: 'link-warn' }, x.warnings.map((t) => el('li', {}, t))) : null,
+    (x.notes || []).length ? el('details', { class: 'link-notes', open: true }, el('summary', {}, '자유학기 사이트에 이렇게 들어갑니다'), el('ul', {}, x.notes.map((t) => el('li', {}, t))), el('p', { class: 'muted small' }, '요일·교시가 자유학기 사이트 [반 · 시간표]와 다르면 그쪽 시간표가 이대로 바뀝니다.')) : null,
+    x.failed.length ? el('details', { class: 'link-failed', open: x.failed.length <= 5 }, el('summary', {}, (x.ok ? '반영하지 못한 ' : '고칠 것 ') + x.failed.length + '건'), el('ul', {}, x.failed.map((t) => el('li', {}, t)))) : null];
+  /** 묶음 카드 아래 한 줄: 연결했는지, 공개할 때 저절로 나간 전송이 됐는지 바로 보인다. 공개 직후에는 전송이 끝날 때까지 몇 번 다시 본다 */
+  function freesemNote(key, open, published) {
     const box = el('div', { class: 'link-note' });
-    api('GET', '/api/teacher/groups/' + key + '/freesem').then((d) => {
-      if (d.last) box.replaceChildren(el('button', { class: 'link ' + (d.last.ok ? 'ok' : 'bad'), onclick: () => freesemDialog(key) }, (d.last.ok ? '자유학기 사이트로 보냄 · ' : '자유학기 사이트로 보내지 못함 · ') + sentAt(d.last.at)));
-    }).catch(() => {});
+    const show = (d) => {
+      if (!d.available) return;
+      const line = (cls, text) => box.replaceChildren(el('button', { class: 'link ' + cls, onclick: open }, text));
+      if (d.last) line(d.last.ok ? 'ok' : 'bad', (d.last.ok ? '자유학기 사이트로 보냄 · ' : '자유학기 사이트로 보내지 못함 · ') + sentAt(d.last.at));
+      else if (!d.linked) line('', '자유학기 사이트에 아직 연결하지 않았습니다');
+      else line('', published ? '자유학기 사이트로 보내는 중…' : '자유학기 사이트 연결됨 · 공개하면 저절로 보냅니다');
+    };
+    const load = () => api('GET', '/api/teacher/groups/' + key + '/freesem').then((d) => { show(d); return d; }).catch(() => null);
+    load().then((d) => {
+      if (!d || !d.linked || !published) return;
+      const before = d.last ? d.last.at : '';
+      let n = 0; // 공개하면 몇 초 뒤 저절로 나간다: 결과가 새로 찍힐 때까지 지켜본다
+      const again = () => { if (!box.isConnected || ++n > 8) return; load().then((x) => { if (!x || !x.last || x.last.at === before) setTimeout(again, 5000); }); };
+      if (!d.last || Date.now() - new Date(d.last.at).getTime() < 60000) setTimeout(again, 5000);
+    });
     return box;
   }
-  async function freesemDialog(key) {
+  async function freesemDialog(key, at = {}) {
     let info, link;
     try { [info, link] = await Promise.all([api('GET', '/api/teacher/groups/' + key + '/freesem'), api('GET', '/api/teacher/freesem')]); } catch (e) { return tell(e.message); }
     if (!info.available) return tell('이 학교에서는 자유학기 사이트 연동을 쓸 수 없습니다');
     const close = () => { dlg.close(); dlg.remove(); renderRounds(); };
-    const box = msgBox(), result = el('div', {}, info.last ? freesemResult(info.last) : null);
+    const box = msgBox(), result = el('div', { id: 'fsResult' }, info.last ? freesemResult(info.last) : null);
     const url = el('input', { type: 'text', inputmode: 'url', id: 'fsUrl', value: link.url || '', placeholder: 'https://freesem.vercel.app', maxlength: '200', autocomplete: 'off' });
     const keyIn = el('input', { type: 'password', id: 'fsKey', placeholder: link.keySet ? '바꿀 때만 다시 넣습니다' : 'fs_ 로 시작하는 키', maxlength: '60', autocomplete: 'off' });
     const body = el('div', {});
+    const send = (mode) => action(box, async () => {
+      result.replaceChildren(el('p', { class: 'muted', role: 'status' }, mode === 'preview' ? '자유학기 사이트에 물어보는 중… (서버가 쉬고 있었다면 1분쯤 걸립니다)' : '보내는 중… (서버가 쉬고 있었다면 1분쯤 걸립니다)'));
+      let r;
+      try { r = await api('POST', '/api/teacher/groups/' + key + '/freesem', mode === 'preview' ? { mode } : {}); } catch (e) { result.replaceChildren(); throw e; }
+      result.replaceChildren(...freesemResult({ ...r, at: new Date().toISOString() }).filter(Boolean));
+    });
+    const yearWarn = (y) => (y && at.year && y !== at.year ? el('div', { class: 'banner warn', role: 'alert' }, `자유학기 사이트는 ${y}학년도, 이 묶음은 ${at.year}학년도입니다. 자유학기 사이트의 학년도를 먼저 맞춰 주세요.`) : null);
     const draw = () => body.replaceChildren(...[
-      link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : el('p', { class: 'banner warn' }, link.canEdit ? '자유학기 사이트 주소와 연동 키를 먼저 넣어 주세요.' : '학교 관리자 선생님이 먼저 연결해야 합니다.'),
-      link.keySet ? el('button', { class: 'primary big', onclick: action(box, async () => {
-        const r = await api('POST', '/api/teacher/groups/' + key + '/freesem', {});
-        result.replaceChildren(...freesemResult({ ...r, at: new Date().toISOString() }).filter(Boolean));
-      }) }, '지금 보내기') : null,
+      link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : link.canEdit ? el('ol', { class: 'link-steps' },
+        el('li', {}, '자유학기 사이트에 ', el('b', {}, '학생 명부'), '를 먼저 올립니다.'),
+        el('li', {}, '자유학기 사이트 [수강 배정]에서 ', el('b', {}, '연동 키 만들기'), '를 눌러 주소와 키를 복사합니다.'),
+        el('li', {}, '아래에 붙여 넣고 ', el('b', {}, '저장 · 연결 확인'), '을 누릅니다.')) : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.'),
+      link.keySet ? el('div', { class: 'row link-go' },
+        el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', onclick: send('preview') }, '미리 확인'),
+        at.published ? el('button', { id: 'fsSend', class: 'primary big', onclick: send('apply') }, '지금 보내기') : null) : null,
+      link.keySet && !at.published ? el('p', { class: 'muted small' }, '미리 확인은 자유학기 사이트에 아무것도 남기지 않습니다. 결과를 공개하면 저절로 보냅니다.') : null,
       box, result,
       link.canEdit ? el('details', { class: 'link-set', open: !link.keySet }, el('summary', {}, '연결 설정'),
         el('label', { for: 'fsUrl' }, '자유학기 사이트 주소'), url,
         el('label', { for: 'fsKey' }, '연동 키'), keyIn,
-        el('p', { class: 'muted small' }, '키는 자유학기 사이트 [수강 배정] 화면에서 만듭니다. 저장한 키는 다시 보이지 않습니다.'),
-        el('div', { class: 'row' }, el('button', { class: 'gray', onclick: action(box, async () => {
+        el('p', { class: 'muted small' }, '저장한 키는 다시 보이지 않습니다. 키를 새로 만들었다면 여기에도 다시 넣어야 합니다.'),
+        el('div', { class: 'row' }, el('button', { id: 'fsSave', class: link.keySet ? 'gray' : 'primary', onclick: action(box, async () => {
           const r = await api('PUT', '/api/teacher/freesem', { url: url.value, key: keyIn.value.trim() || undefined });
           link = { ...link, url: r.url, keySet: true };
           keyIn.value = '';
           draw();
-          box.replaceChildren(el('div', { class: 'banner ok', role: 'status' }, '연결되었습니다' + (r.school ? ' · ' + r.school : '') + (r.year ? ' ' + r.year + '학년도' : '')));
+          box.replaceChildren(...[el('div', { class: 'banner ok', role: 'status' }, '연결되었습니다' + (r.school ? ' · ' + r.school : '') + (r.year ? ' ' + r.year + '학년도' : '') + ' · 이제 「미리 확인」을 눌러 보세요'), yearWarn(r.year)].filter(Boolean));
         }) }, '저장 · 연결 확인'),
         link.keySet ? el('button', { class: 'link', onclick: action(box, async () => {
           await ask('자유학기 사이트 연결을 끊을까요?\n저장한 연동 키를 지웁니다. 이미 보낸 배정은 자유학기 사이트에 그대로 남습니다.', '연결 끊기');
@@ -3656,7 +3682,7 @@
           draw();
         }) }, '연결 끊기') : null)) : null].filter(Boolean));
     const dlg = el('dialog', { class: 'confirm stack link-dlg', 'aria-label': '자유학기 사이트로 보내기' }, el('h2', {}, '자유학기 사이트로 보내기'),
-      el('p', { class: 'muted' }, '공개한 시간대의 배정을 학년·반·번호로 보냅니다. 학생 이름은 보내지 않습니다. 결과를 공개하면 저절로 한 번 나갑니다.'),
+      el('p', { class: 'muted' }, '배정을 학년·반·번호로 보냅니다. 학생 이름은 보내지 않습니다.'),
       body, el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기')));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
     draw(); document.body.append(dlg); dlg.showModal();

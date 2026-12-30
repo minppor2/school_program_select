@@ -12,6 +12,34 @@ const KEY = /^fs_[A-Za-z0-9_-]{43}$/;
 const MAX_REPLY = 1024 * 1024;
 
 class LinkError extends Error {}
+/** 잠깐의 연결 문제(받는 서버가 잠들어 있거나 느릴 때): 다시 보내면 될 수 있다 */
+const flaky = (message) => Object.assign(new LinkError(message), { retry: true });
+
+/** 자유학기 사이트가 읽는 요일·교시인지: 월~금 가운데 하나와 1~12 교시 숫자가 있어야 한다. "월5,6" · "수 2-3교시" → true */
+function readableTime(raw) {
+  const s = String(raw == null ? '' : raw).normalize('NFKC');
+  const at = s.search(/[월화수목금]/);
+  if (at < 0) return false;
+  return [...s.slice(at + 1).matchAll(/\d+/g)].some((m) => Number(m[0]) >= 1 && Number(m[0]) <= 12);
+}
+const AREAS = ['주제선택', '진로탐색'];
+/**
+ * 보내기 전에 이쪽에서 먼저 걸러 낸다: 자유학기 사이트가 통째로 받지 않을 내용을 찜콩의 말로 알려 준다.
+ * sessions: [{ area, time, name }] → 문제 글 목록(없으면 빈 배열)
+ */
+function problemsOf(sessions) {
+  const out = [], times = new Set(), areaOf = new Map(), both = new Set();
+  for (const x of sessions) {
+    if (!AREAS.includes(x.area)) out.push(`영역 "${x.area}"은(는) 자유학기 사이트가 받지 않습니다. 주제선택 · 진로탐색만 보낼 수 있습니다.`);
+    if (x.time && !readableTime(x.time)) times.add(x.time);
+    const k = String(x.name).normalize('NFKC').replace(/\s+/g, ' ').trim();
+    if (areaOf.has(k) && areaOf.get(k) !== x.area) both.add(k);
+    areaOf.set(k, x.area);
+  }
+  for (const t of times) out.push(`요일·교시 "${t}"을(를) 자유학기 사이트가 읽지 못합니다. "월5,6"처럼 요일(월~금)과 교시 숫자로 적어 주세요.`);
+  for (const n of both) out.push(`"${n}"이(가) 주제선택과 진로탐색에 모두 있습니다. 한쪽 이름을 다르게 해 주세요.`);
+  return [...new Set(out)];
+}
 
 /** 바깥 인터넷 주소가 아니면 true (사설·루프백·링크 로컬·예약 대역) */
 function isPrivate(ip) {
@@ -85,10 +113,10 @@ async function call({ base, key, method = 'GET', body, allowLocal = false, timeo
         try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* JSON 이 아닌 응답 */ }
         resolve({ status: res.statusCode, data: data && typeof data === 'object' ? data : {} });
       });
-      res.on('error', () => reject(new LinkError('자유학기 사이트의 응답을 읽지 못했습니다.')));
+      res.on('error', () => reject(flaky('자유학기 사이트의 응답을 읽지 못했습니다.')));
     });
-    req.setTimeout(timeoutMs, () => { req.destroy(); reject(new LinkError('자유학기 사이트가 응답하지 않습니다. 잠시 뒤 다시 보내 주세요.')); });
-    req.on('error', () => reject(new LinkError('자유학기 사이트에 연결하지 못했습니다. 주소를 확인해 주세요.')));
+    req.setTimeout(timeoutMs, () => { req.destroy(); reject(flaky('자유학기 사이트가 응답하지 않습니다. 잠시 뒤 다시 보내 주세요.')); });
+    req.on('error', () => reject(flaky('자유학기 사이트에 연결하지 못했습니다. 주소를 확인해 주세요.')));
     if (payload) req.write(payload);
     req.end();
   });
@@ -98,4 +126,19 @@ async function call({ base, key, method = 'GET', body, allowLocal = false, timeo
 const line = (v, max = 300) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max) : '');
 const lines = (v) => (Array.isArray(v) ? v.map((x) => line(x, 200)).filter(Boolean).slice(0, 200) : []);
 
-module.exports = { PATH, LinkError, isPrivate, normalizeBase, cleanKey, call, line, lines };
+/** 받는 쪽이 준 요약(무엇이 어떻게 들어가는지)을 화면에 보일 글 몇 줄로 바꾼다. 남의 서버가 준 값이므로 모양을 하나씩 확인한다 */
+function notesOf(summary) {
+  const s = summary && typeof summary === 'object' ? summary : {};
+  const n = (v) => (Number.isInteger(v) && v >= 0 && v < 1e7 ? v : null);
+  const out = [];
+  const groups = lines(s.groups).slice(0, 10);
+  if (groups.length) out.push('반 묶음: ' + groups.map((g) => g.replace(/^(\S+) /, '$1 · ')).join(' / '));
+  if (Array.isArray(s.times)) for (const t of s.times.slice(0, 20)) {
+    const label = line(t && t.label, 30), at = lines(t && t.times).slice(0, 10);
+    if (label && at.length) out.push(`${label}: ${at.join(' / ')}`);
+  }
+  const count = [['학생', n(s.students), '명'], ['프로그램', n(s.programs), '개'], ['강좌', n(s.courses), '개'], ['배정', n(s.enrolls), '건']].filter((x) => x[1] !== null).map((x) => `${x[0]} ${x[1].toLocaleString('ko-KR')}${x[2]}`);
+  return { count: count.join(' · '), notes: out, warnings: lines(s.warnings).slice(0, 30) };
+}
+
+module.exports = { PATH, LinkError, isPrivate, normalizeBase, cleanKey, call, line, lines, readableTime, problemsOf, notesOf };
