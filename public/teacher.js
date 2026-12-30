@@ -1318,6 +1318,7 @@
       await ask('검토 중인 시간대의 결과를 모두 공개할까요?\n학생 화면에 바로 보입니다. 잘못 공개했다면 ‘모두 공개 전으로 돌아가기’로 거둘 수 있습니다.', '모두 공개');
       await each(only('REVIEW'), async (r) => { const x = await api('GET', `/api/teacher/rounds/${r.id}`); await api('POST', url(r, 'publish'), { runId: x.run.id }); });
     }) }, '모두 공개'));
+    if (fcfs && has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { id: 'seeResult', onclick: () => resultDialog(key) }, '배정 결과 보기')); // 공개하기 전에 화면에서 먼저 확인한다
     if (has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
       // 학생마다 시간대별 배정 프로그램을 한 줄로
       const names = await pickNames(); // 이름을 저장하지 않는 서버: 대조표(엑셀)를 골라 이 컴퓨터에서만 이름을 넣는다
@@ -3661,6 +3662,46 @@
     draw(); document.body.append(dlg); dlg.showModal();
   }
 
+  /** 배정 결과를 화면에서 본다(공개 전에도): 수업마다 몇 명이 들어갔는지, 학생마다 무엇을 받았는지. 이름은 나오지 않는다(학번만) */
+  async function resultDialog(key) {
+    let data;
+    try { data = await api('GET', `/api/teacher/groups/${key}/table`); } catch (e) { return tell(e.message); }
+    if (!data.lessons.length) return tell('아직 배정된 시간대가 없습니다');
+    const dayAt = (t) => '월화수목금토일'.indexOf(t[0]) * 100 + parseInt(t.slice(1), 10);
+    const cohorts = [...new Set(data.lessons.map((x) => x.cohort))].sort();
+    const span = (c) => { const v = [...new Set(data.lessons.filter((x) => x.cohort === c).map((x) => x.class))].sort((a, b) => a - b); return v.length > 1 && v[v.length - 1] - v[0] === v.length - 1 ? `${v[0]}~${v[v.length - 1]}반` : `${v.join('·')}반`; };
+    const slotKey = (x) => `${x.term}|${x.time}|${x.area}`;
+    let tab = 0, cohort = cohorts[0];
+    const body = el('div', { class: 'res-body' });
+    const draw = () => {
+      const mine = data.lessons.filter((x) => x.cohort === cohort);
+      const slots = [...new Set(mine.map(slotKey))].map((k) => { const [term, time, area] = k.split('|'); return { k, term: Number(term), time, area }; }).sort((a, b) => a.term - b.term || dayAt(a.time) - dayAt(b.time) || a.area.localeCompare(b.area));
+      const head = el('div', { class: 'res-head' },
+        el('div', { class: 'seg', role: 'group', 'aria-label': '보기' }, ['수업별 인원', '학생별 배정'].map((t, i) => el('button', { type: 'button', class: tab === i ? 'on' : '', 'aria-pressed': tab === i ? 'true' : 'false', onclick: () => { tab = i; draw(); } }, t))),
+        cohorts.length > 1 ? el('div', { class: 'seg', role: 'group', 'aria-label': '반 묶음' }, cohorts.map((c) => el('button', { type: 'button', class: cohort === c ? 'on' : '', 'aria-pressed': cohort === c ? 'true' : 'false', onclick: () => { cohort = c; draw(); } }, span(c)))) : null);
+      let table;
+      if (tab === 0) {
+        const rows = slots.flatMap((sl) => { const by = new Map(); for (const x of mine.filter((y) => slotKey(y) === sl.k)) { if (!by.has(x.program)) by.set(x.program, { ...x, n: 0 }); by.get(x.program).n++; } return [...by.values()].sort((a, b) => a.program.localeCompare(b.program, 'ko')).map((x, i, all) => ({ sl, x, first: i === 0, span: all.length })); });
+        table = el('table', { class: 'res-table' }, el('thead', {}, el('tr', {}, ['기', '요일·교시', '영역', '프로그램', '장소', '정원', '배정'].map((t) => el('th', {}, t)))),
+          el('tbody', {}, rows.map(({ sl, x, first, span: n }) => el('tr', { class: first ? 'res-first' : '' }, first ? [el('td', { rowspan: String(n) }, `${sl.term}기`), el('td', { rowspan: String(n) }, sl.time), el('td', { rowspan: String(n) }, sl.area)] : null,
+            el('td', {}, x.program), el('td', {}, x.place || ''), el('td', { class: 'num' }, String(x.capacity)), el('td', { class: 'num ' + (x.n > x.capacity ? 'over' : x.n === x.capacity ? 'full' : '') }, `${x.n}명`)))));
+      } else {
+        const st = new Map();
+        for (const x of mine) { const k = `${x.grade}-${x.class}-${x.number}`; if (!st.has(k)) st.set(k, { x, cells: new Map() }); st.get(k).cells.set(slotKey(x), x.program); }
+        const list = [...st.values()].sort((a, b) => a.x.grade - b.x.grade || a.x.class - b.x.class || a.x.number - b.x.number);
+        table = el('table', { class: 'res-table by-student' }, el('thead', {}, el('tr', {}, el('th', {}, '학번'), slots.map((sl) => el('th', {}, `${sl.term}기 ${sl.time}`, el('span', {}, sl.area))))),
+          el('tbody', {}, list.map(({ x, cells }) => el('tr', {}, el('td', { class: 'res-id' }, `${x.class}반 ${x.number}번`), slots.map((sl) => el('td', {}, cells.get(sl.k) || '—'))))));
+      }
+      const n = new Set(mine.map((x) => `${x.class}-${x.number}`)).size;
+      body.replaceChildren(head, el('p', { class: 'muted res-sum' }, `${span(cohort)} · 학생 ${n}명 · 배정 ${mine.length}건${data.pending.length ? ` · 아직 배정하지 않은 시간대 ${data.pending.length}개는 빠져 있습니다` : ''}`), el('div', { class: 'table-wrap res-wrap' }, table));
+    };
+    const close = () => { dlg.close(); dlg.remove(); };
+    const dlg = el('dialog', { class: 'result-dlg', 'aria-label': '배정 결과' }, el('div', { class: 'res-top' }, el('h2', {}, `${data.title} · 배정 결과`), el('button', { type: 'button', class: 'gray', id: 'resClose', onclick: close }, '닫기')), body);
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+    draw();
+    document.body.append(dlg);
+    dlg.showModal();
+  }
   async function rollDialog(key, year) {
     let data;
     try { data = await api('GET', `/api/teacher/groups/${key}/table${teacher.demo ? '?sample=1' : ''}`); } catch (e) { return tell(e.message); }

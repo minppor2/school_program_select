@@ -1582,3 +1582,24 @@ dialog.notice .card.guide h2 { font-size: 1.2rem; }
 .code-warn b { display: block; }
 @media (max-width: 719px) { dialog.notice { width: 100%; max-width: 100%; } }
 .code-when { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: var(--soft); color: var(--ink); font-weight: 600; font-size: 0.98rem; }
+
+/* ── v122 ── 배정 결과 보기(공개 전에도) */
+dialog.result-dlg { width: min(1080px, 96vw); max-width: 96vw; max-height: 92dvh; padding: 20px; overflow: hidden; }
+dialog.result-dlg[open] { display: flex; flex-direction: column; }
+.res-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.res-top h2 { margin: 0; font-size: 1.2rem; }
+.res-top button { flex: none; width: auto; min-height: 40px; padding: 8px 16px; }
+.res-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.res-head { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.res-sum { margin: 10px 0 8px; }
+.res-wrap { overflow: auto; min-height: 0; flex: 1; border: 1px solid var(--line); border-radius: 12px; }
+.res-table { border-collapse: collapse; width: 100%; font-size: 0.95rem; }
+.res-table th, .res-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; white-space: nowrap; }
+.res-table thead th { position: sticky; top: 0; background: var(--soft); z-index: 1; font-weight: 700; }
+.res-table thead th span { display: block; font-weight: 400; font-size: 0.82rem; color: var(--muted); }
+.res-table tr.res-first td { border-top: 2px solid var(--line); }
+.res-table td.num { text-align: right; }
+.res-table td.full { color: var(--brand-press); font-weight: 700; }
+.res-table td.over { color: #b3261e; font-weight: 700; }
+.res-table .res-id { font-weight: 600; position: sticky; left: 0; background: #fff; }
+@media (max-width: 719px) { dialog.result-dlg { width: 100%; max-width: 100%; padding: 16px; } }
