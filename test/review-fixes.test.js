@@ -156,8 +156,9 @@ test('4. 개별 재발급 직후 「대조표가 바뀌었어요」 안내와 �
 });
 
 // ───────── 5. 「이름 저장 안 함」 문구 ─────────
-test('5. 이름 저장 안내는 서버에 남는 것과 공용 PC 주의를 함께 적는다', () => {
+test('5. 이름 저장 안내: 한 줄로 보이고, 서버에 남는 것과 공용 PC 주의는 「?」 안에 있다', () => {
   assert.ok(teacherJs.includes("'학번과 신청 내역은 서버에 저장되고, 이름은 선생님 PC의 대조표에만 있습니다. 대조표·출석부 파일은 공용 PC에 남기지 마세요.'"));
   assert.ok(teacherJs.includes("teacher.codeOnly ? el('span', { class: 'assure-fact' }, PRIVACY_FACT) : null"));
-  assert.ok(teacherJs.includes('brief(`학생 이름은 서버에 저장하지 않습니다. ${PRIVACY_FACT}`'));
+  // 선생님 요청(2026-12-31): 화면에는 한 줄만, 나머지는 「?」를 누르면 보인다
+  assert.ok(teacherJs.includes("brief('학생 이름은 서버에 저장하지 않습니다.',\n      PRIVACY_FACT,"));
 });
