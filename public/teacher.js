@@ -466,7 +466,7 @@
     if (!card) return null;
     const strip = (t) => t.replace(/^[①-⑳]\s*/, '');
     const h = card.querySelector('h2');
-    if (h) h.textContent = strip(h.textContent);
+    if (h && strip(h.textContent) !== h.textContent) h.textContent = strip(h.textContent); // 번호가 없으면 그대로 둔다(제목 안의 작은 글씨를 지우지 않게)
     if (card.tagName !== 'DETAILS') return card;
     const sum = card.querySelector('summary');
     const sec = el('section', { class: 'card' }, el('h2', {}, strip(sum.textContent)));
@@ -1234,12 +1234,10 @@
     const paste = el('textarea', { rows: '5', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구 1기\t월2,3\tA\t20\t과학실1\t1\n생태세밀화 탐구 2기\t월2,3\tA\t20\t과학실1\t2' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
     draw();
     const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
-    return el('section', { class: 'card' }, el('h2', {}, `${area} · 수업 ${G.group.programs[area].length}개`),
-      el('p', { class: 'muted' }, '프로그램 이름만 적어도 저장됩니다.'),
-      many ? el('p', { class: 'lessons-key' }, cohorts.map((x) => [el('b', {}, x.name), x.classes.length ? ` ${showClasses(x.classes)}반` : ' 학급 없음']).flatMap((x, i) => (i ? [' · ', ...x] : x))) : null,
+    return el('section', { class: 'card' }, el('h2', { class: 'lessons-title' }, area, el('small', {}, `${G.group.programs[area].length}개`)),
       many ? null : el('div', { class: 'row cohort-split' }, el('span', { class: 'grow' }, '앞반·뒷반 프로그램이 다른가요?'), el('button', { class: 'gray', onclick: action(box, split) }, '앞반·뒷반 나누기')),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
-        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], ['반', 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),
+        el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], [[many ? el('span', { class: 'th-key' }, cohorts.map((x) => `${x.name} ${x.classes.length ? showClasses(x.classes) + '반' : '학급 없음'}`).join(' · ')) : null, '반'], 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
         el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더'),

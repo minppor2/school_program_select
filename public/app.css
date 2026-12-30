@@ -1715,3 +1715,11 @@ table.edit.lessons th.c-term { width: 54px; }
 table.edit.lessons th.c-cohort { width: 58px; }
 body.teacher table.edit.lessons td.clash-cell select, table.edit.lessons td.clash-cell select { width: 28px; padding: 0; text-align: center; text-align-last: center; font-size: 0.95rem; }
 table.edit.lessons button.chip { max-width: calc(100% - 36px); }
+
+/* ── v134: 수업 카드 제목은 한 줄(개수는 작게), A·B 뜻은 「반」 위에 희미하게 ── */
+h2.lessons-title { margin-bottom: 14px; }
+h2.lessons-title small { margin-left: 8px; font-size: 0.82rem; font-weight: 500; color: var(--muted); }
+table.edit.lessons th { vertical-align: bottom; }
+table.edit.lessons th.c-cohort { overflow: visible; white-space: nowrap; }
+table.edit.lessons .th-key { display: block; margin-bottom: 3px; font-size: 0.72rem; font-weight: 400; color: #a3aeaa; }
+body.teacher .card h2.lessons-title small { display: inline-block; margin-left: 8px; font-size: 0.8rem !important; font-weight: 500 !important; color: var(--muted) !important; }
