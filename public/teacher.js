@@ -1122,7 +1122,8 @@
       await renderRounds();
     };
     const body = el('tbody', {});
-    const sums = el('div', {});
+    const sums = el('div', { class: 'sums' });
+    let sumsOpen = false;
     const ready = (p) => String(p.name || '').trim() && String(p.time || '').trim() && Number.isInteger(p.capacity);
     const drawSums = () => {
       // 반·시간·기마다 정원 합계가 그 반 학생 수 이상이어야 모두 들어간다
@@ -1139,8 +1140,13 @@
           }
         }
       }
-      for (const names of clashPacks().packs) lines.push({ ok: true, text: `중복 불가 · ${names.join(' · ')} 가운데 하나만` });
-      sums.replaceChildren(...lines.map((l) => el('div', { class: 'banner ' + (l.ok ? 'ok' : 'warn') }, l.text)));
+      // 고칠 곳만 눈에 띄게 적고, 문제없는 줄은 한 줄로 접어 둔다(펼치면 보인다)
+      const good = lines.filter((l) => l.ok).map((l) => l.text), packs = clashPacks().packs.map((names) => names.join(' · '));
+      const more = good.length || packs.length ? el('details', { class: 'sum-more', open: sumsOpen }, el('summary', {}, [good.length ? `정원 충분 ${good.length}곳` : null, packs.length ? `중복 불가 묶음 ${packs.length}개` : null].filter(Boolean).join(' · ')),
+        good.length ? el('ul', { class: 'sum-list' }, good.map((x) => el('li', {}, x))) : null,
+        packs.length ? el('ul', { class: 'sum-list packs' }, packs.map((x) => el('li', {}, x))) : null) : null;
+      if (more) more.addEventListener('toggle', () => { sumsOpen = more.open; });
+      sums.replaceChildren(...lines.filter((l) => !l.ok).map((l) => el('div', { class: 'sum-line warn' }, l.text)), ...(more ? [more] : []));
     };
     const changed = () => { drawSums(); draftPreview(); };
     /** 중복 불가 넣기·빼기: 이름이 같은 줄 모두에, 그리고 상대 프로그램 쪽에도 똑같이 적는다 */

@@ -1667,3 +1667,32 @@ table.edit.lessons td:last-child { padding-right: 0; text-align: right; }
 table.edit.lessons button.chip { max-width: calc(100% - 70px); margin: 2px 4px 2px 0; }
 table.edit.lessons td.clash-cell select { width: 62px; padding: 0 7px; text-align: center; }
 table.edit.lessons button.row-del, table.edit.lessons button.row-del:hover:not(:disabled) { width: 28px !important; padding: 0 !important; }
+
+/* ── v131: 정원 합계는 고칠 곳만 한 줄씩, 문제없는 것은 접어 둔다 ── */
+.sums { margin: 14px 0 4px; }
+.sum-line { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; font-size: 0.88rem; font-weight: 600; }
+.sum-line.warn { color: var(--sun); }
+.sum-line.warn::before { content: "!"; flex: none; width: 16px; height: 16px; border-radius: 50%; background: var(--sun-soft); color: var(--sun); font-size: 0.72rem; font-weight: 800; line-height: 16px; text-align: center; }
+details.sum-more { margin: 4px 0 0; }
+details.sum-more > summary { display: inline-block; padding: 3px 0; font-size: 0.88rem; font-weight: 600; color: var(--brand-press); cursor: pointer; }
+.sum-list { margin: 6px 0 4px; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 2px 18px; font-size: 0.84rem; color: var(--muted); }
+.sum-list.packs { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+
+/* ── v131: 교사 화면(PC) 단추와 표 칸을 한 단계 작게. 큰 초록 단추(.big)와 휴대전화 크기는 그대로 ── */
+@media (min-width: 700px) {
+  body.teacher { --tap: 40px; }
+  body.teacher button:not(.big):not(.mini):not(.icon-btn):not(.chip):not(.del-x):not(.link):not(.q):not(.row-del):not(.pick):not(.switch) { padding: 6px 14px; font-size: 0.92rem; }
+  body.teacher button.mini { min-height: 34px; padding: 4px 12px; }
+  body.teacher .appbar button.mini, body.teacher .appbar button.inbox-btn { min-height: 36px; }
+  body.teacher input[type=text], body.teacher input[type=password], body.teacher input[type=number], body.teacher input[type=datetime-local], body.teacher input[type=search], body.teacher select, body.teacher textarea { padding: 7px 12px; border-radius: 8px; font-size: 0.95rem; }
+  body.teacher table.edit td { padding: 4px 4px; }
+  body.teacher table.edit td input[type=text], body.teacher table.edit td input[type=number], body.teacher table.edit td select { min-height: 0; height: 36px; padding: 0 10px; font-size: 0.92rem; border: 1px solid #dfe6e3; border-radius: 7px; }
+  body.teacher table.edit.lessons td { padding: 9px 4px; }
+  body.teacher table.edit.lessons td.clash-cell select { height: 26px; padding: 0 7px; font-size: 0.8rem; border: 1px dashed #c9d3cf; border-radius: 6px; }
+  body.teacher table.edit.lessons td select:not(.x) { padding-right: 26px; }
+  body.teacher table.edit.lessons td.clash-cell select:not(.x) { padding-right: 7px; }
+}
+/* 고르는 띠(희망 조사 · 선착순 …): 고른 칸을 짙은 초록 덩어리 대신 옅은 바탕에 초록 글씨로 */
+body.teacher .seg button.on { background: #fff; color: var(--brand-press); box-shadow: 0 0 0 1px var(--brand) inset; }
+/* 오른쪽 아래 「학생 화면 미리보기」가 다음 탭 단추를 가리지 않게, 맨 아래에 빈 자리를 둔다 */
+body.teacher .tab-nav { margin-bottom: 72px; }
