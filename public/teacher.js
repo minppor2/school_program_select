@@ -1166,7 +1166,7 @@
       return el('td', { class: 'clash-cell' },
         chosen.map((n) => el('button', { class: 'chip', type: 'button', 'aria-label': `${n} 중복 불가에서 빼기`, title: '누르면 뺍니다', onclick: () => link(p, n, false) }, el('span', {}, n), el('span', { 'aria-hidden': 'true' }, '×'))),
         el('select', { 'aria-label': '중복 불가 프로그램 고르기', disabled: !nameKey(p.name) || !options.length, onchange: (ev) => { if (ev.target.value) link(p, ev.target.value, true); } },
-          el('option', { value: '' }, chosen.length ? '+ 더 고르기' : '고르기'), options.map((n) => el('option', { value: n }, n))));
+          el('option', { value: '' }, '+ 추가'), options.map((n) => el('option', { value: n }, n))));
     };
     const draw = () => {
       body.replaceChildren(...rows.map((p, i) => {
@@ -1178,7 +1178,7 @@
           el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name }, cohortLabel(c, k)))) : el('span', { class: 'muted cohort-all' }, '전체')),
           clashCell(p),
           el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')),
-          el('td', {}, el('button', { class: 'mini danger', 'aria-label': '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '삭제')));
+          el('td', {}, el('button', { class: 'row-del', type: 'button', 'aria-label': `${p.name || '이 줄'} 삭제`, title: '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '×')));
       }));
       changed();
     };

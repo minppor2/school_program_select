@@ -1625,3 +1625,45 @@ dialog { border-radius: 12px; }
 .appbar button.top-back { padding: 6px 13px; font-weight: 650; white-space: nowrap; }
 .tab-nav button[hidden] { display: none; }
 button.step-back, button.link.step-back, button.gray.step-back, button.step-back:hover:not(:disabled) { border-radius: 8px; }
+
+/* ── v130: 수업 표를 작고 가볍게. 칸은 낮게, 줄 사이는 넉넉하게, 「+ 추가」와 삭제는 작게 ── */
+table.edit.lessons { min-width: 780px; border-collapse: collapse; }
+table.edit.lessons th { padding: 0 6px 8px; font-size: 0.8rem; font-weight: 600; color: var(--muted); text-align: left; }
+table.edit.lessons th.c-term { width: 70px; }
+table.edit.lessons th.c-name { width: 24%; }
+table.edit.lessons th.c-cohort { width: 132px; }
+table.edit.lessons th.c-dup { width: auto; }
+table.edit.lessons th.c-time { width: 84px; }
+table.edit.lessons th.c-cap { width: 62px; }
+table.edit.lessons th.c-place { width: 15%; }
+table.edit.lessons th.c-del { width: 34px; }
+table.edit.lessons td { padding: 9px 6px; vertical-align: middle; border-top: 1px solid var(--line); }
+table.edit.lessons td:first-child, table.edit.lessons th:first-child { padding-left: 0; }
+table.edit.lessons td input[type=text], table.edit.lessons td input[type=number], table.edit.lessons td select {
+  min-height: 0; height: 36px; padding: 0 10px; font-size: 0.92rem; font-weight: 500; border: 1px solid #dfe6e3; border-radius: 7px; background-color: #fff; box-shadow: none;
+}
+table.edit.lessons td select { padding-right: 26px; background-position: right 8px center; background-size: 12px; }
+table.edit.lessons td input:focus, table.edit.lessons td select:focus { border-color: var(--brand); outline: 2px solid rgba(10, 159, 118, 0.18); outline-offset: 0; }
+table.edit.lessons td.clash-cell { display: table-cell; }
+table.edit.lessons td.clash-cell > * { vertical-align: middle; }
+table.edit.lessons button.chip { display: inline-flex; width: auto; max-width: 100%; margin: 2px 6px 2px 0; padding: 4px 8px; gap: 5px; font-size: 0.8rem; font-weight: 600; line-height: 1.25; border-radius: 6px; }
+table.edit.lessons button.chip span:last-child { opacity: 0.55; }
+table.edit.lessons td.clash-cell select { width: auto; max-width: 100%; height: 26px; margin: 2px 0; padding: 0 9px; font-size: 0.8rem; font-weight: 600; color: var(--muted); border: 1px dashed #c9d3cf; border-radius: 6px; background: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+table.edit.lessons td.clash-cell select:hover:not(:disabled) { color: var(--brand-press); border-color: var(--brand); }
+table.edit.lessons td.clash-cell select:disabled { opacity: 0.45; cursor: default; }
+table.edit.lessons .cohort-all { padding: 0 4px; font-size: 0.9rem; }
+table.edit.lessons button.row-del, table.edit.lessons button.row-del:hover:not(:disabled) { width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 6px; background: none; color: #a9b4b0; font-size: 1.15rem; font-weight: 400; line-height: 1; box-shadow: none; }
+table.edit.lessons button.row-del:hover:not(:disabled), table.edit.lessons button.row-del:focus-visible { background: var(--rose-soft); color: var(--rose); }
+table.edit.lessons { min-width: 760px; width: 100%; }
+table.edit.lessons th.c-term { width: 64px; }
+table.edit.lessons th.c-name { width: 21%; }
+table.edit.lessons th.c-cohort { width: 124px; }
+table.edit.lessons th.c-time { width: 72px; }
+table.edit.lessons th.c-cap { width: 54px; }
+table.edit.lessons th.c-place { width: 12%; }
+table.edit.lessons th.c-del { width: 30px; }
+table.edit.lessons td { padding: 9px 4px; }
+table.edit.lessons td:last-child { padding-right: 0; text-align: right; }
+table.edit.lessons button.chip { max-width: calc(100% - 70px); margin: 2px 4px 2px 0; }
+table.edit.lessons td.clash-cell select { width: 62px; padding: 0 7px; text-align: center; }
+table.edit.lessons button.row-del, table.edit.lessons button.row-del:hover:not(:disabled) { width: 28px !important; padding: 0 !important; }
