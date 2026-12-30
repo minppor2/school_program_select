@@ -1181,6 +1181,28 @@
       changed();
     };
     sessionDraws.push(draw);
+    /** 자유학기 사이트에 선생님들이 낸 프로그램 이름을 두 표에 넣는다(이미 있는 이름은 건너뛴다). 1기·2기 이름은 서로 중복 불가로 묶는다. 저장은 선생님이 누른다 */
+    const pull = async () => {
+      const r = await api('GET', `/api/teacher/groups/${G.group.key}/freesem/programs`);
+      const have = new Set(allRows().map((p) => nameKey(p.name)).filter(Boolean));
+      const added = Object.fromEntries(AREAS.map((a) => [a, 0]));
+      for (const s of r.programs) {
+        if (!draft[s.area]) continue;
+        const pair = multi && s.title2 && nameKey(s.title2) !== nameKey(s.title1);
+        for (const [name, term] of pair ? [[s.title1, 1], [s.title2, 2]] : [[s.title1, multi ? 1 : 0]]) {
+          if (have.has(nameKey(name))) continue;
+          have.add(nameKey(name));
+          draft[s.area].push({ name, time: '', cohort: cohorts[0].name, term, capacity: null, place: '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] });
+          added[s.area]++;
+        }
+      }
+      for (const a of AREAS) draft[a].splice(0, draft[a].length, ...draft[a].filter((p) => String(p.name || '').trim() || p.time || p.capacity != null)); // 비어 있던 줄은 치운다
+      drawSessions();
+      const n = AREAS.reduce((x, a) => x + added[a], 0);
+      const year = r.year && !r.sameYear ? ` 자유학기 사이트는 ${r.year}학년도입니다.` : '';
+      box.replaceChildren(el('div', { class: 'banner ' + (n ? 'ok' : 'warn'), role: 'status' }, !r.programs.length ? '자유학기 사이트에 낸 프로그램이 아직 없습니다.' + year
+        : n ? `${AREAS.filter((a) => added[a]).map((a) => `${a} ${added[a]}개`).join(' · ')}를 표에 넣었습니다. ${many ? '반, ' : ''}요일·교시, 정원을 채운 뒤 「저장」을 눌러 주세요.` + year : '새로 넣을 프로그램이 없습니다. 모두 이미 표에 있습니다.' + year));
+    };
     const blank = () => ({ name: '', time: '', cohort: cohorts[0].name, term: multi ? 1 : 0, capacity: null, place: '', description: '', clash: [] });
     const termOf = (v) => { const n = Number(String(v || '').replace(/\D/g, '')); return Number.isInteger(n) && n >= 1 && n <= G.group.terms ? n : 0; };
     const paste = el('textarea', { rows: '5', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구 1기\t월2,3\tA\t20\t과학실1\t1\n생태세밀화 탐구 2기\t월2,3\tA\t20\t과학실1\t2' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
@@ -1193,7 +1215,8 @@
         el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], ['반', 'c-cohort'], ['중복 불가', 'c-dup'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c]) => el('th', { class: c }, h)))), body)),
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
-        el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더')),
+        el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더'),
+        teacher.freeSemester && !teacher.demo ? el('button', { class: 'gray', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, '자유학기 사이트에서 불러오기') : null),
       el('details', {}, el('summary', {}, '엑셀에서 붙여넣기'),
         el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''} 순서 · 프로그램 이름 말고는 비워도 됩니다 · 중복 불가는 붙여넣은 뒤 표에서 고릅니다`),
         paste,

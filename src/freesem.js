@@ -89,8 +89,8 @@ const cleanKey = (key) => {
  * 자유학기 사이트에 요청한다. → { status, data }
  * 이름 풀이로 나온 주소를 모두 확인한 뒤, 확인한 그 주소로만 접속한다(풀이 결과가 그사이 바뀌어도 속지 않는다).
  */
-async function call({ base, key, method = 'GET', body, allowLocal = false, timeoutMs = 30000 }) {
-  const u = new URL(normalizeBase(base, allowLocal) + PATH);
+async function call({ base, key, method = 'GET', body, sub = '', allowLocal = false, timeoutMs = 30000 }) {
+  const u = new URL(normalizeBase(base, allowLocal) + PATH + (sub === '/programs' ? sub : ''));
   const host = u.hostname.replace(/^\[|\]$/g, '');
   let addrs;
   try { addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await dns.lookup(host, { all: true }); } catch { throw new LinkError('자유학기 사이트 주소를 찾지 못했습니다. 주소를 확인해 주세요.'); }
@@ -149,4 +149,16 @@ function notesOf(summary) {
   return { count: count.join(' · '), notes: out, warnings: lines(s.warnings).slice(0, 30) };
 }
 
-module.exports = { PATH, LinkError, isPrivate, normalizeBase, cleanKey, call, line, lines, readableTime, problemsOf, notesOf };
+/** 자유학기 사이트의 프로그램 조사(선생님들이 보낸 영역 · 1기 · 2기 프로그램명). 남의 서버가 준 값이므로 모양을 하나씩 확인한다 */
+function surveyOf(list) {
+  const out = [];
+  for (const x of Array.isArray(list) ? list.slice(0, 500) : []) {
+    if (!x || typeof x !== 'object' || !['주제선택', '진로탐색'].includes(x.area)) continue;
+    const tidy = (v) => line(v, 200).replace(/\s+/g, ' ').slice(0, 40).trim();
+    const title1 = tidy(x.title1), title2 = tidy(x.title2);
+    if (title1) out.push({ area: x.area, title1, title2 });
+  }
+  return out;
+}
+
+module.exports = { surveyOf, PATH, LinkError, isPrivate, normalizeBase, cleanKey, call, line, lines, readableTime, problemsOf, notesOf };

@@ -297,3 +297,46 @@ test('받는 쪽이 통째로 거절할 내용은 접수 전 점검과 보내기
     assert.equal(r.got.length, before, '받는 쪽에 보내지 않고 먼저 알려 준다');
   } finally { close(); r.close(); }
 });
+
+test('프로그램 조사 불러오기: 자유학기 사이트가 준 영역·1기·2기 이름만 추려 돌려준다(저장하지 않는다)', async () => {
+  let reply = [200, { ok: true, year: 2027, programs: [
+    { area: '주제선택', title1: '생태 탐구 1기', title2: '생태 탐구 2기', name: '김교사', content: '내용' },
+    { area: '진로탐색', title1: '직업 \u0007세계', title2: '' },
+    { area: '엉뚱한 영역', title1: 'x', title2: 'y' }, { area: '주제선택', title1: '', title2: '빈 이름' }, null, 'text',
+    { area: '주제선택', title1: '가'.repeat(80), title2: 5 },
+  ] }];
+  const hits = [];
+  const site = http.createServer((req, res) => {
+    hits.push(req.method + ' ' + req.url);
+    const out = req.headers.authorization !== `Bearer ${KEY}` ? [401, { error: 'x' }] : req.url.endsWith('/programs') ? reply : [200, { ok: true, school: '시험 중학교', year: 2027 }];
+    res.writeHead(out[0], { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out[1]));
+  });
+  await new Promise((r) => site.listen(0, '127.0.0.1', r));
+  const x = await setup();
+  try {
+    const t = x.session();
+    const key = await bundle(t);
+    const p = `/api/teacher/groups/${key}/freesem/programs`;
+    assert.equal((await t('GET', p)).data.error.code, 'FREESEM_NOT_LINKED'); // 연동 전
+    assert.equal((await t('PUT', '/api/teacher/freesem', { url: `http://127.0.0.1:${site.address().port}`, key: KEY })).status, 200);
+    const before = JSON.stringify((await t('GET', `/api/teacher/groups/${key}`)).data.group.programs);
+    const r = await t('GET', p);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.year, 2027);
+    assert.equal(r.data.sameYear, true);
+    assert.deepEqual(r.data.programs, [
+      { area: '주제선택', title1: '생태 탐구 1기', title2: '생태 탐구 2기' },
+      { area: '진로탐색', title1: '직업 세계', title2: '' },
+      { area: '주제선택', title1: '가'.repeat(40), title2: '' },
+    ]);
+    assert.ok(hits.includes('GET /api/integrations/zzimkong/programs'));
+    assert.equal(JSON.stringify((await t('GET', `/api/teacher/groups/${key}`)).data.group.programs), before); // 가져오기만 한다
+    reply = [404, {}];
+    assert.match((await t('GET', p)).data.error.message, /아직 프로그램 조사를 내주지 않습니다/);
+    // 로그인하지 않았거나 다른 학교 선생님은 가져올 수 없다
+    assert.equal((await x.session()('GET', p)).status, 401);
+    const other = x.session();
+    await other('POST', '/api/teacher/signup', { schoolName: '다른 학교', name: '남', loginId: 'oth' + Math.random().toString(36).slice(2, 8), password: 'Tt!' + Math.random().toString(36).slice(2, 12) + '9x' });
+    assert.equal((await other('GET', p)).status, 404);
+  } finally { x.close(); site.closeAllConnections(); site.close(); }
+});

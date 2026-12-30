@@ -1881,6 +1881,28 @@ function createApp(opts = {}) {
     const on = freesemOn(t.school_id);
     return { available: on, linked: on && !!db.get('SELECT 1 AS x FROM freesem_links WHERE school_id = ?', t.school_id), canEdit: isAdmin(t), last: on ? freesemLast(g.key, t.school_id) : null };
   });
+  // 자유학기 사이트에 선생님들이 낸 프로그램 조사(영역 · 1기 · 2기 프로그램명)를 가져온다. 여기서는 저장하지 않는다(수업 표에 넣고 선생님이 저장한다)
+  route('GET', '/api/teacher/groups/:key/freesem/programs', async (ctx) => {
+    const t = needTeacher(ctx);
+    needFreesem(t);
+    const g = groupRow(ctx.params.key, t);
+    const lock = 'freesem-load:' + t.school_id;
+    if (isLocked(lock, 30)) throw new HttpError(429, 'TOO_MANY', '잠시 후 다시 시도해 주세요.');
+    addFail(lock, 10 * 60 * 1000);
+    const link = freesemLink(t.school_id);
+    if (!link) throw bad('자유학기 사이트 연동을 먼저 설정해 주세요. (학교 관리자가 주소와 연동 키를 넣습니다)', 'FREESEM_NOT_LINKED');
+    if (!link.key) throw bad('연동 키를 다시 넣어 주세요.', 'FREESEM_KEY');
+    let r;
+    try { r = await freesemCall({ base: link.url, key: link.key, sub: '/programs' }); } catch (e) {
+      if (e instanceof freesem.LinkError) throw bad(e.message, 'FREESEM_UNREACHABLE');
+      throw e;
+    }
+    if (r.status === 401) throw bad('연동 키가 맞지 않습니다. 키를 다시 넣어 주세요.', 'FREESEM_KEY');
+    if (r.status === 404) throw bad('자유학기 사이트가 아직 프로그램 조사를 내주지 않습니다. 자유학기 사이트를 새로 올린 뒤 다시 눌러 주세요.', 'FREESEM_UNREACHABLE');
+    if (r.status !== 200 || r.data.ok !== true) throw bad('자유학기 사이트에서 가져오지 못했습니다. (응답 ' + r.status + ')', 'FREESEM_UNREACHABLE');
+    const year = Number.isInteger(r.data.year) ? r.data.year : null;
+    return { year, sameYear: year === g.year, programs: freesem.surveyOf(r.data.programs) };
+  });
   route('POST', '/api/teacher/groups/:key/freesem', async (ctx) => {
     const t = needTeacher(ctx);
     needFreesem(t);
