@@ -3190,7 +3190,7 @@
           el('button', { class: 'primary grow', onclick: () => { const sheet = el('div', { class: 'print-root' }, el('div', { class: 'slips' }, slip.cloneNode(true))); close(); printSheet(sheet); } }, '쪽지 1장 인쇄'))];
     } else {
       body = [el('p', {}, '이 창은 이 학생의 코드를 모릅니다.'),
-        el('p', { class: 'small slip-help' }, '대조표가 있으면 「대조표 열기」 · 없을 때만 「새 코드 발급」(예전 쪽지는 못 씁니다)'),
+        el('p', { class: 'small slip-help' }, '대조표 파일이 있으면 「대조표 열기」: 코드는 그대로 두고 쪽지만 다시 뽑습니다. 파일이 없을 때만 「새 코드 발급」: 예전 코드·쪽지는 못 쓰게 되고 대조표도 새로 받아야 합니다.'),
         tip('코드 원문은 서버에 남기지 않습니다. 그래서 대조표가 없는 컴퓨터에서는 코드를 다시 보여 줄 수 없습니다.'), box,
         el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기'),
           el('button', { class: 'grow', onclick: () => openMatchFile(again) }, '대조표 열기'),
@@ -3440,8 +3440,7 @@
         preselected: consent.records.filter((r) => r.kind === 'PAPER' && r.agreed).map(kOf), note: (x) => statusOf(x) }).catch((e) => box.replaceChildren(fail(e))) }, '종이 동의서 받은 학생 체크')) : null);
     const staff = teacher.admin ? await teachersCard(box) : el('div', { class: 'banner info school-note' }, brief('학교 전체 설정은 관리자 선생님만 바꿉니다.', '학교 명단·동의·처리방침이 여기에 해당합니다. 내 모집은 내가(같은 부서 선생님과 함께) 관리합니다.'));
     const kept = students.filter((x) => x.name).length; // 예전에 올려 서버에 남아 있는 이름
-    const locked = teacher.codeOnly ? el('div', { class: 'banner info school-note' }, brief('학생 이름은 서버에 저장하지 않습니다.',
-      PRIVACY_FACT,
+    const locked = teacher.codeOnly ? el('div', { class: 'banner info school-note' }, brief(`학생 이름은 서버에 저장하지 않습니다. ${PRIVACY_FACT}`,
       '서버에는 학번·코드 확인값·신청 및 배정 정보를 저장합니다. 학생 이름은 서버에 저장하지 않고, 내려받을 때 교사 PC의 대조표와 브라우저 안에서 합칩니다.',
       teacher.autoDeleteDays ? `결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다(모집 화면 아래에서 모집마다 끌 수 있습니다).` : null),
       teacher.admin ? null : matchBar(() => renderSchool().catch((e) => tell(e.message)), true)) : null; // 관리자는 아래 「③ 대조표(이 컴퓨터)」 카드에서 연다
