@@ -1696,3 +1696,14 @@ details.sum-more > summary { display: inline-block; padding: 3px 0; font-size: 0
 body.teacher .seg button.on { background: #fff; color: var(--brand-press); box-shadow: 0 0 0 1px var(--brand) inset; }
 /* 오른쪽 아래 「학생 화면 미리보기」가 다음 탭 단추를 가리지 않게, 맨 아래에 빈 자리를 둔다 */
 body.teacher .tab-nav { margin-bottom: 72px; }
+
+/* ── v132: 남은 인원을 읽지 못하고 있을 때(학생 화면) ── */
+.sp-live.stale { background: var(--rose-soft); color: var(--rose); }
+.sp-live.stale b { color: var(--rose); }
+
+/* ── v132: 담당자에게 쪽지(문의함 안) ── */
+.inbox-head { gap: 6px; }
+.inbox-note { margin: 6px 0 10px; }
+.inbox-note textarea { width: 100%; min-height: 92px; margin-bottom: 8px; }
+.inbox-note .row { gap: 8px; }
+.inbox-note textarea { font: inherit; font-size: 0.95rem; margin-top: 6px; }

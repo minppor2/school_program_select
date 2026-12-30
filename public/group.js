@@ -573,6 +573,15 @@
     setFresh(fresh);
     return freshButton;
   }
+  // 남은 인원을 읽지 못하고 있으면(연결 끊김 · 서버 지연) 화면의 숫자가 예전 것임을 알려 준다. 다시 읽히면 저절로 돌아온다
+  let stale = false, liveEl = null;
+  function paintLive() {
+    if (!liveEl) return;
+    liveEl.classList.toggle('stale', stale);
+    liveEl.replaceChildren(...(stale ? [el('b', {}, '연결이 끊겼습니다'), ' 남은 인원이 예전 숫자입니다 · 새로고침을 눌러 주세요'] : [el('b', {}, '남은 인원을 확인하고 선택하세요'), ' 5초마다 바뀝니다']));
+  }
+  function setStale(on) { if (stale !== on) { stale = on; paintLive(); } }
+  function liveLine() { liveEl = el('p', { class: 'sp-live', role: 'status' }); paintLive(); return liveEl; }
   /** 자리 수 말고 달라진 것이 있는가(마감됨 · 내 신청 · 접수 상태 · 프로그램): 있으면 다시 그린다 */
   const shape = (v) => JSON.stringify(v.slots.map((x) => [x.slug, x.status, x.claim, !!x.result, x.byTeacher, x.programs.map((p) => [p.id, p.name, p.description, p.place, p.capacity, p.left > 0])]));
   function refresh(before) {
@@ -591,7 +600,7 @@
       return areas.length ? el('li', {}, terms.length > 1 && term ? el('button', { type: 'button', class: 'sp-jump', 'aria-label': `${term}로 내려가기`, onclick: jump }, el('b', {}, term), areas.join(' ')) : [term ? el('b', {}, term) : null, areas.join(' ')]) : null;
     }).filter(Boolean);
     return [el('h1', {}, `총 활동 ${list.length}개 선택`), el('div', { class: 'sp-plan' }, el('ul', {}, lines), refreshButton()),
-      el('p', { class: 'sp-live' }, el('b', {}, '남은 인원을 확인하고 선택하세요'), ' 5초마다 바뀝니다')];
+      liveLine()];
   }
 
   /** 펼친 화면: 기마다 요일이 나란히(휴대전화는 위아래로), 그 안에 프로그램이 모두 보인다. 누르면 바로 골라진다 */
@@ -792,21 +801,29 @@
   async function pull() {
     const before = view, wasOpen = view.slots.some((s) => s.status === 'open');
     let got;
-    try { got = await api('GET', `/api/student/group/${encodeURIComponent(key)}`); } catch (e) { if (e.status === 401) { clearInterval(timer); start(); } return false; }
+    try { got = await api('GET', `/api/student/group/${encodeURIComponent(key)}`); } catch (e) { if (e.status === 401) { clearInterval(timer); start(); } else setStale(true); return false; }
+    setStale(false);
     if (busy || view !== before) return true; // 읽는 사이에 신청했으면 그 결과가 더 새것이다
     view = got;
     if (wasOpen && !view.slots.some((s) => s.status === 'open') && !view.slots.some((s) => s.result)) flash = { ok: false, text: '접수가 마감되었습니다 · 지금은 신청하거나 바꿀 수 없습니다' };
     if (isBundle()) refresh(before); else redraw();
     return true;
   }
+  let watching = false;
+  const idle = () => !(document.hidden || busy || document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.tagName === 'SELECT'));
   function watch(on) {
     clearInterval(timer);
-    if (!on || PREVIEW) return;
+    watching = !!on && !PREVIEW;
+    if (!watching) return;
     timer = setInterval(() => {
-      if (document.hidden || busy || document.querySelector('dialog[open]') || (document.activeElement && document.activeElement.tagName === 'SELECT')) return;
-      pull();
+      if (idle()) pull();
     }, 5000);
   }
+  // 화면을 껐다 켜거나 다른 앱에 다녀오면 5초를 기다리지 않고 바로 다시 읽는다. 연결이 돌아왔을 때도 같다
+  const wake = () => { if (watching && idle()) pull(); };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
+  window.addEventListener('offline', () => { if (watching) setStale(true); });
 
   // ── 선착순이 아닌(예전 방식) 묶음: 시간대 목록 ──
   function renderList() {

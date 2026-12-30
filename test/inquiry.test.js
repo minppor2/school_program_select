@@ -109,3 +109,48 @@ test('학생이 남긴 문의가 교사 문의함에 모이고, 열어 보면 �
     app.server.close();
   }
 });
+
+test('함께 쓰는 선생님이 보낸 쪽지는 같은 학교 담당자의 문의함에만 보인다', async () => {
+  const app = createApp({ dbPath: ':memory:' });
+  await new Promise((r) => app.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const client = () => { let cookie = ''; return async (method, p, body) => {
+    const res = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', Cookie: cookie }, body: body ? JSON.stringify(body) : undefined });
+    const set = res.headers.getSetCookie(); if (set.length) cookie = set.map((c) => c.split(';')[0]).join('; ');
+    const text = await res.text(); let data; try { data = JSON.parse(text); } catch { data = text; } return { status: res.status, data }; }; };
+  try {
+    const PW = 'password-1234';
+    const admin = client(), a = client(), b = client(), outsider = client(), anon = client();
+    await admin('POST', '/api/teacher/signup', { schoolName: '가상중', name: '김담당', loginId: 'note-admin', password: PW });
+    const code = (await admin('POST', '/api/teacher/school/invite', {})).data.code;
+    assert.equal((await a('POST', '/api/teacher/signup', { name: '이동아리', loginId: 'note-a1', password: PW, inviteCode: code })).status, 200);
+    assert.equal((await b('POST', '/api/teacher/signup', { name: '박방과후', loginId: 'note-b1', password: PW, inviteCode: code })).status, 200);
+    await outsider('POST', '/api/teacher/signup', { schoolName: '다른중', name: '최담당', loginId: 'note-other', password: PW });
+
+    assert.equal((await anon('POST', '/api/teacher/inquiries/staff', { text: '로그인 없이' })).status, 401);
+    assert.equal((await a('POST', '/api/teacher/inquiries/staff', { text: '  ' })).status, 400);
+    assert.equal((await a('POST', '/api/teacher/inquiries/staff', { text: '가'.repeat(501) })).status, 400);
+    assert.equal((await admin('POST', '/api/teacher/inquiries/staff', { text: '담당자 본인' })).status, 400);
+    assert.equal((await a('POST', '/api/teacher/inquiries/staff', { text: '명부는 어디서 넣나요?' })).status, 200);
+
+    const box = (await admin('GET', '/api/teacher/inquiries')).data;
+    assert.equal(box.unread, 1);
+    assert.equal(box.items[0].who, '이동아리 선생님');
+    assert.equal(box.items[0].roundTitle, '선생님 쪽지');
+    assert.equal(box.items[0].text, '명부는 어디서 넣나요?');
+    assert.equal(box.items[0].staff, true);
+    // 보낸 사람 · 다른 선생님 · 다른 학교 담당자에게는 보이지 않고, 지울 수도 없다
+    for (const who of [a, b, outsider]) {
+      assert.equal((await who('GET', '/api/teacher/inquiries')).data.items.length, 0);
+      await who('POST', `/api/teacher/inquiries/${box.items[0].id}/delete`, {});
+    }
+    assert.equal((await admin('GET', '/api/teacher/inquiries')).data.items.length, 1);
+    // 한 시간에 10건까지
+    for (let i = 0; i < 9; i++) assert.equal((await a('POST', '/api/teacher/inquiries/staff', { text: '쪽지 ' + i })).status, 200);
+    assert.equal((await a('POST', '/api/teacher/inquiries/staff', { text: '열한 번째' })).status, 429);
+    assert.equal((await b('POST', '/api/teacher/inquiries/staff', { text: '다른 선생님은 보낼 수 있다' })).status, 200);
+    // 담당자는 읽음 처리하고 지울 수 있다
+    await admin('POST', `/api/teacher/inquiries/${box.items[0].id}/delete`, {});
+    assert.equal((await admin('GET', '/api/teacher/inquiries')).data.items.length, 10);
+  } finally { app.server.close(); }
+});

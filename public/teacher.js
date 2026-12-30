@@ -537,6 +537,20 @@
       if (inbox.open) inboxDraw();
     } catch (e) { /* 다음 확인 때 다시 읽는다 */ }
   }
+  /** 담당자에게 쪽지: 함께 쓰는 선생님에게만 보인다(담당자 본인에게는 없다) */
+  function inboxNote() {
+    const box = el('textarea', { rows: 4, maxlength: 500, 'aria-label': '쪽지 내용', placeholder: '담당자에게 물어볼 내용' });
+    const send = el('button', { class: 'primary', type: 'button' }, '보내기');
+    send.onclick = async () => {
+      const text = box.value.trim();
+      if (!text) return box.focus();
+      send.disabled = true;
+      try { await api('POST', '/api/teacher/inquiries/staff', { text }); inbox.note = false; inboxDraw(); tell('담당자에게 보냈습니다'); }
+      catch (e) { send.disabled = false; tell(e.message); }
+    };
+    setTimeout(() => box.focus(), 0);
+    return el('div', { class: 'inbox-note' }, el('b', { class: 'small' }, '담당자에게 쪽지'), box, el('div', { class: 'row' }, send, el('button', { class: 'gray', type: 'button', onclick: () => { inbox.note = false; inboxDraw(); } }, '취소')));
+  }
   function inboxDraw() {
     const fresh = inbox.items.filter((q) => !q.read);
     const seen = inbox.items.filter((q) => q.read);
@@ -545,7 +559,10 @@
     const tab = (id, label, n) => el('button', { type: 'button', class: inbox.tab === id ? 'on' : '', 'aria-pressed': inbox.tab === id ? 'true' : 'false', onclick: () => { inbox.tab = id; inboxDraw(); } }, `${label} ${n}`);
     const act = async (path) => { try { await api('POST', path, {}); } catch (e) { /* 다음 확인 때 다시 읽는다 */ } await inboxRefresh(); };
     inbox.panel.replaceChildren(
-      el('div', { class: 'row inbox-head' }, el('b', { class: 'grow' }, '문의'), el('button', { class: 'mini gray', onclick: () => inboxToggle() }, '닫기')),
+      el('div', { class: 'row inbox-head' }, el('b', { class: 'grow' }, '문의'),
+        teacher && !teacher.admin && !inbox.note ? el('button', { class: 'mini', type: 'button', onclick: () => { inbox.note = true; inboxDraw(); } }, '담당자에게 쪽지') : null,
+        el('button', { class: 'mini gray', onclick: () => inboxToggle() }, '닫기')),
+      inbox.note && teacher && !teacher.admin ? inboxNote() : null,
       el('div', { class: 'seg', role: 'group', 'aria-label': '문의 나누어 보기' }, tab('new', '안 읽음', fresh.length), tab('read', '읽음', seen.length)),
       ...(list.length ? list.map((q) => el('div', { class: 'inbox-item' + (q.read ? '' : ' new') },
         el('div', { class: 'row' }, el('b', { class: 'grow' }, q.who, q.test ? el('span', { class: 'test-chip' }, '테스트') : null), el('span', { class: 'muted small' }, fmtShort(q.at))),
@@ -569,6 +586,7 @@
     inbox.open = !inbox.open;
     inbox.panel.hidden = !inbox.open;
     if (!inbox.open) return;
+    inbox.note = false;
     inbox.tab = null; // 열 때마다: 새 문의가 있으면 '안 읽음'부터
     inboxDraw();
   }

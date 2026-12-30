@@ -2481,6 +2481,21 @@ function createApp(opts = {}) {
       t.school_id, t.id, null, clip(ctx.body.title, 80, '미리보기'), clip(ctx.body.who, 40, '예시 학생'), 'preview', body, iso());
     return { ok: true };
   });
+  // 함께 쓰는 선생님 → 같은 학교 담당자(관리자). 담당자의 문의함에만 보이고, 보낸 사람과 다른 선생님에게는 보이지 않는다.
+  route('POST', '/api/teacher/inquiries/staff', (ctx) => {
+    const t = needTeacher(ctx);
+    if (isAdmin(t)) throw bad('담당자 본인은 보낼 수 없습니다.');
+    const body = String(ctx.body.text == null ? '' : ctx.body.text).split(String.fromCharCode(13)).join('').trim();
+    if (!body) throw bad('쪽지 내용을 적어 주세요.');
+    if (body.length > 500) throw bad('쪽지는 500자 이내로 적어 주세요.');
+    const key = `staff:${t.id}`;
+    const hourAgo = new Date(new Date(iso()).getTime() - 3600000).toISOString();
+    if (db.get('SELECT COUNT(*) AS n FROM inquiries WHERE school_id = ? AND student_key = ? AND created_at > ?', t.school_id, key, hourAgo).n >= 10) throw new HttpError(429, 'TOO_MANY', '쪽지를 여러 번 보냈습니다. 잠시 뒤에 다시 보내 주세요.');
+    db.run('INSERT INTO inquiries (school_id, teacher_id, round_id, round_title, who, student_key, text, created_at) VALUES (?,?,?,?,?,?,?,?)',
+      t.school_id, null, null, '선생님 쪽지', `${t.name} 선생님${t.dept ? ` · ${t.dept}` : ''}`.slice(0, 80), key, body, iso());
+    audit(t.school_id, null, `teacher:${t.id}`, 'STAFF_NOTE_SENT', '');
+    return { ok: true };
+  });
   /** 이 선생님이 볼 수 있는 문의만 고르는 조건(뒤에 붙는 값 두 개: 학교, 선생님) */
   const INQ = "school_id = ? AND (? IN (SELECT id FROM teachers WHERE role = 'ADMIN') OR round_id IN (SELECT r.id FROM rounds r JOIN teachers o ON o.id = r.owner_id WHERE r.owner_id = teachers_me.id OR o.dept = (SELECT dept FROM teachers WHERE id = teachers_me.id)) OR (round_id IS NULL AND teacher_id = teachers_me.id))";
   const inqWhere = (t) => [INQ.replace(/teachers_me\.id/g, String(Number(t.id))), t.school_id, t.id];
@@ -2489,7 +2504,7 @@ function createApp(opts = {}) {
     const [w, ...p] = inqWhere(t);
     return {
       unread: db.get(`SELECT COUNT(*) AS n FROM inquiries WHERE ${w} AND read_at IS NULL`, ...p).n,
-      items: db.all(`SELECT * FROM inquiries WHERE ${w} ORDER BY id DESC LIMIT 100`, ...p).map((q) => ({ id: q.id, who: q.who, roundTitle: q.round_title, text: q.text, at: q.created_at, read: !!q.read_at, test: q.student_key === 'preview' })),
+      items: db.all(`SELECT * FROM inquiries WHERE ${w} ORDER BY id DESC LIMIT 100`, ...p).map((q) => ({ id: q.id, who: q.who, roundTitle: q.round_title, text: q.text, at: q.created_at, read: !!q.read_at, test: q.student_key === 'preview', staff: String(q.student_key).startsWith('staff:') })),
     };
   });
   route('POST', '/api/teacher/inquiries/read', (ctx) => {
