@@ -238,3 +238,50 @@ test('자유학기를 끈 사이트: 새 묶음을 만들 수 없고, 선생님 
     assert.match(JSON.stringify(r.data), /FREE_SEMESTER_OFF/);
   } finally { close(); }
 });
+
+test('안내문을 반마다 따로: A반 학생은 A반 글, B반 학생은 B반 글만 보고, 누구인지 모르면 아무 글도 보이지 않는다', async () => {
+  const { t, session, close } = await setup({ codeOnly: true });
+  try {
+    await t('PUT', '/api/teacher/school/numbers', { students: NUMBERS });
+    const codes = (await t('POST', '/api/teacher/school/codes', { mode: 'missing' })).data.codes;
+    const codeOf = (g, c, n) => codes.find((x) => x.grade === g && x.class === c && x.number === n).code;
+    const made = await t('POST', '/api/teacher/groups', { title: '1학년 자유학기', year: 2027, terms: 2, grade: 1 });
+    const G = `/api/teacher/groups/${made.data.key}`;
+    await t('PUT', `${G}/setup`, { cohorts: [{ name: 'A', classes: [1, 2] }, { name: 'B', classes: [3, 4] }] });
+    await t('PUT', `${G}/setup`, { programs: { 주제선택: TOPICS, 진로탐색: CAREERS } });
+    const base = { authMode: 'SCHOOL', deviceLock: false, openAt: null, deadlineAt: null, contact: '' };
+    const school = (await t('GET', '/api/teacher/rounds')).data.schoolUrl.split('/s/')[1];
+    const seen = async (g, c, n) => {
+      const s = session();
+      assert.equal((await s('POST', '/api/student/portal/login', { slug: school, code: codeOf(g, c, n) })).status, 200);
+      const before = (await s('GET', `/api/public/groups/${made.data.key}`)).data;
+      await s('POST', '/api/student/enter', { slug: before.loginSlug });
+      return [before.notice, (await s('GET', `/api/public/groups/${made.data.key}`)).data.notice];
+    };
+
+    // 두 반 같이: 모두 같은 글
+    assert.equal((await t('PUT', `${G}/setup`, { settings: { ...base, notice: '모두에게', notices: null } })).status, 200);
+    assert.deepEqual(await seen(1, 1, 1), ['모두에게', '모두에게']);
+    assert.deepEqual(await seen(1, 3, 1), ['모두에게', '모두에게']);
+    assert.equal((await session()('GET', `/api/public/groups/${made.data.key}`)).data.notice, '모두에게');
+
+    // 반마다 따로
+    const split = await t('PUT', `${G}/setup`, { settings: { ...base, notice: '모두에게', notices: { A: 'A반만 보는 글', B: 'B반만 보는 글', 없는반: '버려진다' } } });
+    assert.equal(split.status, 200, JSON.stringify(split.data));
+    const g = (await t('GET', G)).data;
+    assert.deepEqual(g.group.settings.notices, { A: 'A반만 보는 글', B: 'B반만 보는 글' });
+    assert.deepEqual(await seen(1, 1, 1), ['A반만 보는 글', 'A반만 보는 글']);
+    assert.deepEqual(await seen(1, 4, 2), ['B반만 보는 글', 'B반만 보는 글']);
+    assert.equal((await session()('GET', `/api/public/groups/${made.data.key}`)).data.notice, ''); // 누구인지 모르면 어느 반 글도 내주지 않는다
+
+    // 한 반만 안내: 다른 반 칸은 비워 둔다
+    assert.equal((await t('PUT', `${G}/setup`, { settings: { ...base, notice: '', notices: { A: 'A반만 보는 글', B: '' } } })).status, 200);
+    assert.deepEqual(await seen(1, 2, 1), ['A반만 보는 글', 'A반만 보는 글']);
+    assert.deepEqual(await seen(1, 3, 2), ['', '']);
+    // 길이 제한은 반마다 그대로
+    assert.equal((await t('PUT', `${G}/setup`, { settings: { ...base, notice: '', notices: { A: '가'.repeat(601), B: '' } } })).status, 400);
+    // 다시 「두 반 같이」로 돌리면 한 글로 돌아온다
+    assert.equal((await t('PUT', `${G}/setup`, { settings: { ...base, notice: '다시 모두에게', notices: null } })).status, 200);
+    assert.deepEqual(await seen(1, 3, 2), ['다시 모두에게', '다시 모두에게']);
+  } finally { close(); }
+});

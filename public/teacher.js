@@ -466,7 +466,8 @@
     if (!card) return null;
     const strip = (t) => t.replace(/^[①-⑳]\s*/, '');
     const h = card.querySelector('h2');
-    if (h && strip(h.textContent) !== h.textContent) h.textContent = strip(h.textContent); // 번호가 없으면 그대로 둔다(제목 안의 작은 글씨를 지우지 않게)
+    if (h && h.firstChild && h.firstChild.nodeType === 3) h.firstChild.nodeValue = strip(h.firstChild.nodeValue); // 맨 앞 글자만 고친다(제목 안의 작은 글씨를 지우지 않게)
+    else if (h && strip(h.textContent) !== h.textContent) h.textContent = strip(h.textContent);
     if (card.tagName !== 'DETAILS') return card;
     const sum = card.querySelector('summary');
     const sec = el('section', { class: 'card' }, el('h2', {}, strip(sum.textContent)));
@@ -933,7 +934,7 @@
       }
     }
     preview.on = true;
-    const info = { title: G.group.title, contact: G.group.settings.contact, mode: 'FCFS', auth: G.group.settings.authMode, notice: G.group.settings.notice };
+    const info = { title: G.group.title, contact: G.group.settings.contact, mode: 'FCFS', auth: G.group.settings.authMode, notice: G.group.settings.notices && cohorts.length > 1 ? G.group.settings.notices[cohort.name] || '' : G.group.settings.notice }; // 반마다 따로면 미리보기에서 고른 반의 글
     showPreview('group', groupPayload(info, slots), draftPreview);
   }
 
@@ -955,9 +956,9 @@
     if (!G.group.cohorts.some((c) => c.name === previewCohort)) previewCohort = G.group.cohorts[0].name;
     const ready = G.checks.every((c) => c.ok);
     mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, (title, year, grade) => saveSetup({ title, year, grade })), box,
-      el('section', { class: 'card next no-print' },
-        el('ul', { class: 'checks' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text))),
-        el('button', { class: 'primary big', disabled: !ready, onclick: action(box, async () => {
+      el('section', { class: 'card next start-row no-print' },
+        el('ul', { class: 'checks plain' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text))),
+        el('button', { class: 'primary start-btn', disabled: !ready, onclick: action(box, async () => {
           await ask(`시간대 ${list.length}개의 접수를 모두 시작할까요?\n학생은 QR 하나로 들어와 한 화면에서 자기 반의 수업을 고릅니다.\n자리는 먼저 신청한 순서로 정해지고, 정원이 찬 수업은 고를 수 없습니다.`, '접수 시작');
           for (const r of list) {
             try { await api('POST', `/api/teacher/rounds/${r.id}/open`, {}); } catch (e) { e.message = `${r.slotLabel} — ${e.message}`; throw e; }
@@ -1081,12 +1082,11 @@
   function groupRosterCard() {
     if (G.group.settings.authMode === 'SCHOOL') {
       const many = G.group.cohorts.length > 1;
-      return el('section', { class: 'card' }, el('h2', {}, `② 명부 · ${G.roster.count}명`),
+      const open = el('button', { class: 'mini gray', type: 'button', title: `학교 설정의 ${gradeName(G.group.grade)} 학번을 그대로 씁니다`, onclick: () => { location.hash = 'school'; renderSchool(); } }, '학교 설정');
+      return el('section', { class: 'card' }, el('div', { class: 'lessons-head' }, el('h2', { class: 'lessons-title' }, '② 명부', el('small', {}, `${G.roster.count}명`)), open),
         G.roster.count
-          ? el('div', { class: 'banner ok' }, many ? G.group.cohorts.map((c) => `${c.name}반 ${cohortSize(c)}명`).join(' · ') : G.roster.classes.map(([n, k]) => `${n}반 ${k}명`).join(' · '))
-          : el('div', { class: 'banner warn' }, `학교 설정에 ${gradeName(G.group.grade)} 학번이 없습니다`),
-        el('p', { class: 'muted' }, `학교 설정의 ${gradeName(G.group.grade)} 학번을 그대로 씁니다`),
-        el('p', {}, el('button', { class: 'gray', onclick: () => { location.hash = 'school'; renderSchool(); } }, '학교 설정 열기')));
+          ? el('p', { class: 'roster-line' }, many ? G.group.cohorts.map((c) => `${c.name}반 ${cohortSize(c)}명`).join(' · ') : G.roster.classes.map(([n, k]) => `${n}반 ${k}명`).join(' · '))
+          : el('div', { class: 'banner warn' }, `학교 설정에 ${gradeName(G.group.grade)} 학번이 없습니다`));
     }
     const card = rosterCard({ count: G.roster.count, save: (csv) => saveSetup({ csv }) });
     if (G.roster.count) {
@@ -1332,7 +1332,6 @@
     const note = el('input', { type: 'text', id: 'gdNote', maxlength: '60', value: x.note || '', placeholder: '입학식 날 · 신청코드는 그날 받습니다' });
     const on = x.guideAt || x.trialAt;
     return el('section', { class: 'card' }, el('h2', {}, `⑥ 안내 · 연습${on ? ` · ${[x.guideAt ? `안내 ${fmtShort(x.guideAt)}` : null, x.trialAt ? `연습 ${fmtShort(x.trialAt)}` : null].filter(Boolean).join(' · ')}` : ''}`),
-      el('p', { class: 'muted' }, '접수 전에 프로그램을 보여 주고 연습을 열어 줍니다. 연습은 저장되지 않습니다.'),
       el('div', { class: 'row' }, el('div', { class: 'grow' }, el('label', { for: 'gdGuide' }, '프로그램 안내 여는 시각'), guideAt), el('div', { class: 'grow' }, el('label', { for: 'gdTrial' }, '연습 여는 시각'), trialAt)),
       el('label', { for: 'gdNote' }, '실제 신청 안내 · 선택'), note,
       box,
@@ -1356,19 +1355,29 @@
     const contact = el('input', { type: 'text', id: 'gContact', value: s.contact || '', maxlength: '100' });
     const notice = el('textarea', { id: 'gNotice', rows: '4', maxlength: '600' });
     notice.value = s.notice || '';
+    // 안내문: 두 반에 같은 글 또는 반마다 다른 글(한 반만 안내하려면 다른 반 칸을 비워 둔다)
+    const cs = G.group.cohorts, split = { on: cs.length > 1 && !!s.notices };
+    const each = new Map(cs.map((x) => { const a = el('textarea', { rows: '4', maxlength: '600', 'aria-label': `${x.name}반 안내문`, placeholder: '비워 두면 이 반에는 안내문이 없습니다' }); a.value = (s.notices && s.notices[x.name]) || ''; return [x.name, a]; }));
+    const noticeBox = el('div', { class: 'notice-box' });
+    const drawNotice = () => noticeBox.replaceChildren(...[
+      cs.length > 1 ? el('div', { class: 'lf-group notice-pick', role: 'group', 'aria-label': '안내문 나누기' }, [[false, '두 반 같이'], [true, '반마다 따로']].map(([v, l]) => el('button', { type: 'button', class: 'lf' + (split.on === v ? ' on' : ''), 'aria-pressed': split.on === v ? 'true' : 'false', onclick: () => {
+        if (v && !split.on) for (const a of each.values()) if (!a.value) a.value = notice.value; // 처음 나눌 때는 같이 쓰던 글을 두 칸에 옮겨 둔다
+        split.on = v; drawNotice(); } }, l))) : null,
+      split.on ? el('div', { class: 'notice-each' }, cs.map((x) => el('div', {}, el('span', { class: 'notice-who' }, `${x.name}반`), each.get(x.name)))) : notice].filter(Boolean));
+    drawNotice();
     const cohortPick = G.group.cohorts.length > 1 ? el('select', { id: 'gPreview', onchange: (ev) => { previewCohort = ev.target.value; draftPreview(); } },
       G.group.cohorts.map((c) => el('option', { value: c.name, selected: c.name === previewCohort }, `${c.name}반 학생 화면`))) : null;
     return el('section', { class: 'card' }, el('h2', {}, `⑤ 설정 · ${s.authMode === 'PIN' ? '입장 번호' : s.authMode === 'SCHOOL' ? '학교 신청코드' : '학번+이름'}${s.deadlineAt ? ` · 마감 ${fmtShort(s.deadlineAt)}` : ''}`),
-      el('label', { for: 'gAuth' }, '입장 방법'), mode,
+      teacher.codeOnly ? null : [el('label', { for: 'gAuth' }, '입장 방법'), mode],
       s.authMode === 'PIN' && s.entryPin ? el('div', { class: 'pin' }, el('span', { class: 'muted' }, '입장 번호'), el('b', {}, s.entryPin)) : null,
-      el('label', { class: 'inline' }, lock, '처음 접속한 기기에서만 신청'),
+      !teacher.codeOnly || s.deviceLock ? el('label', { class: 'inline' }, lock, '처음 접속한 기기에서만 신청') : null,
       el('div', { class: 'row' }, el('div', { class: 'grow' }, el('label', { for: 'gOpen' }, '시작 시각 · 선택'), openAt), el('div', { class: 'grow' }, el('label', { for: 'gDeadline' }, '마감 시각 · 선택'), deadline)),
       el('label', { for: 'gContact' }, '문의처'), contact,
-      el('label', { for: 'gNotice' }, '학생 안내문'), notice,
+      el('label', { for: 'gNotice' }, '학생 안내문'), noticeBox,
       cohortPick ? [el('label', { for: 'gPreview' }, '미리보기에서 볼 반'), cohortPick] : null,
       box,
       el('p', {}, el('button', { onclick: action(box, async () => {
-        await saveSetup({ settings: { authMode: mode.value, deviceLock: lock.checked, openAt: fromLocalInput(openAt.value), deadlineAt: fromLocalInput(deadline.value), contact: contact.value, notice: notice.value } });
+        await saveSetup({ settings: { authMode: mode.value, deviceLock: lock.checked, openAt: fromLocalInput(openAt.value), deadlineAt: fromLocalInput(deadline.value), contact: contact.value, notice: notice.value, notices: split.on ? Object.fromEntries([...each].map(([k, a]) => [k, a.value])) : null } });
         await renderRounds();
       }) }, '저장')));
   }

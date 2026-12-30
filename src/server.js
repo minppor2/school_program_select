@@ -1464,7 +1464,7 @@ function createApp(opts = {}) {
       db.run(`UPDATE rounds SET year = ?, title = ?, group_title = ?, group_sort = ?, slot_label = ?, slot_area = ?, slot_term = ?, slot_col = ?, avoid = '[]',
               auth_mode = ?, device_lock = ?, entry_pin = ?, deadline_at = ?, open_at = ?, contact = ?, notice = ? WHERE id = ?`,
         g.year, `${g.title} · ${w.label}`, g.title, i, w.label, w.area, w.term, w.col,
-        s.authMode, s.deviceLock ? 1 : 0, s.entryPin, s.deadlineAt, s.openAt, s.contact, s.notice, id);
+        s.authMode, s.deviceLock ? 1 : 0, s.entryPin, s.deadlineAt, s.openAt, s.contact, s.notices && cfg.cohorts.length > 1 ? String(s.notices[w.cohort.name] || '') : s.notice, id);
       // 이름이 같은 프로그램은 번호를 유지한다
       const names = new Map(db.all('SELECT id, name FROM programs WHERE round_id = ?', id).map((p) => [p.name, p.id]));
       w.programs.forEach((p, j) => {
@@ -1563,7 +1563,17 @@ function createApp(opts = {}) {
         const notice = String(s.notice == null ? '' : s.notice).split(String.fromCharCode(13)).join('').trim();
         if (notice.length > 600) throw bad('안내문은 600자 이내로 적어 주세요.');
         const pin = s.authMode === 'PIN' ? (cfg.settings.entryPin && !s.newPin ? cfg.settings.entryPin : String(crypto.randomInt(10000)).padStart(4, '0')) : cfg.settings.entryPin;
-        cfg.settings = { authMode: s.authMode, deviceLock: !!s.deviceLock, entryPin: pin, deadlineAt, openAt, contact: text(s.contact, 100, '문의처'), notice };
+        // 반마다 다른 안내문: { 반 이름: 글 }. 없는 반 이름은 버리고, 한 반만 적어도 된다(빈 칸인 반에는 안내문이 없다)
+        let notices = null;
+        if (s.notices && typeof s.notices === 'object' && cfg.cohorts.length > 1) {
+          notices = {};
+          for (const c of cfg.cohorts) {
+            const v = String(s.notices[c.name] == null ? '' : s.notices[c.name]).split(String.fromCharCode(13)).join('').trim();
+            if (v.length > 600) throw bad('안내문은 600자 이내로 적어 주세요.');
+            notices[c.name] = v;
+          }
+        }
+        cfg.settings = { authMode: s.authMode, deviceLock: !!s.deviceLock, entryPin: pin, deadlineAt, openAt, contact: text(s.contact, 100, '문의처'), notice, notices };
       }
       { // 없는 프로그램이나 자기 자신을 가리키는 중복 불가는 지운다(이름을 바꾸거나 지운 경우)
         const known = new Set(AREAS.flatMap((a) => cfg.programs[a].map((p) => normName(p.name))));
@@ -2171,7 +2181,7 @@ function createApp(opts = {}) {
       }
       const view = groupView(s, rounds, twins);
       for (const slot of view.slots) if (slot.status === 'open') { slot.claim = null; slot.byTeacher = false; }
-      return { kind: 'group', portal, pkey: first.group_key, info: { title: first.group_title, contact: first.contact, mode: first.group_mode, solo: isSolo(first), auth: studentAuth(first.auth_mode), notice: first.notice || '' }, view };
+      return { kind: 'group', portal, pkey: first.group_key, info: { title: first.group_title, contact: first.contact, mode: first.group_mode, solo: isSolo(first), auth: studentAuth(first.auth_mode), notice: groupNotice(rounds, s) }, view };
     }
     const pub = publicRound(first);
     const all = programsOf(first.id);
@@ -3369,6 +3379,14 @@ function createApp(opts = {}) {
 
 
   // 자유학기 묶음의 학생 첫 화면: 시간대 목록. 들어와 있는 학생에게는 시간대마다 냈는지·어디에 배정됐는지도 알려 준다.
+  /** 묶음 안내문: 학생이 누구인지 알면 그 학생 반(명부에 든 시간대)의 글, 모르면 모든 시간대의 글이 같을 때만 */
+  function groupNotice(rounds, who) {
+    if (who) {
+      const r = rounds.find((x) => db.get('SELECT 1 AS x FROM students WHERE round_id = ? AND grade = ? AND class = ? AND number = ?', x.id, who.grade, who.class, who.number));
+      if (r) return r.notice || '';
+    }
+    return rounds.every((x) => (x.notice || '') === (rounds[0].notice || '')) ? rounds[0].notice || '' : '';
+  }
   route('GET', '/api/public/groups/:key', (ctx) => {
     const rounds = groupRounds(ctx.params.key);
     if (!rounds.length) throw new HttpError(404, 'NOT_FOUND', '모집을 찾을 수 없습니다. QR을 다시 확인해 주세요.');
@@ -3378,7 +3396,7 @@ function createApp(opts = {}) {
       title: rounds[0].group_title,
       schoolName: db.get('SELECT name FROM schools WHERE id = ?', rounds[0].school_id).name,
       contact: rounds[0].contact,
-      mode: rounds[0].group_mode, solo: isSolo(rounds[0]), auth: studentAuth(rounds[0].auth_mode), codeOnly: rounds[0].auth_mode === 'SCHOOL', notice: rounds[0].notice || '', loginSlug: rounds[0].slug,
+      mode: rounds[0].group_mode, solo: isSolo(rounds[0]), auth: studentAuth(rounds[0].auth_mode), codeOnly: rounds[0].auth_mode === 'SCHOOL', notice: groupNotice(rounds, inGroup ? s : portalStudent(ctx.req, rounds[0].school_id)), loginSlug: rounds[0].slug,
       schoolSlug: schoolSlug(rounds[0].school_id),
       trialClaim: !!db.get('SELECT trial_claim FROM schools WHERE id = ?', rounds[0].school_id).trial_claim, // 체험: 공통 화면에서 번호를 받아 들어온다
       student: inGroup ? { grade: s.grade, class: s.class, number: s.number, name: s.name } : null,
