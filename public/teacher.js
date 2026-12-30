@@ -3662,6 +3662,7 @@
         el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', onclick: send('preview') }, '미리 확인'),
         at.published ? el('button', { id: 'fsSend', class: 'primary big', onclick: send('apply') }, '지금 보내기') : null) : null,
       link.keySet && !at.published ? el('p', { class: 'muted small' }, '미리 확인은 자유학기 사이트에 아무것도 남기지 않습니다. 결과를 공개하면 저절로 보냅니다.') : null,
+      link.keySet && at.published ? el('p', { class: 'muted small' }, '다시 보내면 찜콩 기준으로 맞춥니다. 찜콩에 없는 배정은 자유학기 사이트에서 빠집니다.') : null,
       box, result,
       link.canEdit ? el('details', { class: 'link-set', open: !link.keySet }, el('summary', {}, '연결 설정'),
         el('label', { for: 'fsUrl' }, '자유학기 사이트 주소'), url,

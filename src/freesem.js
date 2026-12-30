@@ -140,6 +140,11 @@ function notesOf(summary) {
   // 받는 쪽 명부에 없던 학번은 그쪽에서 학생으로 만들어진다(이름은 찜콩 서버에 없으므로 학번이 이름 자리에 들어간다)
   const fresh = n(s.newStudents);
   if (fresh) out.push(`새 학생 ${fresh.toLocaleString('ko-KR')}명: 학번으로 만들어집니다 · 이름은 자유학기 사이트에 명부를 붙여 넣으면 채워집니다`);
+  // 찜콩 기준으로 맞춘다: 찜콩이 보낸 시간에 있는데 찜콩에는 없는 배정은 받는 쪽에서 빠진다
+  const gone = n(s.removes);
+  if (gone) out.push(`찜콩에 없는 배정 ${gone.toLocaleString('ko-KR')}건: 자유학기 사이트에서 빠집니다(그 출결 기록도 함께)`);
+  const empty = n(s.emptyCourses);
+  if (empty) out.push(`배정이 0명인 강좌 ${empty.toLocaleString('ko-KR')}개가 자유학기 사이트에 남아 있습니다 · 필요 없으면 그쪽에서 지웁니다`);
   const count = [['학생', n(s.students), '명'], ['프로그램', n(s.programs), '개'], ['강좌', n(s.courses), '개'], ['배정', n(s.enrolls), '건']].filter((x) => x[1] !== null).map((x) => `${x[0]} ${x[1].toLocaleString('ko-KR')}${x[2]}`);
   return { count: count.join(' · '), notes: out, warnings: lines(s.warnings).slice(0, 30) };
 }

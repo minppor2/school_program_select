@@ -222,7 +222,7 @@ async function toReview(t, key) {
 }
 
 test('공개하기 전에도 미리 확인할 수 있다: 받는 쪽 요약과 경고를 보여 주고, 기록도 전송도 남기지 않는다', async () => {
-  const summary = { students: 8, newStudents: 8, programs: 4, courses: 4, enrolls: 16, groups: ['A 1~2반'], times: [{ label: '주제선택', times: ['A 월 2·3교시'] }, { label: '진로탐색', times: ['A 수 2·3교시'] }, { label: 7, times: 'x' }], warnings: ['주제선택에 이미 등록된 강좌의 수업 시간이 파일대로 바뀝니다.'] };
+  const summary = { students: 8, newStudents: 8, removes: 3, programs: 4, courses: 4, enrolls: 16, groups: ['A 1~2반'], times: [{ label: '주제선택', times: ['A 월 2·3교시'] }, { label: '진로탐색', times: ['A 수 2·3교시'] }, { label: 7, times: 'x' }], warnings: ['주제선택에 이미 등록된 강좌의 수업 시간이 파일대로 바뀝니다.'] };
   const r = await receiver((body) => [200, body.mode === 'preview' ? { ok: true, summary, failed: [] } : { ok: true, message: '반영', summary }]);
   const { session, close } = await setup();
   try {
@@ -236,7 +236,7 @@ test('공개하기 전에도 미리 확인할 수 있다: 받는 쪽 요약과 �
     assert.ok(sent.body.rows.every((x) => x.cohort === '' && !('name' in x))); // 반을 나누지 않은 묶음은 반 묶음을 비워 보낸다
     assert.deepEqual([pre.ok, pre.preview, pre.rows], [true, true, 16]);
     assert.equal(pre.text, '보낼 수 있습니다 · 학생 8명 · 프로그램 4개 · 강좌 4개 · 배정 16건');
-    assert.deepEqual(pre.notes, ['반 묶음: A · 1~2반', '주제선택: A 월 2·3교시', '진로탐색: A 수 2·3교시', '새 학생 8명: 학번으로 만들어집니다 · 이름은 자유학기 사이트에 명부를 붙여 넣으면 채워집니다']); // 모양이 이상한 줄은 버린다 · 명부에 없던 학번은 받는 쪽에서 학생이 된다
+    assert.deepEqual(pre.notes, ['반 묶음: A · 1~2반', '주제선택: A 월 2·3교시', '진로탐색: A 수 2·3교시', '새 학생 8명: 학번으로 만들어집니다 · 이름은 자유학기 사이트에 명부를 붙여 넣으면 채워집니다', '찜콩에 없는 배정 3건: 자유학기 사이트에서 빠집니다(그 출결 기록도 함께)']); // 모양이 이상한 줄은 버린다 · 명부에 없던 학번은 받는 쪽에서 학생이 된다
     assert.deepEqual(pre.warnings, summary.warnings);
     assert.equal((await t('GET', `/api/teacher/groups/${key}/freesem`)).data.last, null);
     const real = (await t('POST', `/api/teacher/groups/${key}/freesem`, {})).data; // 실제 전송은 공개한 뒤에만
