@@ -951,7 +951,7 @@
       return mount(root, topBar(true), el('h1', {}, G.group.title), box, groupCard(list), seats);
     }
     draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
-    sessionDraws = [];
+    sessionDraws = []; sessionSums = [];
     if (!G.group.cohorts.some((c) => c.name === previewCohort)) previewCohort = G.group.cohorts[0].name;
     const ready = G.checks.every((c) => c.ok);
     mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, (title, year, grade) => saveSetup({ title, year, grade })), box,
@@ -1120,6 +1120,37 @@
   }
   let sessionDraws = []; // 수업 표(주제선택·진로탐색)를 다시 그리는 함수들: 한쪽에서 고른 중복 불가가 다른 쪽에도 바로 보인다
   const drawSessions = () => { for (const f of sessionDraws) f(); };
+  let sessionSums = []; // 두 표의 경고 줄을 함께 고친다(장소 겹침은 주제선택과 진로탐색 사이에서도 생긴다)
+  const lessonFilter = new Map(); // 묶음|영역 → { term, day }: 표를 다시 그려도 걸러 보기가 풀리지 않는다
+  const DAYS = '월화수목금토일';
+  /** 「월2,3」 → { day: '월', periods: Set(2,3) }. 읽지 못하면 글자 그대로 견준다 */
+  const timeParts = (v) => {
+    const s = String(v || '').replace(/\s+/g, ''), day = DAYS.includes(s[0]) ? s[0] : '';
+    const periods = new Set();
+    for (const part of s.slice(day ? 1 : 0).replace(/요일|교시/g, '').split(/[,·.]/)) {
+      const m = /^(\d+)(?:[-~](\d+))?$/.exec(part);
+      if (!m) continue;
+      for (let n = Number(m[1]); n <= Number(m[2] || m[1]) && n <= 20; n++) periods.add(n);
+    }
+    return { day, periods, raw: s };
+  };
+  /** 같은 시간에 같은 장소를 쓰는 수업들: [{ place, term, time, rows }] (기가 「전체」인 수업은 모든 기와 겹친다) */
+  function placeClashes() {
+    const rows = allRows().filter((p) => String(p.name || '').trim() && nameKey(p.place) && String(p.time || '').trim()).map((p) => ({ p, t: timeParts(p.time) }));
+    const hit = (a, b) => (a.t.day || b.t.day || a.t.periods.size || b.t.periods.size) ? a.t.day === b.t.day && (a.t.periods.size && b.t.periods.size ? [...a.t.periods].some((n) => b.t.periods.has(n)) : a.t.raw === b.t.raw) : a.t.raw === b.t.raw;
+    const out = [], terms = G.group.terms > 1 ? Array.from({ length: G.group.terms }, (_, k) => k + 1) : [0];
+    for (const term of terms) {
+      const here = rows.filter((x) => !term || !x.p.term || x.p.term === term), seen = new Set();
+      for (const a of here) {
+        if (seen.has(a)) continue;
+        const same = here.filter((b) => b !== a && nameKey(b.p.place) === nameKey(a.p.place) && hit(a, b));
+        if (!same.length) continue;
+        const pack = [a, ...same]; for (const x of pack) seen.add(x);
+        out.push({ place: String(a.p.place).trim(), term, time: String(a.p.time).trim(), rows: pack.map((x) => x.p) });
+      }
+    }
+    return out;
+  }
 
   /** ③④ 수업 표: 한 줄이 수업 하나. 프로그램 이름만 있어도 저장된다(요일·교시와 정원은 접수 전까지 채운다) */
   function sessionsCard(area, mark) {
@@ -1140,6 +1171,10 @@
       await renderRounds();
     };
     const body = el('tbody', {});
+    const fkey = `${G.group.key}|${area}`;
+    if (!lessonFilter.has(fkey)) lessonFilter.set(fkey, { term: 0, day: '' });
+    const filt = lessonFilter.get(fkey), filters = el('div', { class: 'lesson-filter no-print' }), count = el('small', {});
+    const placeBox = new Map(); // 수업 → 장소 칸
     const sums = el('div', { class: 'sums' });
     let sumsOpen = false;
     const ready = (p) => String(p.name || '').trim() && String(p.time || '').trim() && Number.isInteger(p.capacity);
@@ -1158,6 +1193,14 @@
           }
         }
       }
+      // 같은 시간에 같은 장소: 이 표의 수업이 낀 것만 적는다(상대가 다른 표에 있어도 적는다)
+      const bad = new Set();
+      for (const k of placeClashes()) {
+        if (!k.rows.some((p) => rows.includes(p))) continue;
+        for (const p of k.rows) bad.add(p);
+        lines.push({ ok: false, text: `장소 겹침 · ${k.term ? k.term + '기 ' : ''}${k.time} ${k.place} · ${k.rows.map((p) => p.name).join(' · ')}` });
+      }
+      for (const [p, box] of placeBox) { box.classList.toggle('dup-place', bad.has(p)); box.title = bad.has(p) ? '같은 시간에 이 장소를 쓰는 수업이 또 있습니다' : ''; }
       // 고칠 곳만 눈에 띄게 적고, 문제없는 줄은 한 줄로 접어 둔다(펼치면 보인다)
       const good = lines.filter((l) => l.ok).map((l) => l.text), packs = clashPacks().packs.map((names) => names.join(' · '));
       const more = good.length || packs.length ? el('details', { class: 'sum-more', open: sumsOpen }, el('summary', {}, [good.length ? `정원 충분 ${good.length}곳` : null, packs.length ? `중복 불가 묶음 ${packs.length}개` : null].filter(Boolean).join(' · ')),
@@ -1166,7 +1209,20 @@
       if (more) more.addEventListener('toggle', () => { sumsOpen = more.open; });
       sums.replaceChildren(...lines.filter((l) => !l.ok).map((l) => el('div', { class: 'sum-line warn' }, l.text)), ...(more ? [more] : []));
     };
-    const changed = () => { drawSums(); draftPreview(); };
+    sessionSums.push(drawSums);
+    const changed = () => { for (const f of sessionSums) f(); draftPreview(); };
+    const dayOf = (p) => timeParts(p.time).day;
+    const shown = (p) => !String(p.time || '').trim() && !String(p.name || '').trim() ? true : (!filt.term || !p.term || p.term === filt.term) && (!filt.day || !String(p.time || '').trim() || dayOf(p) === filt.day);
+    /** 걸러 보기: 기와 요일. 고르면 그 수업만 보인다(빈 줄과 요일을 아직 안 적은 줄은 늘 보인다) */
+    const drawFilters = () => {
+      const days = [...DAYS].filter((d) => rows.some((p) => dayOf(p) === d));
+      if (filt.day && !days.includes(filt.day)) filt.day = '';
+      const pick = (label, list, key) => list.length > 1 ? el('span', { class: 'lf-group', role: 'group', 'aria-label': `${label} 걸러 보기` }, el('span', { class: 'lf-label' }, label),
+        [['', '전체'], ...list].map(([v, l]) => el('button', { type: 'button', class: 'lf' + ((filt[key] || '') === v ? ' on' : ''), 'aria-pressed': (filt[key] || '') === v ? 'true' : 'false', onclick: () => { filt[key] = v; draw(); } }, l))) : null;
+      filters.replaceChildren(...[multi ? pick('기', Array.from({ length: G.group.terms }, (_, k) => [k + 1, String(k + 1)]), 'term') : null, pick('요일', days.map((d) => [d, d]), 'day')].filter(Boolean));
+      const n = rows.filter((p) => String(p.name || '').trim()).length, m = rows.filter((p) => String(p.name || '').trim() && shown(p)).length;
+      count.textContent = filt.term || filt.day ? `${m} / ${n}개` : `${n}개`;
+    };
     /** 중복 불가 넣기·빼기: 이름이 같은 줄 모두에, 그리고 상대 프로그램 쪽에도 똑같이 적는다 */
     const link = (p, other, on) => {
       const set = (name, target) => { for (const x of allRows()) if (nameKey(x.name) === nameKey(name)) { x.clash = (x.clash || []).filter((n) => nameKey(n) !== nameKey(target)); if (on) x.clash.push(target); } };
@@ -1193,7 +1249,11 @@
           el('option', { value: '' }, '+'), options.map((n) => el('option', { value: n }, n))));
     };
     const draw = () => {
+      if (filt.term === '') filt.term = 0;
+      placeBox.clear();
+      drawFilters();
       body.replaceChildren(...rows.map((p, i) => {
+        if (!shown(p)) return null;
         const inp = (key, ph, type = 'text') => el('input', { type, inputmode: type === 'number' ? 'numeric' : null, value: p[key] == null ? '' : String(p[key]), placeholder: ph, 'aria-label': ph,
           oninput: (ev) => { if (key === 'name') rename(p, ev.target.value); else p[key] = type === 'number' ? intOrNull(ev.target.value) : ev.target.value; changed(); },
           onchange: key === 'name' ? () => drawSessions() : null });
@@ -1201,9 +1261,9 @@
           el('td', {}, inp('name', '프로그램')),
           el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name, title: cohortLabel(c, k) }, c.name))) : el('span', { class: 'muted cohort-all' }, '전체')),
           clashCell(p),
-          el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, inp('place', '장소')),
+          el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, (() => { const b = inp('place', '장소'); placeBox.set(p, b); return b; })()),
           el('td', {}, el('button', { class: 'row-del', type: 'button', 'aria-label': `${p.name || '이 줄'} 삭제`, title: '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '×')));
-      }));
+      }).filter(Boolean));
       changed();
     };
     sessionDraws.push(draw);
@@ -1234,7 +1294,7 @@
     const paste = el('textarea', { rows: '5', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구 1기\t월2,3\tA\t20\t과학실1\t1\n생태세밀화 탐구 2기\t월2,3\tA\t20\t과학실1\t2' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
     draw();
     const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
-    return el('section', { class: 'card' }, el('h2', { class: 'lessons-title' }, area, el('small', {}, `${G.group.programs[area].length}개`)),
+    return el('section', { class: 'card' }, el('div', { class: 'lessons-head' }, el('h2', { class: 'lessons-title' }, area, count), filters),
       many ? null : el('div', { class: 'row cohort-split' }, el('span', { class: 'grow' }, '앞반·뒷반 프로그램이 다른가요?'), el('button', { class: 'gray', onclick: action(box, split) }, '앞반·뒷반 나누기')),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
         el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], [[many ? el('span', { class: 'th-key' }, cohorts.map((x) => `${x.name} ${x.classes.length ? showClasses(x.classes) + '반' : '학급 없음'}`).join(' · ')) : null, '반'], 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),

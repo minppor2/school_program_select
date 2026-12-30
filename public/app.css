@@ -1723,3 +1723,14 @@ table.edit.lessons th { vertical-align: bottom; }
 table.edit.lessons th.c-cohort { overflow: visible; white-space: nowrap; }
 table.edit.lessons .th-key { display: block; margin-bottom: 3px; font-size: 0.72rem; font-weight: 400; color: #a3aeaa; }
 body.teacher .card h2.lessons-title small { display: inline-block; margin-left: 8px; font-size: 0.8rem !important; font-weight: 500 !important; color: var(--muted) !important; }
+
+/* ── v135: 수업 표 걸러 보기(기 · 요일) · 같은 시간 같은 장소 경고 ── */
+.lessons-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 12px; }
+.lessons-head h2.lessons-title { margin: 0; }
+.lesson-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.lf-group { display: inline-flex; align-items: center; gap: 2px; }
+.lf-label { margin-right: 4px; font-size: 0.78rem; color: var(--muted); }
+body.teacher button.lf, button.lf { min-height: 0; height: 26px; min-width: 30px; padding: 0 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font-size: 0.82rem; font-weight: 600; box-shadow: none; }
+body.teacher button.lf:hover:not(:disabled), button.lf:hover:not(:disabled) { background: var(--bg); color: var(--ink); }
+body.teacher button.lf.on, button.lf.on { background: var(--brand-soft); color: var(--brand-press); }
+body.teacher table.edit.lessons td input.dup-place, table.edit.lessons td input.dup-place { border-color: var(--sun); background: var(--sun-soft); }
