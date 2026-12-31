@@ -1866,3 +1866,15 @@ table.cd { width: 100%; }
 table.cd th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.85rem; padding: 4px 8px; }
 table.cd td { padding: 6px 8px; }
 table.cd td.code { font-family: ui-monospace, Consolas, monospace; font-weight: 700; letter-spacing: 0.06em; }
+
+/* ── v152: QR 창 위의 세 단계 아이콘(학번 · 결번 → 개인 QR 쪽지 → 공통 QR) ── */
+.prep-steps { display: flex; align-items: stretch; justify-content: center; gap: 6px; margin: 0 0 12px; }
+body.teacher button.prep-step, button.prep-step { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 8px; border-radius: 12px; border: 1px solid var(--line); background: #fff; color: var(--ink); font-size: 0.82rem; font-weight: 600; box-shadow: none; }
+body.teacher button.prep-step:hover:not(:disabled), button.prep-step:hover:not(:disabled) { border-color: var(--brand); background: var(--brand-tint); }
+body.teacher button.prep-step.on, button.prep-step.on { border-color: var(--brand); background: var(--brand-tint); opacity: 1; color: var(--brand-press); }
+.prep-n { position: absolute; left: 8px; top: 6px; font-size: 0.72rem; color: var(--muted); font-weight: 700; }
+.prep-ico { display: block; width: 26px; height: 26px; background: center / contain no-repeat; }
+.prep-arrow { align-self: center; color: var(--muted); font-size: 1.1rem; }
+.icon-roll { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f2d2a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3.500' width='14' height='17' rx='2'/%3E%3Cpath d='M9 8h6M9 12h6M9 16h3'/%3E%3C/svg%3E"); }
+.icon-slip { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f2d2a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.500a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.500 2.500 0 0 0 0 5v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2.500 2.500 0 0 0 0-5z'/%3E%3Crect x='9' y='9' width='2.500' height='2.500'/%3E%3Cpath d='M14 9.500h1.500M14 13.500h1.500M9.500 14.500h2'/%3E%3C/svg%3E"); }
+.icon-qr-dark { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f2d2a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.500' y='3.500' width='6.500' height='6.500' rx='1'/%3E%3Crect x='14' y='3.500' width='6.500' height='6.500' rx='1'/%3E%3Crect x='3.500' y='14' width='6.500' height='6.500' rx='1'/%3E%3Cpath d='M14.500 14.500h2.500v2.500M20.500 14.500v0M14.500 20.500h0M20.500 18v2.500H18'/%3E%3C/svg%3E"); }
