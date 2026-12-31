@@ -1213,24 +1213,27 @@
   function structureCard() {
     const box = msgBox();
     const terms = el('select', { id: 'gTerms' }, [1, 2, 3, 4].map((n) => el('option', { value: String(n), selected: n === G.group.terms }, `${n}기`)));
-    let rows = G.group.cohorts.map((c) => ({ name: c.name, classes: showClasses(c.classes) }));
+    let rows = G.group.cohorts.map((c) => ({ name: c.name, classes: showClasses(c.classes), times: Object.fromEntries(AREAS.map((a) => [a, [...((c.times && c.times[a]) || [])]])) }));
+    const noTimes = () => Object.fromEntries(AREAS.map((a) => [a, []]));
     const body = el('div', {});
     const draw = () => body.replaceChildren(...rows.map((c, i) => el('div', { class: 'row cohort' },
       el('input', { type: 'text', value: c.name, placeholder: '반 이름', 'aria-label': '반 이름', maxlength: '10', oninput: (ev) => { c.name = ev.target.value; } }),
       el('div', { class: 'grow' }, el('input', { type: 'text', value: c.classes, placeholder: rows.length > 1 ? '학급 · 예: 1~4' : '모든 학급', 'aria-label': '학급', oninput: (ev) => { c.classes = ev.target.value; } })),
-      rows.length > 1 ? el('button', { class: 'mini danger', onclick: () => { rows.splice(i, 1); draw(); } }, '삭제') : null)));
+      rows.length > 1 ? el('button', { class: 'mini danger', onclick: () => { rows.splice(i, 1); draw(); } }, '삭제') : null,
+      el('div', { class: 'cohort-times' }, AREAS.map((a) => el('span', { class: 'ct-area', role: 'group', 'aria-label': `${c.name} ${a} 수업 시간` }, el('span', { class: 'ct-name' }, a),
+        TIME_CHOICES.map((t) => { const on = c.times[a].includes(t); return el('button', { type: 'button', class: 'ct' + (on ? ' on' : ''), 'aria-pressed': on ? 'true' : 'false', onclick: () => { c.times[a] = on ? c.times[a].filter((x) => x !== t) : TIME_CHOICES.filter((x) => x === t || c.times[a].includes(x)); draw(); } }, t); })))))));
     draw();
     return el('section', { class: 'card' }, el('h2', {}, `① 구성 · ${G.group.terms}기 · ${G.group.cohorts.length > 1 ? G.group.cohorts.map((c) => `${c.name}반 ${showClasses(c.classes)}`).join(', ') : '반 나누지 않음'}`),
       el('label', { for: 'gTerms' }, '기 수'), terms,
-      el('label', {}, '반 나누기'), body,
+      el('label', {}, '반 나누기 · 수업 시간'), body,
       el('div', { class: 'row' }, el('button', { class: 'gray', onclick: () => {
-        if (rows.length === 1 && rows[0].name === '전체') rows = [{ name: 'A', classes: '' }, { name: 'B', classes: '' }];
-        else rows.push({ name: 'ABCDEF'[rows.length] || '', classes: '' });
+        if (rows.length === 1 && rows[0].name === '전체') rows = [{ name: 'A', classes: '', times: rows[0].times }, { name: 'B', classes: '', times: noTimes() }];
+        else rows.push({ name: 'ABCDEF'[rows.length] || '', classes: '', times: noTimes() });
         draw();
       } }, rows.length === 1 ? '반 나누기 (A·B)' : '+ 반 추가')),
       box,
       el('p', {}, el('button', { onclick: action(box, async () => {
-        await saveSetup({ terms: Number(terms.value), cohorts: rows.map((c) => ({ name: c.name.trim(), classes: parseClasses(c.classes) })) });
+        await saveSetup({ terms: Number(terms.value), cohorts: rows.map((c) => ({ name: c.name.trim(), classes: parseClasses(c.classes), times: c.times })) });
         await renderRounds();
       }) }, '저장')));
   }
@@ -1477,6 +1480,20 @@
           el('option', { value: '' }, '+'), options.map((n) => el('option', { value: n }, n))));
     };
     /** 장소 목록: 이 묶음 학년의 학급(1-1 …) 다음에 특별실. 이름이 한 가지로만 들어가게 한다 */
+    /** 이 줄(반 · 영역)에 정해 둔 수업 시간. 정해 두지 않았으면 전체 목록 */
+    const fixedTimes = (p, a = area) => { const c = cohorts.find((x) => x.name === p.cohort) || cohorts[0]; return (c && c.times && c.times[a]) || []; };
+    /** 정해 둔 시간이 있으면 자동으로 넣는다. 둘이면 그 기 · 반에서 수업이 적은 쪽으로 */
+    const autoTime = (p, a = area) => {
+      const list = fixedTimes(p, a); if (!list.length || list.includes(String(p.time || '').trim())) return;
+      const count = (t) => draft[a].filter((q) => q !== p && q.cohort === p.cohort && (q.term || 0) === (p.term || 0) && String(q.time || '').trim() === t).length;
+      p.time = list.slice().sort((a, b) => count(a) - count(b))[0];
+    };
+    /** 같은 기 · 같은 시간에 이 장소를 이미 쓰는 수업 이름들(두 표를 함께 본다) */
+    const takenBy = (p, place) => {
+      const t = timeParts(p.time); if (!String(p.time || '').trim()) return [];
+      const hit = (u) => (t.day || u.day || t.periods.size || u.periods.size) ? t.day === u.day && (t.periods.size && u.periods.size ? [...t.periods].some((n) => u.periods.has(n)) : t.raw === u.raw) : t.raw === u.raw;
+      return allRows().filter((q) => q !== p && String(q.name || '').trim() && String(q.time || '').trim() && nameKey(q.place) === nameKey(place) && (!p.term || !q.term || p.term === q.term) && hit(timeParts(q.time))).map((q) => q.name);
+    };
     const placeChoices = () => {
       const grades = gradesOf(G.group.grade); // 전교생 묶음은 학급 교실 없이 특별실만
       const cls = [...new Set(cohorts.flatMap((c) => c.classes).concat(G.roster.classes.map(([n]) => n)))].filter((n) => Number.isInteger(n)).sort((a, b) => a - b);
@@ -1485,7 +1502,7 @@
     /** 고르는 칸(요일·교시, 장소): 정해 둔 목록에서 고른다. 목록에 없는 값(엑셀로 넣은 것)도 보이고, 맨 아래 「직접 입력」으로 새로 적을 수 있다 */
     const pickCell = (p, key, label, base) => {
       const cur = String(p[key] == null ? '' : p[key]).trim();
-      const used = []; for (const x of allRows()) { const v = String(x[key] == null ? '' : x[key]).trim(); if (v && !base.includes(v) && !used.includes(v)) used.push(v); }
+      const used = []; for (const x of key === 'time' && fixedTimes(p).length ? [p] : allRows()) { const v = String(x[key] == null ? '' : x[key]).trim(); if (v && !base.includes(v) && !used.includes(v)) used.push(v); } // 시간을 정해 둔 반은 그 시간만(이 줄에 이미 든 다른 값은 남긴다)
       const sel = el('select', { class: 'pick-cell' + (cur ? '' : ' empty'), 'aria-label': label, onchange: (ev) => {
         if (ev.target.value !== '__other') { p[key] = ev.target.value; sel.classList.toggle('empty', !ev.target.value); changed(); if (key === 'time') drawFilters(); return; }
         const box = el('input', { type: 'text', class: 'pick-cell', placeholder: label, 'aria-label': label + ' 직접 입력', maxlength: key === 'time' ? '12' : '30', value: cur,
@@ -1493,6 +1510,11 @@
           onkeydown: (e) => { if (e.key === 'Enter') box.blur(); } });
         sel.replaceWith(box); if (placeBox.get(p) === sel) placeBox.set(p, box); box.focus();
       } }, el('option', { value: '' }, label), [...base, ...used].map((v) => el('option', { value: v, selected: v === cur }, v)), el('option', { value: '__other' }, '직접 입력…'));
+      if (key === 'place') {
+        // 찬 장소는 고를 수 없게: 누가 쓰는지 옆에 적는다(펼칠 때마다 지금 표로 다시 본다)
+        const mark = () => { for (const o of sel.options) { if (!o.value || o.value === '__other') continue; const who = o.value === String(p.place || '').trim() ? [] : takenBy(p, o.value); o.disabled = who.length > 0; o.textContent = who.length ? `${o.value} · ${who[0]}` : o.value; o.title = who.length ? `「${who.join('」 · 「')}」와 겹칩니다` : ''; } };
+        mark(); sel.addEventListener('mousedown', mark); sel.addEventListener('focus', mark); sel.addEventListener('keydown', mark);
+      }
       return sel;
     };
     const draw = () => {
@@ -1506,9 +1528,9 @@
           onchange: key === 'name' ? () => drawSessions() : null });
         return el('tr', {}, multi ? el('td', {}, el('select', { 'aria-label': '기', onchange: (ev) => { p.term = Number(ev.target.value); changed(); } }, [[0, '전체'], ...Array.from({ length: G.group.terms }, (_, k) => [k + 1, String(k + 1)])].map(([v, l]) => el('option', { value: String(v), selected: (p.term || 0) === v }, l)))) : null,
           el('td', {}, inp('name', '프로그램')),
-          el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name, title: cohortLabel(c, k) }, c.name))) : el('span', { class: 'muted cohort-all' }, '전체')),
+          el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; autoTime(p); drawSessions(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name, title: cohortLabel(c, k) }, c.name))) : el('span', { class: 'muted cohort-all' }, '전체')),
           clashCell(p),
-          el('td', {}, pickCell(p, 'time', '요일·교시', TIME_CHOICES)), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, (() => { const b = pickCell(p, 'place', '장소', placeChoices()); placeBox.set(p, b); return b; })()),
+          el('td', {}, pickCell(p, 'time', '요일·교시', fixedTimes(p).length ? fixedTimes(p) : TIME_CHOICES)), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, (() => { const b = pickCell(p, 'place', '장소', placeChoices()); placeBox.set(p, b); return b; })()),
           el('td', {}, el('button', { class: 'row-del', type: 'button', 'aria-label': `${p.name || '이 줄'} 삭제`, title: '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '×')));
       }).filter(Boolean));
       if (groupPeek === G.group.key) for (const x of body.querySelectorAll('button, input, select')) { if (x.tagName === 'BUTTON') x.remove(); else x.disabled = true; } // 들여다보는 중: 걸러 본 뒤에도 잠근 채로
@@ -1526,7 +1548,9 @@
         for (const [name, term] of pair ? [[s.title1, 1], [s.title2, 2]] : [[s.title1, multi ? 1 : 0]]) {
           if (have.has(nameKey(name))) continue;
           have.add(nameKey(name));
-          draft[s.area].push({ name, time: '', cohort: cohorts[0].name, term, capacity: null, place: '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] });
+          const n = { name, time: '', cohort: cohorts[0].name, term, capacity: null, place: '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] };
+          draft[s.area].push(n);
+          autoTime(n, s.area);
           added[s.area]++;
         }
       }
@@ -1548,7 +1572,7 @@
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
         el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], [[many ? el('span', { class: 'th-key' }, cohorts.map((x) => `${x.name} ${x.classes.length ? showClasses(x.classes) + '반' : '학급 없음'}`).join(' · ')) : null, '반'], 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),
       el('div', { class: 'lesson-tools no-print' },
-        el('button', { class: 'tool', type: 'button', onclick: () => { rows.push(blank()); drawSessions(); } }, el('span', { class: 'ti ti-plus', 'aria-hidden': 'true' }), '수업 추가'),
+        el('button', { class: 'tool', type: 'button', onclick: () => { const n = blank(); rows.push(n); autoTime(n); drawSessions(); } }, el('span', { class: 'ti ti-plus', 'aria-hidden': 'true' }), '수업 추가'),
         el('button', { class: 'tool', type: 'button', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, el('span', { class: 'ti ti-copy', 'aria-hidden': 'true' }), '같은 프로그램 한 번 더'),
         teacher.freeSemester && !teacher.demo ? el('button', { class: 'tool', type: 'button', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, el('span', { class: 'ti ti-pull', 'aria-hidden': 'true' }), '자유학기 사이트에서 불러오기') : null,
         el('button', { class: 'tool', type: 'button', onclick: () => pasteDlg.showModal() }, el('span', { class: 'ti ti-paste', 'aria-hidden': 'true' }), '엑셀 붙여넣기')),

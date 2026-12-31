@@ -1405,7 +1405,13 @@ function createApp(opts = {}) {
         if (used.has(n)) throw bad(`${n}반이 두 곳에 들어 있습니다.`);
         used.add(n);
       }
-      return { name, classes };
+      // 반 · 영역마다 정해진 수업 시간(선택): 수업 표에서 요일·교시를 이 안에서만 고르고, 비어 있으면 자동으로 넣는다
+      const times = {};
+      if (c.times && typeof c.times === 'object') for (const area of AREAS) {
+        const list = Array.isArray(c.times[area]) ? [...new Set(c.times[area].map((v) => String(v == null ? '' : v).trim().slice(0, 12)).filter(Boolean))].slice(0, 6) : [];
+        if (list.length) times[area] = list;
+      }
+      return Object.keys(times).length ? { name, classes, times } : { name, classes };
     });
   }
   /** 수업 표: 한 줄이 수업 하나(프로그램 · 요일교시 · 반 · 정원) */

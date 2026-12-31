@@ -2133,3 +2133,11 @@ body.teacher main section.card .set-grid input[type=datetime-local] { font-size:
 .set-foot .small-see { align-items: center; }
 .set-foot .see-label { font-size: 0.78rem; color: var(--muted, #5d6f69); }
 body.teacher main section.card .set-grid.four input[type=datetime-local] { font-size: 0.84rem !important; }
+
+/* ── v174 ── 반 · 영역별 수업 시간(구성 탭) */
+.row.cohort { flex-wrap: wrap; }
+.cohort-times { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 2px 0 8px; }
+.cohort-times .ct-area { display: inline-flex; align-items: center; gap: 4px; }
+.cohort-times .ct-name { font-size: 0.8rem; color: var(--muted, #5d6f69); margin-right: 4px; }
+body.teacher main section.card .cohort-times button.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct { min-height: 28px; height: 28px; padding: 0 9px; font-size: 0.8rem; border-radius: 7px; border: 1px solid var(--line); background: #fff; color: var(--muted, #5d6f69); box-shadow: none; font-weight: 500; }
+body.teacher main section.card .cohort-times button.ct.on.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct.ct { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-press); font-weight: 650; }
