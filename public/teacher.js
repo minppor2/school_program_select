@@ -956,20 +956,17 @@
     const all = (st) => list.every((r) => r.status === st), each = async (path, body) => { for (const r of list) { try { await api('POST', `/api/teacher/rounds/${r.id}/${path}`, body || {}); } catch (e) { e.message = `${r.slotLabel} — ${e.message}`; throw e; } } };
     const back = all('PUBLISHED') ? ['공개 전(배정 검토)으로 되돌리기', async () => { await askRisky(`공개한 시간대 ${list.length}개를 모두 거둘까요?\n학생 화면에서 결과가 사라집니다. 이미 본 학생은 기억합니다.\n배정 결과는 그대로 남아 다시 공개할 수 있습니다.`, '공개 전으로'); await each('unpublish'); }]
       : all('REVIEW') && list[0].groupMode === 'FCFS' ? ['배정을 취소하고 마감으로 되돌리기', async () => { await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소'); await api('POST', `/api/teacher/groups/${key}/unallocate`, {}); }]
+      : all('OPEN') ? ['준비 단계로 되돌리기', async () => { await ask('모든 시간대를 준비 단계로 되돌릴까요?\n학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.', '준비 단계로'); await each('pause'); }]
       : all('CLOSED') ? ['접수를 다시 열기', async () => { await ask(`시간대 ${list.length}개의 접수를 다시 열까요?\n학생이 다시 고르고 바꿀 수 있습니다. 마감 시각은 지워지니, 끝낼 때 「모두 마감」을 눌러 주세요.`, '다시 열기'); await each('reopen'); }]
       : null;
     const s = G.group.settings, when = s.openAt || s.deadlineAt ? `접수 ${s.openAt ? fmtShort(s.openAt) : ''} ~ ${s.deadlineAt ? fmtShort(s.deadlineAt) : ''}` : '';
     const bar = el('ol', { class: 'steps no-print gsteps' }, fill, thumb, STEPS.map(([k, label], i) => el('li', { class: (i < idx ? 'done' : i === idx ? 'now' : 'todo') + (i === sel ? ' sel' : ''), 'aria-current': i === idx ? 'step' : null },
       started && i === 0 ? el('button', { type: 'button', title: '준비 화면 보기(고칠 수 없습니다)', onclick: go(key) }, label)
-        : started && i === idx ? el('button', { type: 'button', title: '지금 단계', onclick: go(null) }, label)
-        : back && i === idx - 1 ? el('button', { type: 'button', class: 'step-undo', title: back[0], onclick: action(box, async () => { await back[1](); groupPeek = null; await renderRounds(); }) }, label) : label)));
-    const canBack = peeking && list.every((r) => r.status === 'OPEN' || r.status === 'CLOSED');
-    return [bar, when || peeking ? el('div', { class: 'row gsteps-line no-print' }, when ? el('span', { class: 'gsteps-when' }, when) : null, el('span', { class: 'grow' }),
-      canBack ? el('button', { class: 'link pop-open', type: 'button', onclick: action(box, async () => {
-        await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.', '준비 단계로');
-        for (const r of list) await api('POST', `/api/teacher/rounds/${r.id}/pause`, {});
-        groupPeek = null; await renderRounds();
-      }) }, '준비 단계로 되돌리기') : null,
+        : started && i === idx ? el('button', { type: 'button', title: '지금 단계', onclick: go(null) }, label) : label)));
+    // 되돌리기: 늘 띠 오른쪽 끝 같은 자리의 작은 화살표. 한 번 누르면(확인 뒤) 한 단계 뒤로 간다
+    const undo = el('button', { type: 'button', class: 'step-undo', id: 'stepUndo', disabled: !back, 'aria-label': back ? back[0] : '되돌릴 단계가 없습니다', title: back ? back[0] : started ? '시간대마다 단계가 달라 한 번에 되돌릴 수 없습니다' : '되돌릴 단계가 없습니다',
+      onclick: back ? action(box, async () => { await back[1](); groupPeek = null; await renderRounds(); }) : null }, '↩');
+    return [el('div', { class: 'gsteps-row no-print' }, bar, undo), when || peeking ? el('div', { class: 'row gsteps-line no-print' }, when ? el('span', { class: 'gsteps-when' }, when) : null, el('span', { class: 'grow' }),
       peeking ? el('button', { class: 'mini', type: 'button', id: 'peekBack', onclick: go(null) }, '← 지금 단계로') : null) : null];
   }
   async function renderGroup(key, box) {
@@ -1522,7 +1519,7 @@
         } }, '학생 QR')),
       linkable ? freesemNote(key, fsOpen, has('PUBLISHED')) : null,
       fcfs && has('PREP') && !list[0].configured ? groupPrograms(list, run) : null,
-      fcfs && has('OPEN', 'CLOSED') && !has('REVIEW', 'PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
+      fcfs && has('OPEN', 'CLOSED') && !has('REVIEW', 'PUBLISHED') && !(hasBar && (list.every((r) => r.status === 'OPEN') || list.every((r) => r.status === 'CLOSED'))) ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
         await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.' + String.fromCharCode(10) + '명부·수업 표를 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다.', '되돌리기');
         await each(list.filter((r) => r.status === 'OPEN' || r.status === 'CLOSED'), (r) => api('POST', url(r, 'pause'), {}));
       }) }, '← 모두 준비 단계로')) : null,

@@ -1797,4 +1797,11 @@ details.fold.flat > summary { color: var(--ink); font-weight: 600; }
 .gsteps-when { font-size: 0.86rem; color: var(--muted); font-weight: 600; }
 
 /* ── v143: 흐름 띠에서 바로 앞 단계를 누르면(확인 뒤) 되돌아간다 ── */
-.gsteps li button.step-undo::before { content: "← "; font-weight: 500; }
+
+/* ── v144: 되돌리기는 띠 오른쪽 끝, 늘 같은 자리의 작은 화살표 하나 ── */
+.gsteps-row { display: flex; align-items: center; gap: 8px; }
+.gsteps-row > ol.steps { flex: 1; min-width: 0; }
+body.teacher button.step-undo, button.step-undo { flex: none; width: 34px; height: 34px; min-height: 0; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: #fff; color: var(--muted); font-size: 1.05rem; line-height: 1; box-shadow: none; }
+body.teacher button.step-undo:hover:not(:disabled), button.step-undo:hover:not(:disabled) { color: var(--brand-press); border-color: var(--brand); background: var(--brand-tint); }
+body.teacher button.step-undo:disabled, button.step-undo:disabled { opacity: 0.35; }
+body.teacher .gsteps-row button.step-undo:not(.x):not(.y):not(.z):not(.a):not(.b):not(.c):not(.d):not(.e):not(.f):not(.g):not(.h) { width: 34px; height: 34px; min-height: 34px; max-height: 34px; padding: 0; }
