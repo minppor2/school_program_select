@@ -1778,3 +1778,16 @@ dialog.paste-dlg { width: min(720px, 94vw); }
 dialog.paste-dlg textarea { width: 100%; font: inherit; font-size: 0.88rem; line-height: 1.5; white-space: pre; overflow: auto; }
 details.flat > summary { pointer-events: none; cursor: default; list-style: none; }
 details.flat > summary::after { content: none; }
+
+/* ── v141: 펼침 없애기 — 작은 글 단추(누르면 창) · 늘 펼친 카드 ── */
+body.teacher button.link.pop-open, button.link.pop-open { flex: none; width: auto; min-height: 0; padding: 4px 2px; font-size: 0.88rem; font-weight: 600; color: var(--muted); text-decoration: none; }
+body.teacher button.link.pop-open:hover, button.link.pop-open:hover { color: var(--brand-press); }
+dialog.pop-dlg { width: min(560px, 94vw); }
+dialog.pop-dlg .pop-body { max-height: 62vh; overflow: auto; margin-bottom: 12px; }
+dialog.pop-dlg.qr-dlg .pop-body { text-align: center; }
+dialog.pop-dlg.qr-dlg img.qr { width: 220px; height: 220px; margin: 4px auto 10px; display: block; }
+dialog.pop-dlg .notice-text { white-space: pre-wrap; font: inherit; font-size: 0.9rem; }
+.slots-line { align-items: center; gap: 12px; margin-bottom: 8px; }
+.slots-state { font-size: 0.92rem; color: var(--muted); font-weight: 600; }
+.list-qr { margin: 6px 0 0; }
+details.fold.flat > summary { color: var(--ink); font-weight: 600; }

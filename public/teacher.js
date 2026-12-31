@@ -598,6 +598,14 @@
   // 접어 둔 것은 화면을 새로 열어도(새로 고침) 이 창을 닫기 전까지 그대로 둔다
   try { for (const [k, v] of JSON.parse(sessionStorage.getItem('folds') || '[]')) folds.set(k, !!v); } catch (e) { /* 저장소를 못 쓰면 기억하지 않는다 */ }
   const keepFolds = () => { try { sessionStorage.setItem('folds', JSON.stringify([...folds].slice(-60))); } catch (e) { /* 무시 */ } };
+  /** 펼침 대신: 작은 글 단추를 누르면 창이 뜬다. kids 는 누를 때 만든다(함수) */
+  function popBtn(label, title, kids, cls) {
+    return el('button', { class: 'link pop-open', type: 'button', onclick: () => {
+      const dlg = el('dialog', { class: 'confirm pop-dlg ' + (cls || ''), 'aria-label': title }, el('h2', {}, title), el('div', { class: 'pop-body' }, kids()),
+        el('div', { class: 'row' }, el('span', { class: 'grow' }), el('button', { type: 'button', class: 'gray', onclick: () => dlg.close() }, '닫기')));
+      dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+    } }, label);
+  }
   function fold(card, id, openByDefault) {
     if (!card) return null;
     const key = `${where === 'group' && G ? 'g' + G.group.key : d ? 'r' + d.round.id : ''}:${id}`;
@@ -609,8 +617,8 @@
       card.className = 'fold-body'; // 카드에 걸어 둔 동작(파일 끌어다 놓기 등)은 그대로 남는다
       det.append(card);
     }
-    det.open = folds.has(key) ? folds.get(key) : !!openByDefault;
-    det.addEventListener('toggle', () => { folds.set(key, det.open); keepFolds(); });
+    void openByDefault; void key; void keepFolds;
+    det.open = true; det.classList.add('flat'); // 접지 않는다: 펼쳐야 보이는 곳을 줄인다
     return det;
   }
 
@@ -855,11 +863,9 @@
         singles.map((r) => row(r, r.title))) : null,
       // 미리보기 자리(아래에서 채운다)
       null,
-      rounds.length || setups.length ? el('details', { class: 'card' }, el('summary', {}, '학생 공통 QR · 주소'),
-        el('div', { class: 'row' }, el('img', { class: 'qr', alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }),
-          el('div', { class: 'grow' }, el('div', { class: 'url' }, schoolUrl),
-            el('p', { class: 'muted' }, '접수 중이거나 결과를 발표한 모집이 모두 나옵니다.'),
-            el('button', { class: 'gray', onclick: () => window.open('/api/teacher/school/qr.svg', '_blank', 'noopener') }, '크게 보기')))) : null,
+      rounds.length || setups.length ? el('div', { class: 'row list-qr' }, el('span', { class: 'grow' }), popBtn('학생 공통 QR', '학생 공통 QR', () => [
+        el('img', { class: 'qr', alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }), el('div', { class: 'url' }, schoolUrl),
+        el('button', { class: 'gray', type: 'button', onclick: () => window.open('/api/teacher/school/qr.svg', '_blank', 'noopener') }, '크게 보기')], 'qr-dlg')) : null,
       el('section', { class: 'card' }, el('h2', {}, '새 모집'),
         el('div', { class: 'row new-round' }, el('div', { class: 'grow' }, title), el('div', { class: 'nr-target' }, el('span', { class: 'nr-label' }, '대상'), target), el('div', { class: 'nr-year' }, year),
           el('button', { class: guideBusy || rounds.length || setups.length ? '' : 'primary', onclick: action(box, async () => {
@@ -1470,7 +1476,9 @@
           el('button', { onclick: () => openRound(r.id) }, '열기')));
         if (!list[0].configured) return rows;
         const steps = [...new Set(list.map((r) => STEPS.find((s) => s[0] === r.status)[1]))];
-        return el('details', { class: 'slots-fold' }, el('summary', {}, `시간대 ${n}개 · ${steps.join(' · ')}`), rows);
+        return el('div', { class: 'row slots-line' }, el('span', { class: 'slots-state' }, `시간대 ${n}개 · ${steps.join(' · ')}`), popBtn('시간대 보기', `시간대 ${n}개`, () => list.map((r) => el('div', { class: 'prog row' },
+          el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${STEPS.find((s) => s[0] === r.status)[1]} · ${r.students}명`)),
+          el('button', { onclick: (ev) => { ev.target.closest('dialog').close(); openRound(r.id); } }, '열기'))), 'slots-dlg'));
       })(),
       el('div', { class: 'row group-actions' }, buttons, !(fcfs && has('REVIEW', 'PUBLISHED')) ? files : null, el('span', { class: 'grow' }),
         el('button', { class: 'link qr-open', type: 'button', onclick: () => {
@@ -1935,7 +1943,7 @@
     let dirty = false;
     const auto = async () => { try { await put(); dirty = true; box.replaceChildren(el('p', { class: 'muted small' }, '저장했습니다')); } catch (e) { box.replaceChildren(fail(e)); } }; // 칸을 잠그지 않는다(고치는 중에 초점을 잃지 않게)
     for (const i of [deadline, openAt, noPref, contact]) { i.addEventListener('change', auto); i.addEventListener('blur', () => { if (dirty) { dirty = false; setTimeout(() => { if (!document.activeElement || !['sDeadline', 'sOpen', 'sContact'].includes(document.activeElement.id)) refresh(); }, 150); } }); }
-    return el('details', { class: 'card' }, el('summary', {}, `시작·마감 시각 · 문의처${r.deadlineAt ? ` · 마감 ${fmtShort(r.deadlineAt)}` : ''}`),
+    return el('details', { class: 'card flat', open: true }, el('summary', {}, `시작·마감 시각 · 문의처${r.deadlineAt ? ` · 마감 ${fmtShort(r.deadlineAt)}` : ''}`),
       el('label', { for: 'sContact' }, '문의처'), contact,
       // 시작을 예약해 두면 퇴근 뒤에도 그 시각에 자동으로 열리고, 마감 시각에 자동으로 닫힌다
       el('div', { class: 'row' },
@@ -2871,7 +2879,7 @@
         await api('POST', `${base()}/close`, {}); await refresh();
       }) }, '접수 마감'),
       // 접수를 멈추지 않고 마감 시각만 바꾼다(연장·당기기). 비우면 직접 마감할 때까지 받는다. 자주 쓰지 않으니 접어 둔다
-      el('div', { class: 'next-aux' }, el('details', { class: 'fold', open: d.round.deadlinePassed ? '' : null }, el('summary', {}, '마감 시각 바꾸기'),
+      el('div', { class: 'next-aux' }, el('details', { class: 'fold flat', open: '' }, el('summary', {}, '마감 시각 바꾸기'),
         el('div', { class: 'row' }, el('div', { class: 'grow' }, deadline),
           el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/deadline`, { deadlineAt: fromLocalInput(deadline.value) }); await refresh(); }) }, '저장'))),
       // 이전 단계로: 접수를 멈추고 준비 단계로 돌아간다. 학생은 자기 신청을 볼 수만 있다.
@@ -3066,7 +3074,7 @@
       said.textContent = ok ? '안내 글을 복사했습니다 · 알림장이나 학급 단체방에 붙여 넣으세요' : '복사하지 못했습니다. 아래 글을 길게 눌러 복사해 주세요.';
       if (ok) { btn.textContent = '✓ 복사됨'; clearTimeout(btn.t); btn.t = setTimeout(() => { btn.textContent = '알림장 공지 복사'; }, 1800); }
     } }, '알림장 공지 복사');
-    return el('div', { class: 'notice-copy' }, btn, said, el('details', { class: 'fold' }, el('summary', {}, '복사되는 글 보기'), el('pre', { class: 'notice-text' }, noticeText())));
+    return el('div', { class: 'notice-copy' }, btn, said, popBtn('복사되는 글 보기', '알림장 공지', () => [el('pre', { class: 'notice-text' }, noticeText())]));
   }
   function reviewNext() {
     const box = msgBox();
@@ -3121,7 +3129,7 @@
         await api('POST', `${base()}/publish`, { runId: d.run.id }); await refresh();
       }) }, '결과 공개'),
       // 학생이 결과를 볼 수 있는 기간. 비우면 기한 없이 볼 수 있다. 교사 화면의 명단은 기간과 상관없이 남는다.
-      el('details', { class: 'fold' }, el('summary', {}, d.round.viewEnded ? '학생 열람 기간 · 지남' : '학생 열람 기간'),
+      el('details', { class: 'fold flat', open: '' }, el('summary', {}, d.round.viewEnded ? '학생 열람 기간 · 지남' : '학생 열람 기간'),
         el('div', { class: 'row' }, el('div', { class: 'grow' }, until),
           el('button', { class: 'gray', onclick: action(box, async () => { await api('PUT', `${base()}/view-until`, { viewUntil: fromLocalInput(until.value) }); await refresh(); }) }, '저장'))),
       published ? [el('div', { class: 'row' }, el('button', { class: 'link step-back', onclick: action(box, async () => {
@@ -3739,8 +3747,8 @@
     x.preview && x.ok ? el('p', { class: 'muted small' }, '확인만 했습니다. 자유학기 사이트에는 아직 아무것도 들어가지 않았습니다.') : null,
     !x.preview && x.at ? el('p', { class: 'muted small' }, sentAt(x.at) + ' · ' + (x.auto ? '공개할 때 자동 전송' : '직접 보냄') + ' · ' + x.rows + '건') : null,
     (x.warnings || []).length ? el('ul', { class: 'link-warn' }, x.warnings.map((t) => el('li', {}, t))) : null,
-    (x.notes || []).length ? el('details', { class: 'link-notes', open: true }, el('summary', {}, '자유학기 사이트에 이렇게 들어갑니다'), el('ul', {}, x.notes.map((t) => el('li', {}, t))), el('p', { class: 'muted small' }, '요일·교시가 자유학기 사이트 [반 · 시간표]와 다르면 그쪽 시간표가 이대로 바뀝니다.')) : null,
-    x.failed.length ? el('details', { class: 'link-failed', open: x.failed.length <= 5 }, el('summary', {}, (x.ok ? '반영하지 못한 ' : '고칠 것 ') + x.failed.length + '건'), el('ul', {}, x.failed.map((t) => el('li', {}, t)))) : null];
+    (x.notes || []).length ? el('details', { class: 'link-notes flat', open: true }, el('summary', {}, '자유학기 사이트에 이렇게 들어갑니다'), el('ul', {}, x.notes.map((t) => el('li', {}, t))), el('p', { class: 'muted small' }, '요일·교시가 자유학기 사이트 [반 · 시간표]와 다르면 그쪽 시간표가 이대로 바뀝니다.')) : null,
+    x.failed.length ? el('details', { class: 'link-failed flat', open: true }, el('summary', {}, (x.ok ? '반영하지 못한 ' : '고칠 것 ') + x.failed.length + '건'), el('ul', {}, x.failed.map((t) => el('li', {}, t)))) : null];
   /** 묶음 카드 아래 한 줄: 연결했는지, 공개할 때 저절로 나간 전송이 됐는지 바로 보인다. 공개 직후에는 전송이 끝날 때까지 몇 번 다시 본다 */
   function freesemNote(key, open, published) {
     const box = el('div', { class: 'link-note' });
@@ -3932,7 +3940,7 @@
     };
     return el('section', { class: 'card no-print' }, el('h2', {}, '출석부'),
       prog,
-      el('details', { class: 'fold' }, el('summary', {}, '칸 · 날짜 · 담당 교사'),
+      el('details', { class: 'fold flat', open: '' }, el('summary', {}, '칸 · 날짜 · 담당 교사'),
         el('div', { class: 'row' }, el('label', { class: 'grow' }, '시수 ', sessions), el('label', { class: 'grow' }, '빈 줄 ', blank)),
         who, dates,
         el('div', { class: 'row' }, el('span', { class: 'muted small' }, '매주 같은 요일로'), start, el('button', { class: 'mini gray', onclick: fillWeekly }, '채우기'))),
