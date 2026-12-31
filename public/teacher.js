@@ -1328,23 +1328,28 @@
   }
   async function lessonUpload(file, box) {
     const all = await RosterImport.bufferToRows(await file.arrayBuffer());
-    const hi = all.findIndex((r) => r.some((c) => String(c).trim() === '프로그램') && r.some((c) => String(c).trim() === '영역'));
-    if (hi < 0) throw new Error('양식의 첫 줄(영역 · 기 · 프로그램 …)을 찾지 못했습니다. 아래 화살표로 양식을 받아 써 주세요.');
-    const col = Object.fromEntries(LESSON_HEAD.map((h) => [h, all[hi].findIndex((c) => String(c).trim() === h)]));
-    const at = (r, h) => (col[h] < 0 || r[col[h]] == null ? '' : String(r[col[h]]).trim());
+    // 양식(한 시트, 영역 열)도, 영역마다 시트를 나눈 파일(시트 이름 = 주제선택 · 진로탐색)도 받는다
+    const areaOf = (v) => AREAS.find((x) => x === String(v == null ? '' : v).replace(/\s/g, ''));
     const multi = G.group.terms > 1, cohorts = G.group.cohorts;
-    const next = Object.fromEntries(AREAS.map((a) => [a, []])), bad = [];
-    for (let i = hi + 1; i < all.length; i++) {
-      const r = all[i];
-      if (r[0] === RosterImport.SHEET_MARK) break; // 첫 시트만 읽는다
-      const name = at(r, '프로그램'); if (!name) continue;
-      const area = AREAS.find((a) => a === at(r, '영역').replace(/\s/g, ''));
-      if (!area) { bad.push(`${i - hi + 1}번째 줄 「${name}」: 영역은 ${AREAS.join(' 또는 ')}`); continue; }
-      const term = Number(at(r, '기').replace(/\D/g, '')), co = at(r, '반').replace(/반$/, '');
-      if (multi && !(term >= 1 && term <= G.group.terms)) bad.push(`${i - hi + 1}번째 줄 「${name}」: 기는 1~${G.group.terms}`);
-      if (cohorts.length > 1 && !cohorts.some((c) => c.name === co)) bad.push(`${i - hi + 1}번째 줄 「${name}」: 반은 ${cohorts.map((c) => c.name).join(' 또는 ')}`);
-      next[area].push({ name, time: at(r, '요일·교시'), cohort: (cohorts.find((c) => c.name === co) || cohorts[0]).name, term: multi ? term || 1 : 0, capacity: intOrNull(at(r, '정원')), place: at(r, '장소'), description: '', clash: at(r, '중복 불가').split(/[\/;|]/).map((v) => v.trim()).filter(Boolean) });
-    }
+    const next = Object.fromEntries(AREAS.map((x) => [x, []])), bad = [];
+    let col = null, sheetArea, found = false;
+    all.forEach((r, i) => {
+      if (r[0] === RosterImport.SHEET_MARK) { col = null; sheetArea = areaOf(r[1]); return; }
+      const cells = r.map((c) => String(c == null ? '' : c).trim());
+      if (!col) {
+        if (!cells.includes('프로그램') || !(cells.includes('영역') || sheetArea)) return;
+        col = Object.fromEntries(LESSON_HEAD.map((h) => [h, cells.indexOf(h)])); found = true; return;
+      }
+      const at = (h) => (col[h] < 0 ? '' : cells[col[h]] || '');
+      const name = at('프로그램'); if (!name) return;
+      const area = col['영역'] >= 0 ? areaOf(at('영역')) : sheetArea;
+      if (!area) { bad.push(`「${name}」: 영역은 ${AREAS.join(' 또는 ')}`); return; }
+      const term = Number(at('기').replace(/\D/g, '')), co = at('반').replace(/반$/, '');
+      if (multi && !(term >= 1 && term <= G.group.terms)) bad.push(`「${name}」: 기는 1~${G.group.terms}`);
+      if (cohorts.length > 1 && !cohorts.some((c) => c.name === co)) bad.push(`「${name}」: 반은 ${cohorts.map((c) => c.name).join(' 또는 ')}`);
+      next[area].push({ name, time: at('요일·교시'), cohort: (cohorts.find((c) => c.name === co) || cohorts[0]).name, term: multi ? term || 1 : 0, capacity: intOrNull(at('정원')), place: at('장소'), description: '', clash: at('중복 불가').split(/[\/;|]/).map((x) => x.trim()).filter(Boolean) });
+    });
+    if (!found) throw new Error('프로그램 표를 찾지 못했습니다. 아래 화살표로 양식을 받아 써 주세요.');
     if (bad.length) throw new Error(bad.slice(0, 5).join('\n') + (bad.length > 5 ? `\n… 외 ${bad.length - 5}줄` : ''));
     const n = AREAS.map((a) => `${a} ${next[a].length}개`).join(' · ');
     if (!AREAS.some((a) => next[a].length)) throw new Error('파일에 프로그램이 없습니다.');
