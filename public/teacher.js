@@ -915,13 +915,7 @@
           openRound(c.id);
         } catch (e) { if (!(e instanceof Cancel)) tell(e.message); }
       } }, '복제'),
-      el('button', { class: 'gray mini del-btn', title: '이 모집을 지웁니다(되돌릴 수 없습니다)', onclick: async () => {
-        try {
-          await askRisky(`정말 삭제할까요?\n「${label}」 모집의 명부·프로그램·신청·배정 결과가 모두 지워지고 되돌릴 수 없습니다.`, '삭제');
-          await api('POST', `/api/teacher/rounds/${r.id}/delete`, {});
-          await renderRounds();
-        } catch (e) { if (!(e instanceof Cancel)) tell(e.message); }
-      } }, '삭제'));
+      trash(label, `정말 삭제할까요?\n「${label}」 모집의 명부·프로그램·신청·배정 결과가 모두 지워지고 되돌릴 수 없습니다.`, () => api('POST', `/api/teacher/rounds/${r.id}/delete`, {})));
     // 자유학기 묶음은 시간대들을 한 카드에 모은다
     const groups = new Map();
     for (const r of rounds) if (r.groupKey && !r.configured && !r.solo) groups.set(r.groupKey, [...(groups.get(r.groupKey) || []), r]); // 예전 방식 묶음
@@ -1121,11 +1115,7 @@
     /** 어디에서 고치는지: 점검 글귀로 탭 이름을 찾는다 */
     const whereOf = (t) => (/명부/.test(t) ? '명부 탭' : /학급/.test(t) ? '구성 탭' : /입장|마감 시각|시작 시각/.test(t) ? '설정 탭' : /정원|요일|교시|프로그램|겹치지|시간대|자유학기 사이트/.test(t) ? '주제선택 · 진로탐색 탭' : '');
     const checkLi = (c) => el('li', { class: c.ok ? 'ok' : c.soft ? 'warn' : 'no' }, c.text, !c.ok && whereOf(c.text) ? el('small', { class: 'memo-where' }, whereOf(c.text)) : null);
-    const todo = el('div', { class: 'memo-part memo-todo' }, el('b', { class: 'memo-title' }, '확인할 것'), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => !c.ok).map(checkLi)));
-    const fine = el('div', { class: 'memo-part memo-fine' }, el('b', { class: 'memo-title' }, '잘된 것'), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => c.ok).map(checkLi)));
-    // 가운데(본문)에는 넣지 않는다: 옆에 자리가 없으면 왼쪽 아래 작은 단추로 줄고, 누르면 펼쳐진다
-    const pill = el('button', { type: 'button', class: 'memo-pill', 'aria-expanded': 'false', onclick: () => { const on = memo.classList.toggle('open'); pill.setAttribute('aria-expanded', String(on)); } }, '확인');
-    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것과 잘된 것' }, todo, fine, pill);
+    const { memo, todo, fine } = makeMemo(peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => !c.ok).map(checkLi)), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => c.ok).map(checkLi)));
     const peekWrap = (arr) => { if (peeking) for (const x of arr.filter(Boolean)) readOnly([x.node]); return arr; }; // 들여다볼 때는 고치는 단추를 없애고 칸을 잠근다
     mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, peeking ? null : (title, year, grade) => saveSetup({ title, year, grade }), [freesemKeyBtn(), ...(peeking ? [] : lessonFileBtns(box))]), list.length ? groupSteps(key, list, box) : null, box,
       memo,
@@ -1375,6 +1365,14 @@
   }
 
   let memoSums = [];
+  /** 왼쪽 메모 틀: 확인할 것(위) / 잘된 것(아래). 본문에는 넣지 않고, 옆자리가 없으면 작은 「확인」 단추로 줄어든다. 모든 모집 화면이 같이 쓴다 */
+  function makeMemo(todoNodes, fineNodes) {
+    const todo = el('div', { class: 'memo-part memo-todo' }, el('b', { class: 'memo-title' }, '확인할 것'), todoNodes);
+    const fine = el('div', { class: 'memo-part memo-fine' }, el('b', { class: 'memo-title' }, '잘된 것'), fineNodes);
+    const pill = el('button', { type: 'button', class: 'memo-pill', 'aria-expanded': 'false', onclick: () => { const on = memo.classList.toggle('open'); pill.setAttribute('aria-expanded', String(on)); } }, '확인');
+    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것과 잘된 것' }, todo, fine, pill);
+    return { memo, todo, fine };
+  }
   /** ③④ 수업 표: 한 줄이 수업 하나. 프로그램 이름만 있어도 저장된다(요일·교시와 정원은 접수 전까지 채운다) */
   function sessionsCard(area, mark) {
     const box = msgBox();
@@ -2084,24 +2082,26 @@
       await api('POST', `${base()}/open`, {}); await refresh();
     };
     const warn = blocks();
-    return el('section', { class: 'card next no-print' },
+    const fit = d.programs.length && d.students.length ? ReviewText.readyFitLine(sumOf(), d.students.length, d.round.fcfs) : null;
+    const li = (cls, text, more, attrs = {}) => el('li', { class: cls, ...attrs }, text, more || null);
+    const fitLi = (x) => li(x.level, x.text, x.level === 'ok' ? null : el('small', { class: 'memo-where' }, '프로그램 · 정원'), { 'data-check': 'fit' });
+    const head = d.openChecks.slice(0, 2);
+    const { memo } = makeMemo(
+      el('ul', { class: 'checks plain' }, warn.map((x) => li('no', x.text, el('button', { type: 'button', class: 'link memo-fix', onclick: x.fix[1] }, x.fix[0]))),
+        head.filter((x) => !x.ok && !warn.length).map((x) => li('no', x.text)), fit && fit.level !== 'ok' ? fitLi(fit) : null),
+      el('ul', { class: 'checks plain' }, head.filter((x) => x.ok).map((x) => li('ok', x.text)), fit && fit.level === 'ok' ? fitLi(fit) : null));
+    return el('div', { class: 'round-start no-print' }, memo,
       d.paused ? el('div', { class: 'banner warn' }, `접수 멈춤 · 제출 ${submitted}건 보관 중 · 학생은 볼 수만 있습니다`) : null,
-      el('div', { class: 'next-grid' }, el('div', { class: 'next-main' },
-      box,
       booked ? el('div', { class: 'banner info' }, `시작 예약 ${fmtShort(d.round.openAt)} · 그 시각에 자동으로 열립니다`) : null,
-      el('button', { class: 'primary big', onclick: async (ev) => {
+      box,
+      el('div', { class: 'start-row' }, el('button', { class: 'primary start-btn', onclick: async (ev) => {
         // 저장 뒤 화면을 다시 그리면 이 카드가 바뀌므로, 오류는 창으로 알린다(아무 반응 없이 끝나는 일이 없게)
         const b = ev.currentTarget; b.disabled = true;
         try { await start(); } catch (e) {
           if (e.status === 401) return boot();
           if (!(e instanceof Cancel)) await tell(`접수를 시작하지 못했습니다\n${e.message || '잠시 뒤 다시 눌러 주세요.'}`);
         } finally { if (b.isConnected) b.disabled = false; }
-      } }, booked ? '접수 예약' : '접수 시작'),
-      warn.length ? el('ul', { class: 'start-warn' }, warn.map((x) => el('li', {}, x.text, ' ', el('button', { type: 'button', class: 'link', onclick: x.fix[1] }, x.fix[0])))) : null),
-      el('aside', { class: 'next-side', 'aria-label': '준비 확인' }, el('h3', {}, '준비 확인'),
-        el('ul', { class: 'checks' }, d.openChecks.slice(0, 2).map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text)),
-          // 정원 합계와 학생 수: 다르면 주의(배정 때 학생 수에 맞춰 인원이 바뀐다)
-          d.programs.length && d.students.length ? (() => { const f = ReviewText.readyFitLine(sumOf(), d.students.length, d.round.fcfs); return el('li', { class: f.level, 'data-check': 'fit' }, f.text); })() : null))));
+      } }, booked ? '접수 예약' : '접수 시작')));
   }
 
   /** 엑셀 양식으로 한 번에: 양식을 내려받아 명단·프로그램을 적고 올리면 한꺼번에 적용한다 */

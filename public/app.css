@@ -14,8 +14,8 @@
   --brand-soft: #e4f6ef;
   --brand-tint: #f0faf6;
   --sky-soft: #e8f2ff;
-  --sun: #9a6700;
-  --sun-soft: #fff4d1;
+  --sun: #3f6257;
+  --sun-soft: #eef4f1;
   --rose: #d6453d;
   --rose-soft: #ffecea;
   --lilac-soft: #f1eeff;
@@ -2087,3 +2087,14 @@ body.teacher button.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.
   body.previewing .memo.open .memo-pill { position: absolute; left: 10px; bottom: 8px; }
   body.previewing .memo .memo-pill { display: inline-flex; }
 }
+
+/* ── v170 ── 모든 화면을 같은 기준으로: 칸 높이 38 · 글씨 · 모서리, 접수 시작은 단추만, 주의 색은 초록 · 회색 */
+body.teacher main section.card :is(input[type=text], input[type=number], input[type=datetime-local], input[type=date], input[type=tel], input[type=password], input[type=search], select):not(.clash-cell select):not(.x):not(.y),
+body.teacher dialog :is(input[type=text], input[type=number], input[type=datetime-local], input[type=date], input[type=tel], input[type=password], input[type=search], select):not(.x):not(.y) { height: 38px; min-height: 38px; padding-top: 0; padding-bottom: 0; font-size: 0.95rem; border-radius: 8px; }
+body.teacher main section.card textarea, body.teacher dialog textarea { font-size: 0.95rem; border-radius: 8px; }
+.round-start { margin: 0 0 12px; }
+.round-start > .banner { margin: 0 0 10px; }
+.memo button.memo-fix { display: block; padding: 0; min-height: 0; margin-top: 1px; font-size: 0.78rem; }
+.memo ul.checks li.warn { color: var(--ink, #1c2a26); }
+.prog.row > button.clone-btn { margin-left: 2px; }
+body.teacher main section.card table td :is(input[type=text], input[type=number], select):not(.clash-cell select):not(.a):not(.b):not(.c):not(.d):not(.e):not(.f) { height: 38px; min-height: 38px; font-size: 0.95rem; border-radius: 8px; }
