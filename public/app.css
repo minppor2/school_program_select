@@ -2053,3 +2053,10 @@ body.teacher main:has(#memo) section.card .lessons-head h2 { margin: 0; }
 .memo ul.checks li.no::before { color: var(--rose); box-shadow: inset 0 0 0 1.5px var(--rose); }
 .memo-fine ul.checks li.ok::before { background: #cfe9df; color: var(--brand-press); }
 .memo .sums > .memo-where { margin: 2px 0 0 24px; }
+
+/* ── v168 ── 제목 옆 아이콘 단추: 아이콘이 정확히 가운데 */
+body.teacher .title-line button.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 34px; height: 34px; min-width: 0; min-height: 0; padding: 0; margin: 0; line-height: 0; border: 0; }
+body.teacher .title-line button.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn[hidden] { display: none; }
+body.teacher .title-line button.key-btn > span { flex: none; margin: 0; }
+.title-line .key-btn + .key-btn { margin-left: 0; }
+body.teacher .title-line button.key-btn + button.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn { margin-left: -4px; }
