@@ -1985,3 +1985,34 @@ body.teacher table.edit.lessons td select.pick-cell.empty { color: var(--muted, 
 body.teacher table.edit.lessons td select.dup-place { border-color: var(--sun); background-color: var(--sun-soft); }
 table.edit.lessons th.c-time { width: 104px; }
 table.edit.lessons th.c-place { width: 17%; }
+
+/* ── v166 ── 제목 옆 올리기 · 양식 받기, 수업 표 아래 가벼운 도구 줄 */
+.title-line .key-btn + .key-btn { margin-left: -4px; }
+.icon-up { display: block; width: 21px; height: 21px; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23334' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 15V4M7.500 8.500 12 4l4.500 4.500M5 19.500h14'/%3E%3C/svg%3E"); }
+.title-line .icon-down { width: 21px; height: 21px; }
+.lesson-tools { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 10px 0 4px; }
+body.teacher .lesson-tools button.tool { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 8px 4px 4px; border: 0; border-radius: 8px; background: none; color: var(--brand-press); font-size: 0.92rem; font-weight: 600; cursor: pointer; box-shadow: none; }
+body.teacher .lesson-tools button.tool:hover, body.teacher .lesson-tools button.tool:focus-visible { background: #e3f5ee; }
+body.teacher .lesson-tools button.tool:disabled { opacity: 0.4; background: none; cursor: default; }
+.ti { display: block; width: 17px; height: 17px; background: center / contain no-repeat; }
+.ti-plus { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a8f68' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
+.ti-copy { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a8f68' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='8.500' y='8.500' width='11' height='11' rx='2'/%3E%3Cpath d='M15.500 8.500V6.500a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2'/%3E%3C/svg%3E"); }
+.ti-pull { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a8f68' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v10M8 10.500l4 4 4-4M5 15.500v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2'/%3E%3C/svg%3E"); }
+.ti-paste { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a8f68' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5.500' y='5' width='13' height='15' rx='2'/%3E%3Cpath d='M9.500 5V4h5v1M9 11h6M9 15h4'/%3E%3C/svg%3E"); }
+
+/* ── v167 ── 왼쪽 메모(확인 · 유의할 것), 접수 시작은 단추만 */
+.start-row { display: flex; justify-content: flex-end; margin: 0 0 12px; }
+body.teacher .start-row button.start-btn:not(.x):not(.y):not(.z):not(.a):not(.b):not(.c):not(.d):not(.e):not(.f):not(.g):not(.h) { min-height: 40px; padding: 0 28px; font-size: 0.98rem; }
+.memo { margin: 0 0 12px; padding: 10px 14px; border-left: 3px solid var(--sun); border-radius: 0 10px 10px 0; background: #fffdf2; font-size: 0.85rem; }
+.memo-title { display: block; margin-bottom: 6px; font-size: 0.8rem; color: var(--muted); letter-spacing: 0.02em; }
+.memo ul.checks { display: grid; gap: 3px; margin: 0; padding: 0; }
+.memo ul.checks li { padding: 2px 0 2px 24px; border-radius: 0; background: none; font-size: 0.85rem; font-weight: 600; }
+.memo ul.checks li.no { background: none; }
+.memo ul.checks li::before { left: 0; top: 3px; width: 16px; height: 16px; font-size: 0.6rem; }
+.memo .sums { margin: 6px 0 0; }
+.memo .sums:empty { display: none; }
+.memo .sum-line { font-size: 0.84rem; overflow-wrap: anywhere; }
+.memo .sum-ok { font-size: 0.82rem; }
+@media (min-width: 1300px) {
+  body:not(.previewing) .memo { position: fixed; top: 132px; right: calc(50% + 446px); width: min(200px, calc(50vw - 462px)); max-height: calc(100vh - 170px); overflow: auto; margin: 0; box-shadow: 0 1px 4px rgba(20, 40, 30, 0.07); }
+}

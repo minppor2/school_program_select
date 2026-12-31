@@ -457,11 +457,14 @@ function createApp(opts = {}) {
     checks.push({ ok: students.length > 0 || open, text: open ? `명부 ${students.length}명(들어오면 추가)` : `명부 ${students.length}명` });
     checks.push({ ok: programs.length > 0, text: `프로그램 ${programs.length}개` });
     if (isFcfs(round)) {
-      checks.push({ ok: programs.length > 0 && sum >= students.length, text: `정원 합계 ${sum} ≥ 학생 ${students.length}` });
+      // 자유학기 묶음: 정원이 학생보다 적어도 접수는 시작할 수 있다(일부러 줄여 열고, 못 고른 학생은 나중에 배정한다). 알려만 준다
+      const soft = !isSolo(round);
+      const enough = programs.length > 0 && sum >= students.length;
+      checks.push({ ok: enough, soft: soft && programs.length > 0, text: enough ? `정원 합계 ${sum} ≥ 학생 ${students.length}` : `정원 합계 ${sum} < 학생 ${students.length}` });
       if (checks.every((c) => c.ok)) {
         const { rounds, input } = groupInput(round);
         const empty = rounds.filter((r) => !input.programs.some((p) => p.slot === r.id));
-        checks.push(empty.length ? { ok: false, text: `프로그램 없는 시간대: ${empty.map((r) => r.slot_label).join(', ')}` } : { ok: fcfs.feasible(input), text: '전원 겹치지 않게 배정 가능' });
+        checks.push(empty.length ? { ok: false, text: `프로그램 없는 시간대: ${empty.map((r) => r.slot_label).join(', ')}` } : { ok: fcfs.feasible(input), soft, text: '전원 겹치지 않게 배정 가능' });
       }
     } else checks.push({
       ok: programs.length > 0 && students.length >= programs.length && !!fitTargets(round.id, students.length),
@@ -1534,10 +1537,12 @@ function createApp(opts = {}) {
     if (lost.length) checks.push({ ok: false, text: `어느 반에도 들지 않은 학급: ${lost.sort((x, y) => x - y).join(', ')}반` });
     // 자유학기 사이트로 보낼 묶음: 받는 쪽이 통째로 거절할 내용을 접수 전에 미리 알려 준다(접수를 시작하면 고칠 수 없다)
     if (freesemOn(t.school_id)) for (const x of freesem.problemsOf(AREAS.flatMap((a) => cfg.programs[a].map((p) => ({ area: a, time: p.time, name: p.name }))))) checks.push({ ok: false, text: x });
-    const failed = new Set();
+    const failed = new Map();
     if (rounds.length && rounds.every((r) => r.status === 'PREP')) {
-      for (const r of rounds) for (const c of openChecks(r)) if (!c.ok) failed.add(/전원 겹치지|입장|마감 시각|시작 시각/.test(c.text) ? c.text : `${r.slot_label}: ${c.text}`);
-      for (const x of failed) checks.push({ ok: false, text: x });
+      for (const r of rounds) for (const c of openChecks(r)) if (!c.ok) { const k = /전원 겹치지|입장|마감 시각|시작 시각/.test(c.text) ? c.text : `${r.slot_label}: ${c.text}`; failed.set(k, !!c.soft && failed.get(k) !== false); }
+      const few = [...failed].filter(([x, soft]) => soft && /정원 합계 \d+ < 학생/.test(x)); // 시간대마다 늘어놓지 않고 한 줄로
+      if (few.length > 1) { for (const [x] of few) failed.delete(x); checks.push({ ok: false, soft: true, text: `정원이 학생보다 적은 시간대 ${few.length}개` }); }
+      for (const [x, soft] of failed) checks.push({ ok: false, soft, text: /전원 겹치지/.test(x) ? '정원이 모자라 못 고르는 학생이 생길 수 있음' : x });
       if (!failed.size && !lost.length) checks.push({ ok: true, text: '전원 겹치지 않게 배정 가능' });
     }
     return {
@@ -2302,7 +2307,7 @@ function createApp(opts = {}) {
     db.tx(() => {
       const round = db.get('SELECT * FROM rounds WHERE id = ?', id);
       needStatus(round, 'PREP');
-      const failed = openChecks(round).filter((c) => !c.ok);
+      const failed = openChecks(round).filter((c) => !c.ok && !c.soft);
       if (failed.length) throw new HttpError(409, 'NOT_READY', '접수를 시작하려면 먼저 확인이 필요합니다: ' + failed.map((c) => c.text).join(', '));
       // 추첨 기준은 서버의 보안 난수로 한 번만 만들고 보존한다. 교사가 고르거나 다시 뽑을 수 없다.
       db.run("UPDATE rounds SET status = 'OPEN', lottery_seed = COALESCE(lottery_seed, ?) WHERE id = ?", engine.newSeed(), id);

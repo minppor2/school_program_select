@@ -102,11 +102,11 @@ test('자유학기 묶음: 한 화면 설정에서 시간대가 만들어지고,
     const R = (r) => `/api/teacher/rounds/${r.id}`;
     // 시간대 화면에서 따로 고칠 수 없다
     assert.equal((await t('PUT', `${R(g.rounds[0])}/programs`, { programs: [{ name: '축구', target: 4 }] })).status, 409);
-    // 정원이 모자라면 점검에 걸린다
+    // 정원이 모자라면 알려 주지만 접수는 막지 않는다(v166: 일부러 줄여 열고, 못 고른 학생은 나중에 배정한다)
     await t('PUT', `${G}/setup`, { programs: { 주제선택: topics.map((p) => (p.name === '축구' && p.cohort === 'A' ? { ...p, capacity: 1 } : p)) } });
     g = (await t('GET', G)).data;
-    assert.ok(g.checks.some((c) => !c.ok && c.text.includes('정원 합계 3')), JSON.stringify(g.checks));
-    assert.equal((await t('POST', `${R(g.rounds[0])}/open`, {})).status, 409);
+    assert.ok(g.checks.some((c) => !c.ok && c.soft && c.text === '정원이 학생보다 적은 시간대 2개'), JSON.stringify(g.checks));
+    assert.ok(g.checks.every((c) => c.ok || c.soft), JSON.stringify(g.checks)); // 막는 점검은 없다
     await t('PUT', `${G}/setup`, { programs: { 주제선택: topics } });
     g = (await t('GET', G)).data;
     for (const r of g.rounds) assert.equal((await t('POST', `${R(r)}/open`, {})).status, 200, r.slotLabel);

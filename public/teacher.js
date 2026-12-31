@@ -1113,15 +1113,19 @@
       return;
     }
     draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
-    sessionDraws = []; sessionSums = [];
+    sessionDraws = []; sessionSums = []; memoSums = [];
     if (!G.group.cohorts.some((c) => c.name === previewCohort)) previewCohort = G.group.cohorts[0].name;
-    const ready = G.checks.every((c) => c.ok);
+    const ready = G.checks.every((c) => c.ok || c.soft); // 정원이 모자란 것은 알려만 주고 막지 않는다
+    const short = G.checks.some((c) => !c.ok && c.soft);
+    /** 왼쪽 메모: 점검 표시와 유의할 것을 한곳에 모은다. 위아래에는 단추만 남긴다 */
+    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것' }, el('b', { class: 'memo-title' }, '확인'),
+      peeking ? null : el('ul', { class: 'checks plain' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : c.soft ? 'warn' : 'no' }, c.text))));
     const peekWrap = (arr) => { if (peeking) for (const x of arr.filter(Boolean)) readOnly([x.node]); return arr; }; // 들여다볼 때는 고치는 단추를 없애고 칸을 잠근다
-    mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, peeking ? null : (title, year, grade) => saveSetup({ title, year, grade }), freesemKeyBtn()), list.length ? groupSteps(key, list, box) : null, box,
-      peeking ? null : el('section', { class: 'card next start-row no-print' },
-        el('ul', { class: 'checks plain' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text))),
+    mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, peeking ? null : (title, year, grade) => saveSetup({ title, year, grade }), [freesemKeyBtn(), ...(peeking ? [] : lessonFileBtns(box))]), list.length ? groupSteps(key, list, box) : null, box,
+      memo,
+      peeking ? null : el('div', { class: 'start-row no-print' },
         el('button', { class: 'primary start-btn', disabled: !ready, onclick: action(box, async () => {
-          await ask(`시간대 ${list.length}개의 접수를 모두 시작할까요?\n학생은 QR 하나로 들어와 한 화면에서 자기 반의 수업을 고릅니다.\n자리는 먼저 신청한 순서로 정해지고, 정원이 찬 수업은 고를 수 없습니다.`, '접수 시작');
+          await ask(`시간대 ${list.length}개의 접수를 모두 시작할까요?\n학생은 QR 하나로 들어와 한 화면에서 자기 반의 수업을 고릅니다.\n자리는 먼저 신청한 순서로 정해지고, 정원이 찬 수업은 고를 수 없습니다.${short ? '\n\n정원이 학생 수보다 적습니다. 못 고른 학생은 접수 뒤에 배정해 주세요.' : ''}`, '접수 시작');
           for (const r of list) {
             try { await api('POST', `/api/teacher/rounds/${r.id}/open`, {}); } catch (e) { e.message = `${r.slotLabel} — ${e.message}`; throw e; }
           }
@@ -1138,6 +1142,7 @@
             el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${r.students}명`)),
             el('button', { onclick: () => openRound(r.id) }, '열기')))) } : null,
       ])));
+    memo.append(...memoSums);
     if (peeking) closePreview(); else draftPreview();
   }
 
@@ -1311,6 +1316,59 @@
     return out;
   }
 
+  /** 주제선택 · 진로탐색을 엑셀 한 파일로: 양식(지금 표가 채워진 채)을 받고, 고친 파일을 올리면 두 표가 한꺼번에 바뀌어 저장된다 */
+  const LESSON_HEAD = ['영역', '기', '프로그램', '반', '요일·교시', '정원', '장소', '중복 불가'];
+  function lessonFormBook() {
+    const multi = G.group.terms > 1, cohorts = G.group.cohorts;
+    const rows = AREAS.flatMap((a) => draft[a].filter((p) => String(p.name || '').trim()).map((p) => [a, multi ? p.term || '' : '', p.name, cohorts.length > 1 ? p.cohort : '', p.time || '', Number.isInteger(p.capacity) ? p.capacity : '', p.place || '', (p.clash || []).join(' / ')]));
+    const grades = gradesOf(G.group.grade), cls = [...new Set(cohorts.flatMap((c) => c.classes).concat(G.roster.classes.map(([n]) => n)))].filter((n) => Number.isInteger(n)).sort((x, y) => x - y);
+    const places = [...grades.flatMap((g) => cls.map((c) => `${g}-${c}`)), ...ROOM_CHOICES];
+    const pick = [['영역', '기', '반', '요일·교시', '장소']];
+    const cols = [AREAS, multi ? Array.from({ length: G.group.terms }, (_, k) => k + 1) : [], cohorts.length > 1 ? cohorts.map((c) => c.name) : [], TIME_CHOICES, places];
+    for (let i = 0; i < Math.max(...cols.map((c) => c.length)); i++) pick.push(cols.map((c) => (c[i] == null ? '' : c[i])));
+    return xlsxBlob(WorkbookForm.buildXlsx([
+      { name: '프로그램', widths: [11, 5, 26, 6, 11, 7, 16, 30], freeze: 1, rows: [LESSON_HEAD, ...rows] },
+      { name: '고르는 값', widths: [11, 5, 6, 11, 16], freeze: 1, rows: pick }]));
+  }
+  async function lessonUpload(file, box) {
+    const all = await RosterImport.bufferToRows(await file.arrayBuffer());
+    const hi = all.findIndex((r) => r.some((c) => String(c).trim() === '프로그램') && r.some((c) => String(c).trim() === '영역'));
+    if (hi < 0) throw new Error('양식의 첫 줄(영역 · 기 · 프로그램 …)을 찾지 못했습니다. 아래 화살표로 양식을 받아 써 주세요.');
+    const col = Object.fromEntries(LESSON_HEAD.map((h) => [h, all[hi].findIndex((c) => String(c).trim() === h)]));
+    const at = (r, h) => (col[h] < 0 || r[col[h]] == null ? '' : String(r[col[h]]).trim());
+    const multi = G.group.terms > 1, cohorts = G.group.cohorts;
+    const next = Object.fromEntries(AREAS.map((a) => [a, []])), bad = [];
+    for (let i = hi + 1; i < all.length; i++) {
+      const r = all[i];
+      if (r[0] === RosterImport.SHEET_MARK) break; // 첫 시트만 읽는다
+      const name = at(r, '프로그램'); if (!name) continue;
+      const area = AREAS.find((a) => a === at(r, '영역').replace(/\s/g, ''));
+      if (!area) { bad.push(`${i - hi + 1}번째 줄 「${name}」: 영역은 ${AREAS.join(' 또는 ')}`); continue; }
+      const term = Number(at(r, '기').replace(/\D/g, '')), co = at(r, '반').replace(/반$/, '');
+      if (multi && !(term >= 1 && term <= G.group.terms)) bad.push(`${i - hi + 1}번째 줄 「${name}」: 기는 1~${G.group.terms}`);
+      if (cohorts.length > 1 && !cohorts.some((c) => c.name === co)) bad.push(`${i - hi + 1}번째 줄 「${name}」: 반은 ${cohorts.map((c) => c.name).join(' 또는 ')}`);
+      next[area].push({ name, time: at(r, '요일·교시'), cohort: (cohorts.find((c) => c.name === co) || cohorts[0]).name, term: multi ? term || 1 : 0, capacity: intOrNull(at(r, '정원')), place: at(r, '장소'), description: '', clash: at(r, '중복 불가').split(/[\/;|]/).map((v) => v.trim()).filter(Boolean) });
+    }
+    if (bad.length) throw new Error(bad.slice(0, 5).join('\n') + (bad.length > 5 ? `\n… 외 ${bad.length - 5}줄` : ''));
+    const n = AREAS.map((a) => `${a} ${next[a].length}개`).join(' · ');
+    if (!AREAS.some((a) => next[a].length)) throw new Error('파일에 프로그램이 없습니다.');
+    // 중복 불가는 양쪽에 똑같이 적는다
+    const flat = AREAS.flatMap((a) => next[a]);
+    for (const p of flat) for (const t of p.clash) for (const q of flat) if (nameKey(q.name) === nameKey(t) && !q.clash.some((x) => nameKey(x) === nameKey(p.name))) q.clash.push(p.name);
+    await ask(`수업 표를 이 파일로 바꿀까요?\n${n}`, '바꾸기');
+    await saveSetup({ programs: next });
+    await renderRounds();
+    notice(`${n} 올림`);
+  }
+  function lessonFileBtns(box) {
+    const file = el('input', { type: 'file', accept: '.xlsx', hidden: true, 'aria-label': '프로그램 엑셀 파일', onchange: () => { const f = file.files[0]; file.value = ''; if (f) action(box, () => lessonUpload(f, box))({ currentTarget: up }); } });
+    const up = el('button', { type: 'button', id: 'lessonUp', class: 'key-btn no-print', 'aria-label': '주제선택 · 진로탐색 엑셀 올리기', title: '주제선택 · 진로탐색 엑셀 올리기', onclick: () => file.click() }, el('span', { class: 'icon-up', 'aria-hidden': 'true' }));
+    return [up,
+      el('button', { type: 'button', id: 'lessonForm', class: 'key-btn no-print', 'aria-label': '올리기 양식 받기', title: '올리기 양식 받기', onclick: () => { downloadBlob(`${G.group.title}_프로그램_양식.xlsx`, lessonFormBook()); notice('양식 받음'); } }, el('span', { class: 'icon-down', 'aria-hidden': 'true' })),
+      file];
+  }
+
+  let memoSums = [];
   /** ③④ 수업 표: 한 줄이 수업 하나. 프로그램 이름만 있어도 저장된다(요일·교시와 정원은 접수 전까지 채운다) */
   function sessionsCard(area, mark) {
     const box = msgBox();
@@ -1334,7 +1392,7 @@
     if (!lessonFilter.has(fkey)) lessonFilter.set(fkey, { term: 0, day: '', cohort: '' });
     const filt = lessonFilter.get(fkey), filters = el('div', { class: 'lesson-filter no-print', 'data-view': '' }), count = el('small', {});
     const placeBox = new Map(); // 수업 → 장소 칸
-    const sums = el('div', { class: 'sums' });
+    const sums = el('div', { class: 'sums' }); memoSums.push(sums); // 왼쪽 메모에 들어간다
     let sumsOpen = false;
     const ready = (p) => String(p.name || '').trim() && String(p.time || '').trim() && Number.isInteger(p.capacity);
     const drawSums = () => {
@@ -1476,11 +1534,11 @@
       many ? null : el('div', { class: 'row cohort-split' }, el('span', { class: 'grow' }, '앞반·뒷반 프로그램이 다른가요?'), el('button', { class: 'gray', onclick: action(box, split) }, '앞반·뒷반 나누기')),
       el('div', { class: 'table-wrap' }, el('table', { class: 'edit lessons' },
         el('thead', {}, el('tr', {}, [multi ? ['기', 'c-term'] : null, ['프로그램', 'c-name'], [[many ? el('span', { class: 'th-key' }, cohorts.map((x) => `${x.name} ${x.classes.length ? showClasses(x.classes) + '반' : '학급 없음'}`).join(' · ')) : null, '반'], 'c-cohort'], ['중복 불가', 'c-dup', '함께 들을 수 없는 프로그램. 고르면 상대 프로그램에도 똑같이 적힙니다(이름이 같은 프로그램은 고르지 않아도 한 번만 듣습니다)'], ['요일·교시', 'c-time'], ['정원', 'c-cap'], ['장소', 'c-place'], ['', 'c-del']].filter((h) => h !== null).map(([h, c, tip]) => el('th', { class: c, title: tip || null }, h)))), body)),
-      el('div', { class: 'row' },
-        el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
-        el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더'),
-        teacher.freeSemester && !teacher.demo ? el('button', { class: 'gray', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, '자유학기 사이트에서 불러오기') : null,
-        el('button', { class: 'gray', type: 'button', onclick: () => pasteDlg.showModal() }, '엑셀 붙여넣기')),
+      el('div', { class: 'lesson-tools no-print' },
+        el('button', { class: 'tool', type: 'button', onclick: () => { rows.push(blank()); drawSessions(); } }, el('span', { class: 'ti ti-plus', 'aria-hidden': 'true' }), '수업 추가'),
+        el('button', { class: 'tool', type: 'button', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, el('span', { class: 'ti ti-copy', 'aria-hidden': 'true' }), '같은 프로그램 한 번 더'),
+        teacher.freeSemester && !teacher.demo ? el('button', { class: 'tool', type: 'button', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, el('span', { class: 'ti ti-pull', 'aria-hidden': 'true' }), '자유학기 사이트에서 불러오기') : null,
+        el('button', { class: 'tool', type: 'button', onclick: () => pasteDlg.showModal() }, el('span', { class: 'ti ti-paste', 'aria-hidden': 'true' }), '엑셀 붙여넣기')),
       pasteDlg = el('dialog', { class: 'confirm paste-dlg', 'aria-label': `${area} 엑셀 붙여넣기` }, el('h2', {}, '엑셀 붙여넣기'),
         el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''}, 중복 불가 순서`),
         paste,
@@ -1497,7 +1555,7 @@
           pasteDlg.close();
           drawSessions();
         } }, '표에 넣기'))),
-      sums, box,
+      box,
       el('p', {}, el('button', { onclick: action(box, async () => {
         // 중복 불가는 두 표에 걸쳐 있으므로 주제선택·진로탐색을 함께 저장한다
         await saveSetup({ programs: Object.fromEntries(AREAS.map((x) => [x, send(draft[x])])) });
@@ -3292,7 +3350,7 @@
       const y = el('input', { type: 'number', inputmode: 'numeric', value: String(year), 'aria-label': '학년도' });
       const g = gradeSelect(grade, 'editGrade');
       dialog('이름 · 대상 바꾸기', [el('label', {}, '이름'), name, el('label', {}, '대상 (학년 여러 개를 함께 고를 수 있습니다)'), g, el('label', {}, '학년도'), y], () => save(name.value, Number(y.value), Number(g.value)));
-    } }, '이름 · 대상 바꾸기') : null, extra || null);
+    } }, '이름 · 대상 바꾸기') : null, [].concat(extra || []).filter(Boolean));
   }
   function dialog(title, bodyNodes, onOk) {
     const box = msgBox();
