@@ -1771,3 +1771,10 @@ body.teacher button.link.qr-open:hover, button.link.qr-open:hover { color: var(-
 dialog.qr-dlg { text-align: center; }
 dialog.qr-dlg img.qr { width: 220px; height: 220px; margin: 4px auto 10px; display: block; }
 dialog.qr-dlg .url { margin-bottom: 12px; word-break: break-all; }
+
+/* ── v140: 펼침 줄이기 — 수업 표의 붙여넣기는 창으로, 정원 합계는 한 줄, 배정 조건 카드는 늘 펼쳐 둔다 ── */
+.sum-ok { padding: 4px 0; font-size: 0.86rem; font-weight: 600; color: var(--brand-press); }
+dialog.paste-dlg { width: min(720px, 94vw); }
+dialog.paste-dlg textarea { width: 100%; font: inherit; font-size: 0.88rem; line-height: 1.5; white-space: pre; overflow: auto; }
+details.flat > summary { pointer-events: none; cursor: default; list-style: none; }
+details.flat > summary::after { content: none; }

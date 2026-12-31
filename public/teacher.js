@@ -1203,10 +1203,7 @@
       for (const [p, box] of placeBox) { box.classList.toggle('dup-place', bad.has(p)); box.title = bad.has(p) ? '같은 시간에 이 장소를 쓰는 수업이 또 있습니다' : ''; }
       // 고칠 곳만 눈에 띄게 적고, 문제없는 줄은 한 줄로 접어 둔다(펼치면 보인다)
       const good = lines.filter((l) => l.ok).map((l) => l.text), packs = clashPacks().packs.map((names) => names.join(' · '));
-      const more = good.length || packs.length ? el('details', { class: 'sum-more', open: sumsOpen }, el('summary', {}, [good.length ? `정원 충분 ${good.length}곳` : null, packs.length ? `중복 불가 묶음 ${packs.length}개` : null].filter(Boolean).join(' · ')),
-        good.length ? el('ul', { class: 'sum-list' }, good.map((x) => el('li', {}, x))) : null,
-        packs.length ? el('ul', { class: 'sum-list packs' }, packs.map((x) => el('li', {}, x))) : null) : null;
-      if (more) more.addEventListener('toggle', () => { sumsOpen = more.open; });
+      const more = good.length || packs.length ? el('div', { class: 'sum-ok', title: [...good, ...packs.map((x) => `중복 불가: ${x}`)].join('\n') }, [good.length ? `정원 충분 ${good.length}곳` : null, packs.length ? `중복 불가 묶음 ${packs.length}개` : null].filter(Boolean).join(' · ')) : null;
       sums.replaceChildren(...lines.filter((l) => !l.ok).map((l) => el('div', { class: 'sum-line warn' }, l.text)), ...(more ? [more] : []));
     };
     sessionSums.push(drawSums);
@@ -1292,7 +1289,8 @@
     };
     const blank = () => ({ name: '', time: '', cohort: cohorts[0].name, term: multi ? 1 : 0, capacity: null, place: '', description: '', clash: [] });
     const termOf = (v) => { const n = Number(String(v || '').replace(/\D/g, '')); return Number.isInteger(n) && n >= 1 && n <= G.group.terms ? n : 0; };
-    const paste = el('textarea', { rows: '5', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구 1기\t월2,3\tA\t20\t과학실1\t1\n생태세밀화 탐구 2기\t월2,3\tA\t20\t과학실1\t2' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
+    let pasteDlg = null;
+    const paste = el('textarea', { rows: '9', 'aria-label': `${area} 붙여넣기`, placeholder: many ? '생태세밀화 탐구 1기\t월2,3\tA\t20\t과학실1\t1\n생태세밀화 탐구 2기\t월2,3\tA\t20\t과학실1\t2' : '로봇 코딩\t월2,3\t20\t컴퓨터실' });
     draw();
     const send = (list) => list.filter((p) => String(p.name || '').trim()).map((p) => ({ name: p.name, time: p.time || '', cohort: p.cohort, term: p.term || 0, capacity: Number.isInteger(p.capacity) ? p.capacity : null, place: p.place || '', description: p.description || '', clash: clashOf(p) }));
     return el('section', { class: 'card' }, el('div', { class: 'lessons-head' }, el('h2', { class: 'lessons-title' }, area, count), filters),
@@ -1302,18 +1300,22 @@
       el('div', { class: 'row' },
         el('button', { class: 'gray', onclick: () => { rows.push(blank()); drawSessions(); } }, '+ 수업 추가'),
         el('button', { class: 'gray', disabled: !rows.length, onclick: () => { const last = rows[rows.length - 1]; rows.push({ ...last, clash: [...(last.clash || [])], time: '', cohort: cohorts[Math.min(cohorts.length - 1, cohorts.findIndex((c) => c.name === last.cohort) + 1)].name }); drawSessions(); } }, '+ 같은 프로그램 한 번 더'),
-        teacher.freeSemester && !teacher.demo ? el('button', { class: 'gray', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, '자유학기 사이트에서 불러오기') : null),
-      el('details', {}, el('summary', {}, '엑셀에서 붙여넣기'),
-        el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''} 순서`),
+        teacher.freeSemester && !teacher.demo ? el('button', { class: 'gray', title: '선생님들이 자유학기 사이트에 낸 프로그램 이름을 표에 넣습니다', onclick: action(box, pull) }, '자유학기 사이트에서 불러오기') : null,
+        el('button', { class: 'gray', type: 'button', onclick: () => pasteDlg.showModal() }, '엑셀 붙여넣기')),
+      pasteDlg = el('dialog', { class: 'confirm paste-dlg', 'aria-label': `${area} 엑셀 붙여넣기` }, el('h2', {}, '엑셀 붙여넣기'),
+        el('p', { class: 'muted' }, `프로그램, 요일·교시, ${many ? '반, ' : ''}정원, 장소${multi ? ', 기(1·2)' : ''}, 중복 불가 순서`),
         paste,
-        el('p', {}, el('button', { class: 'gray', onclick: () => {
+        el('div', { class: 'row' }, el('button', { class: 'gray', type: 'button', onclick: () => pasteDlg.close() }, '취소'), el('span', { class: 'grow' }), el('button', { class: 'primary', type: 'button', onclick: () => {
           const read = paste.value.split('\n').map((line) => line.split(/\t|,(?![0-9])/).map((v) => v.trim())).filter((c) => c[0]);
           if (!read.length) return box.replaceChildren(fail({ message: '붙여넣은 내용이 없습니다.' }));
           const keep = new Map(rows.map((p) => [nameKey(p.name), clashOf(p)])); // 이름이 그대로인 프로그램은 골라 둔 중복 불가를 지킨다
+          const ci = (many ? 4 : 3) + (multi ? 1 : 0) + 1; // 마지막 칸: 중복 불가(이름을 / 로 나눠 여러 개)
+          const clashIn = (x) => (x[ci] ? x[ci].split(/[\/;|]/).map((v) => v.trim()).filter(Boolean) : null);
           rows.splice(0, rows.length, ...read.map((c) => (many
-            ? { name: c[0], time: c[1] || '', cohort: (cohorts.find((x) => x.name === (c[2] || '').replace(/반$/, '')) || cohorts[0]).name, capacity: intOrNull(c[3] || ''), place: c[4] || '', term: multi ? termOf(c[5]) : 0, description: '', clash: keep.get(nameKey(c[0])) || [] }
-            : { name: c[0], time: c[1] || '', cohort: cohorts[0].name, capacity: intOrNull(c[2] || ''), place: c[3] || '', term: multi ? termOf(c[4]) : 0, description: '', clash: keep.get(nameKey(c[0])) || [] })));
+            ? { name: c[0], time: c[1] || '', cohort: (cohorts.find((x) => x.name === (c[2] || '').replace(/반$/, '')) || cohorts[0]).name, capacity: intOrNull(c[3] || ''), place: c[4] || '', term: multi ? termOf(c[5]) : 0, description: '', clash: clashIn(c) || keep.get(nameKey(c[0])) || [] }
+            : { name: c[0], time: c[1] || '', cohort: cohorts[0].name, capacity: intOrNull(c[2] || ''), place: c[3] || '', term: multi ? termOf(c[4]) : 0, description: '', clash: clashIn(c) || keep.get(nameKey(c[0])) || [] })));
           box.replaceChildren();
+          pasteDlg.close();
           drawSessions();
         } }, '표에 넣기'))),
       sums, box,
@@ -2152,7 +2154,7 @@
       return el('div', { class: 'row prog' }, el('span', { class: 'grow' }, `${s ? sName(s) : '?'} ✕ ${g ? g.name : '?'}`), el('button', { class: 'mini gray', onclick: () => { pairs.splice(i, 1); draw(); } }, '빼기'));
     }));
     draw();
-    return el('details', { class: 'card', open: pairs.length > 0 }, el('summary', {}, `참여 제한 · ${pairs.length}건`),
+    return el('details', { class: 'card flat', open: true }, el('summary', {}, `참여 제한 · ${pairs.length}건`),
       el('div', { class: 'row' }, el('div', { class: 'grow' }, sSel), el('div', { class: 'grow' }, pSel),
         el('button', { class: 'gray', onclick: () => { const a = Number(sSel.value), b = Number(pSel.value); if (a && b && !pairs.some((x) => x.studentId === a && x.programId === b)) { pairs.push({ studentId: a, programId: b }); draw(); } } }, '추가')),
       list, box,
@@ -2164,7 +2166,7 @@
     const box = msgBox();
     const area = el('textarea', { class: 'prose', maxlength: '600', 'aria-label': '학생 안내문', placeholder: '예) 신청 기간: 11월 20일(목) 3교시 ~ 21일(금) 16시\n1지망은 꼭 고르고, 친구와 상의해도 됩니다.' });
     area.value = d.round.notice;
-    return el('details', { class: 'card', open: !!d.round.notice }, el('summary', {}, '학생 안내 팝업'),
+    return el('details', { class: 'card flat', open: true }, el('summary', {}, '학생 안내 팝업'),
       area, box,
       el('p', {}, el('button', { onclick: action(box, async () => { await api('PUT', `${base()}/notice`, { notice: area.value }); await refresh(); }) }, '저장')));
   }
