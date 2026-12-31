@@ -1279,6 +1279,9 @@
   let sessionSums = []; // 두 표의 경고 줄을 함께 고친다(장소 겹침은 주제선택과 진로탐색 사이에서도 생긴다)
   const lessonFilter = new Map(); // 묶음|영역 → { term, day }: 표를 다시 그려도 걸러 보기가 풀리지 않는다
   const DAYS = '월화수목금토일';
+  /** 자유학기 수업 시간과 장소: 적는 대신 고른다(이름이 제각각으로 들어가지 않게) */
+  const TIME_CHOICES = ['월2,3', '월5,6', '수2,3', '수5,6'];
+  const ROOM_CHOICES = ['교과교실1', '교과교실2', '교과교실3', '교과교실4', '꿈닮은미래교실', '컴퓨터실', '음악실', '미술실', '잉글리쉬존', '진로활동실', '멀티미디어실', '체육관', '운동장'];
   /** 「월2,3」 → { day: '월', periods: Set(2,3) }. 읽지 못하면 글자 그대로 견준다 */
   const timeParts = (v) => {
     const s = String(v || '').replace(/\s+/g, ''), day = DAYS.includes(s[0]) ? s[0] : '';
@@ -1402,6 +1405,25 @@
         el('select', { 'aria-label': '중복 불가 프로그램 고르기', disabled: !nameKey(p.name) || !options.length, onchange: (ev) => { if (ev.target.value) link(p, ev.target.value, true); } },
           el('option', { value: '' }, '+'), options.map((n) => el('option', { value: n }, n))));
     };
+    /** 장소 목록: 이 묶음 학년의 학급(1-1 …) 다음에 특별실. 이름이 한 가지로만 들어가게 한다 */
+    const placeChoices = () => {
+      const grades = gradesOf(G.group.grade); // 전교생 묶음은 학급 교실 없이 특별실만
+      const cls = [...new Set(cohorts.flatMap((c) => c.classes).concat(G.roster.classes.map(([n]) => n)))].filter((n) => Number.isInteger(n)).sort((a, b) => a - b);
+      return [...grades.flatMap((g) => cls.map((c) => `${g}-${c}`)), ...ROOM_CHOICES];
+    };
+    /** 고르는 칸(요일·교시, 장소): 정해 둔 목록에서 고른다. 목록에 없는 값(엑셀로 넣은 것)도 보이고, 맨 아래 「직접 입력」으로 새로 적을 수 있다 */
+    const pickCell = (p, key, label, base) => {
+      const cur = String(p[key] == null ? '' : p[key]).trim();
+      const used = []; for (const x of allRows()) { const v = String(x[key] == null ? '' : x[key]).trim(); if (v && !base.includes(v) && !used.includes(v)) used.push(v); }
+      const sel = el('select', { class: 'pick-cell' + (cur ? '' : ' empty'), 'aria-label': label, onchange: (ev) => {
+        if (ev.target.value !== '__other') { p[key] = ev.target.value; sel.classList.toggle('empty', !ev.target.value); changed(); if (key === 'time') drawFilters(); return; }
+        const box = el('input', { type: 'text', class: 'pick-cell', placeholder: label, 'aria-label': label + ' 직접 입력', maxlength: key === 'time' ? '12' : '30', value: cur,
+          onchange: () => { p[key] = box.value.trim(); drawSessions(); }, onblur: () => { if (box.isConnected) { p[key] = box.value.trim(); drawSessions(); } },
+          onkeydown: (e) => { if (e.key === 'Enter') box.blur(); } });
+        sel.replaceWith(box); if (placeBox.get(p) === sel) placeBox.set(p, box); box.focus();
+      } }, el('option', { value: '' }, label), [...base, ...used].map((v) => el('option', { value: v, selected: v === cur }, v)), el('option', { value: '__other' }, '직접 입력…'));
+      return sel;
+    };
     const draw = () => {
       if (filt.term === '') filt.term = 0;
       placeBox.clear();
@@ -1415,7 +1437,7 @@
           el('td', {}, inp('name', '프로그램')),
           el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; changed(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name, title: cohortLabel(c, k) }, c.name))) : el('span', { class: 'muted cohort-all' }, '전체')),
           clashCell(p),
-          el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, (() => { const b = inp('place', '장소'); placeBox.set(p, b); return b; })()),
+          el('td', {}, pickCell(p, 'time', '요일·교시', TIME_CHOICES)), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, (() => { const b = pickCell(p, 'place', '장소', placeChoices()); placeBox.set(p, b); return b; })()),
           el('td', {}, el('button', { class: 'row-del', type: 'button', 'aria-label': `${p.name || '이 줄'} 삭제`, title: '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '×')));
       }).filter(Boolean));
       if (groupPeek === G.group.key) for (const x of body.querySelectorAll('button, input, select')) { if (x.tagName === 'BUTTON') x.remove(); else x.disabled = true; } // 들여다보는 중: 걸러 본 뒤에도 잠근 채로
