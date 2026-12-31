@@ -1966,3 +1966,15 @@ input.res-find { flex: 1 1 160px; max-width: 240px; min-height: 34px; padding: 0
 body.teacher .res-files button.mini { min-height: 36px; padding: 5px 13px; font-size: 0.92rem; }
 .res-table thead th span { font-size: 0.88rem; }
 dialog > .toast { z-index: 2; }
+
+/* ── v164 ── 제목 줄 맞춤 · 자유학기 연동 키 열쇠 */
+.title-line { align-items: center; }
+.title-line button.link { align-self: center; line-height: 1.2; }
+button.key-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; min-height: 0; padding: 0; border: 0; border-radius: 8px; background: #eef1f0; cursor: pointer; }
+button.key-btn[hidden] { display: none; }
+button.key-btn:hover, button.key-btn:focus-visible { background: #e2e7e5; }
+button.key-btn.on { background: #e3f5ee; }
+.icon-key { display: block; width: 21px; height: 21px; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23334' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15.500' r='4'/%3E%3Cpath d='M11 12.500 19.500 4M16 7.500l2.500 2.500M13.500 10l2 2'/%3E%3C/svg%3E"); }
+button.key-btn.on .icon-key { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230a8f68' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='15.500' r='4'/%3E%3Cpath d='M11 12.500 19.500 4M16 7.500l2.500 2.500M13.500 10l2 2'/%3E%3C/svg%3E"); }
+dialog.key-dlg .key-cut { margin-top: 10px; text-align: right; }
+dialog.key-dlg .key-cut button.link { padding: 0; min-height: 0; font-size: 0.88rem; }

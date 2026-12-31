@@ -1108,7 +1108,7 @@
       const wantSeats = list.some((r) => r.status === 'OPEN' || r.status === 'CLOSED') && !list.some((r) => r.status === 'REVIEW' || r.status === 'PUBLISHED');
       const seatBox = el('div', {});
       if (wantSeats && !reuse) seatBox.append(await seatCard(key));
-      mount(root, topBar(true), el('h1', {}, G.group.title), groupSteps(key, list, box), box, groupCard(list, true), seatBox);
+      mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, null, freesemKeyBtn()), groupSteps(key, list, box), box, groupCard(list, true), seatBox);
       if (wantSeats && reuse) seatCard(key).then((n) => { if (seatBox.isConnected && n) seatBox.append(n); }, () => {}); // 돌아올 때는 화면부터 바꾸고 자리 현황은 뒤따라 채운다
       return;
     }
@@ -1117,7 +1117,7 @@
     if (!G.group.cohorts.some((c) => c.name === previewCohort)) previewCohort = G.group.cohorts[0].name;
     const ready = G.checks.every((c) => c.ok);
     const peekWrap = (arr) => { if (peeking) for (const x of arr.filter(Boolean)) readOnly([x.node]); return arr; }; // 들여다볼 때는 고치는 단추를 없애고 칸을 잠근다
-    mount(root, topBar(true), peeking ? el('h1', {}, G.group.title) : titleLine(G.group.title, G.group.year, G.group.grade, (title, year, grade) => saveSetup({ title, year, grade })), list.length ? groupSteps(key, list, box) : null, box,
+    mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, peeking ? null : (title, year, grade) => saveSetup({ title, year, grade }), freesemKeyBtn()), list.length ? groupSteps(key, list, box) : null, box,
       peeking ? null : el('section', { class: 'card next start-row no-print' },
         el('ul', { class: 'checks plain' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text))),
         el('button', { class: 'primary start-btn', disabled: !ready, onclick: action(box, async () => {
@@ -1624,7 +1624,7 @@
     if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) files.push(el('button', { class: 'mini gray', onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
     const linkable = list[0].configured && has('REVIEW', 'PUBLISHED') && !teacher.demo; // 배정한 묶음: 공개 전에는 미리 확인, 공개한 뒤에는 자유학기 운영 사이트로 보낸다
     const fsOpen = () => freesemDialog(key, { year: list[0].year, published: has('PUBLISHED') });
-    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기로 보내기' : '자유학기 연결'));
+    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기로 보내기' : '자유학기 미리 확인'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -3264,13 +3264,13 @@
   }
 
   /** 제목 줄. 준비 단계에서는 옆의 '이름 바꾸기'로 이름·학년도를 고친다(다른 곳에서 다시 적지 않는다) */
-  function titleLine(title, year, grade, save) {
+  function titleLine(title, year, grade, save, extra) {
     return el('div', { class: 'title-line' }, el('h1', {}, title), el('span', { class: 'state' }, gradeName(grade)), save ? el('button', { class: 'link no-print', onclick: () => {
       const name = el('input', { type: 'text', value: title, 'aria-label': '이름', maxlength: '40' });
       const y = el('input', { type: 'number', inputmode: 'numeric', value: String(year), 'aria-label': '학년도' });
       const g = gradeSelect(grade, 'editGrade');
       dialog('이름 · 대상 바꾸기', [el('label', {}, '이름'), name, el('label', {}, '대상 (학년 여러 개를 함께 고를 수 있습니다)'), g, el('label', {}, '학년도'), y], () => save(name.value, Number(y.value), Number(g.value)));
-    } }, '이름 · 대상 바꾸기') : null);
+    } }, '이름 · 대상 바꾸기') : null, extra || null);
   }
   function dialog(title, bodyNodes, onOk) {
     const box = msgBox();
@@ -4015,14 +4015,55 @@
     });
     return box;
   }
+  /** 제목 옆 열쇠: 연동 키는 여기 한 곳에서만 넣는다. 연결되어 있으면 초록 */
+  function freesemKeyBtn() {
+    if (!teacher.freeSemester || teacher.demo) return null;
+    const b = el('button', { type: 'button', id: 'fsKeyBtn', class: 'key-btn no-print', hidden: true, 'aria-label': '자유학기 사이트 연동 키', title: '자유학기 사이트 연동 키', onclick: () => freesemKeyDialog() }, el('span', { class: 'icon-key', 'aria-hidden': 'true' }));
+    api('GET', '/api/teacher/freesem').then((d) => { if (!d.available) return; b.hidden = false; if (d.keySet) { b.classList.add('on'); b.title = '자유학기 사이트 연결됨'; } }, () => {});
+    return b;
+  }
+  async function freesemKeyDialog() {
+    let link;
+    try { link = await api('GET', '/api/teacher/freesem'); } catch (e) { return tell(e.message); }
+    if (!link.available) return tell('이 학교에서는 자유학기 사이트 연동을 쓸 수 없습니다');
+    const box = msgBox(), body = el('div', {});
+    const close = () => { dlg.close(); dlg.remove(); renderRounds(); };
+    const url = el('input', { type: 'text', inputmode: 'url', id: 'fsUrl', value: link.url || '', placeholder: 'https://freesem.vercel.app', maxlength: '200', autocomplete: 'off' });
+    const keyIn = el('input', { type: 'password', id: 'fsKey', placeholder: link.keySet ? '바꿀 때만 다시 넣습니다' : 'fs_ 로 시작하는 키', maxlength: '60', autocomplete: 'off' });
+    const save = el('button', { id: 'fsSave', class: 'primary grow', onclick: action(box, async () => {
+      const r = await api('PUT', '/api/teacher/freesem', { url: url.value, key: keyIn.value.trim() || undefined });
+      link = { ...link, url: r.url, keySet: true };
+      keyIn.value = ''; keyIn.placeholder = '바꿀 때만 다시 넣습니다';
+      draw();
+      box.replaceChildren(el('div', { class: 'banner ok', role: 'status' }, '연결되었습니다' + (r.school ? ' · ' + r.school : '') + (r.year ? ' ' + r.year + '학년도' : '')));
+    }) }, '저장 · 연결 확인');
+    const cut = el('button', { id: 'fsCut', class: 'link', onclick: action(box, async () => {
+      await ask('자유학기 사이트 연결을 끊을까요?\n저장한 연동 키를 지웁니다. 이미 보낸 배정은 자유학기 사이트에 그대로 남습니다.', '연결 끊기');
+      await api('POST', '/api/teacher/freesem/delete', {});
+      link = { ...link, url: '', keySet: false };
+      url.value = ''; keyIn.placeholder = 'fs_ 로 시작하는 키';
+      draw();
+    }) }, '연결 끊기');
+    const draw = () => body.replaceChildren(...[
+      link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : null,
+      !link.canEdit ? (link.keySet ? null : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.')) : [
+        el('label', { for: 'fsUrl' }, '자유학기 사이트 주소'), url,
+        el('label', { for: 'fsKey' }, '연동 키'), keyIn],
+      box,
+      el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기'), link.canEdit ? save : null),
+      link.canEdit && link.keySet ? el('div', { class: 'key-cut' }, cut) : null].flat().filter(Boolean));
+    const dlg = el('dialog', { class: 'confirm stack link-dlg key-dlg', 'aria-label': '자유학기 사이트 연동 키' }, el('h2', {}, '자유학기 사이트 연동 키'), body);
+    dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
+    draw(); document.body.append(dlg); dlg.showModal();
+    if (link.canEdit) (link.url ? keyIn : url).focus();
+  }
   async function freesemDialog(key, at = {}) {
     let info, link;
     try { [info, link] = await Promise.all([api('GET', '/api/teacher/groups/' + key + '/freesem'), api('GET', '/api/teacher/freesem')]); } catch (e) { return tell(e.message); }
     if (!info.available) return tell('이 학교에서는 자유학기 사이트 연동을 쓸 수 없습니다');
+    if (!link.keySet) return freesemKeyDialog(); // 연동 키는 제목 옆 열쇠 한 곳에서만 넣는다
     const close = () => { dlg.close(); dlg.remove(); renderRounds(); };
     const box = msgBox(), result = el('div', { id: 'fsResult' }, info.last ? freesemResult(info.last) : null);
-    const url = el('input', { type: 'text', inputmode: 'url', id: 'fsUrl', value: link.url || '', placeholder: 'https://freesem.vercel.app', maxlength: '200', autocomplete: 'off' });
-    const keyIn = el('input', { type: 'password', id: 'fsKey', placeholder: link.keySet ? '바꿀 때만 다시 넣습니다' : 'fs_ 로 시작하는 키', maxlength: '60', autocomplete: 'off' });
     const body = el('div', {});
     const send = (mode) => action(box, async () => {
       result.replaceChildren(el('p', { class: 'muted', role: 'status' }, mode === 'preview' ? '자유학기 사이트에 물어보는 중… (서버가 쉬고 있었다면 1분쯤 걸립니다)' : '보내는 중… (서버가 쉬고 있었다면 1분쯤 걸립니다)'));
@@ -4030,33 +4071,13 @@
       try { r = await api('POST', '/api/teacher/groups/' + key + '/freesem', mode === 'preview' ? { mode } : {}); } catch (e) { result.replaceChildren(); throw e; }
       result.replaceChildren(...freesemResult({ ...r, at: new Date().toISOString() }).filter(Boolean));
     });
-    const yearWarn = (y) => (y && at.year && y !== at.year ? el('div', { class: 'banner warn', role: 'alert' }, `자유학기 사이트는 ${y}학년도, 이 묶음은 ${at.year}학년도입니다. 자유학기 사이트의 학년도를 먼저 맞춰 주세요.`) : null);
     const draw = () => body.replaceChildren(...[
-      link.keySet ? el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url) : link.canEdit ? el('ol', { class: 'link-steps' },
-        el('li', {}, '자유학기 사이트에서 ', el('b', {}, '연동 키 만들기')),
-        el('li', {}, '아래에 붙여 넣고 ', el('b', {}, '저장 · 연결 확인'))) : el('p', { class: 'banner warn' }, '학교 관리자 선생님이 먼저 연결해야 합니다.'),
+      el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url),
       link.keySet ? el('div', { class: 'row link-go' },
         el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', title: '자유학기 사이트에 아무것도 남기지 않고, 어떻게 들어갈지만 봅니다', onclick: send('preview') }, '미리 확인'),
         at.published ? el('button', { id: 'fsSend', class: 'primary big', title: '찜콩 기준으로 맞춥니다. 찜콩에 없는 배정은 자유학기 사이트에서 빠집니다', onclick: send('apply') }, '지금 보내기') : null) : null,
       link.keySet && !at.published ? el('p', { class: 'muted small' }, '결과를 공개하면 저절로 보냅니다.') : null,
-      box, result,
-      link.canEdit ? el('details', { class: 'link-set', open: !link.keySet }, el('summary', {}, '연결 설정'),
-        el('label', { for: 'fsUrl' }, '자유학기 사이트 주소'), url,
-        el('label', { for: 'fsKey' }, '연동 키'), keyIn,
-        el('div', { class: 'row' }, el('button', { id: 'fsSave', class: link.keySet ? 'gray' : 'primary', onclick: action(box, async () => {
-          const r = await api('PUT', '/api/teacher/freesem', { url: url.value, key: keyIn.value.trim() || undefined });
-          link = { ...link, url: r.url, keySet: true };
-          keyIn.value = '';
-          draw();
-          box.replaceChildren(...[el('div', { class: 'banner ok', role: 'status' }, '연결되었습니다' + (r.school ? ' · ' + r.school : '') + (r.year ? ' ' + r.year + '학년도' : '') + ' · 이제 「미리 확인」을 눌러 보세요'), yearWarn(r.year)].filter(Boolean));
-        }) }, '저장 · 연결 확인'),
-        link.keySet ? el('button', { class: 'link', onclick: action(box, async () => {
-          await ask('자유학기 사이트 연결을 끊을까요?\n저장한 연동 키를 지웁니다. 이미 보낸 배정은 자유학기 사이트에 그대로 남습니다.', '연결 끊기');
-          await api('POST', '/api/teacher/freesem/delete', {});
-          link = { ...link, url: '', keySet: false };
-          url.value = '';
-          draw();
-        }) }, '연결 끊기') : null)) : null].filter(Boolean));
+      box, result].filter(Boolean));
     const dlg = el('dialog', { class: 'confirm stack link-dlg', 'aria-label': '자유학기 사이트로 보내기' }, el('h2', {}, '자유학기 사이트로 보내기'),
       body, el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기')));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
