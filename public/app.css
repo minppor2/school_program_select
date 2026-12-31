@@ -1960,3 +1960,9 @@ dialog.names-ask .names-ask-btns .names-file-row > button { width: 100%; min-wid
 input.res-find { flex: 1 1 160px; max-width: 240px; min-height: 34px; padding: 0 10px; font-size: 0.95rem; }
 .res-table td.res-hit { background: var(--brand-tint); font-weight: 700; color: var(--brand-press); }
 .res-none { padding: 18px 4px; }
+
+/* ── v162: 배정 결과 창의 파일 단추 글씨를 조금 크게(투박하지 않을 만큼만), 표 머리 작은 글씨도 키움(눈이 편하게) ── */
+.res-files { gap: 8px; }
+body.teacher .res-files button.mini { min-height: 36px; padding: 5px 13px; font-size: 0.92rem; }
+.res-table thead th span { font-size: 0.88rem; }
+dialog > .toast { z-index: 2; }

@@ -4237,8 +4237,11 @@
   }
   /** 잠깐 떴다 사라지는 알림(화면 아래). 내용을 가리지 않게 몇 초 뒤 사라진다 */
   function notice(text) {
-    let t = document.querySelector('body > .toast');
-    if (!t) { t = el('div', { class: 'toast no-print', role: 'status', 'aria-live': 'polite' }); document.body.append(t); }
+    // 창(dialog)이 떠 있으면 그 창 안에 넣는다: 창은 맨 위 층이라 body 에 둔 알림은 창 뒤에 가려 보이지 않는다
+    const open = [...document.querySelectorAll('dialog[open]')].filter((d) => d.matches(':modal')), host = open[open.length - 1] || document.body;
+    let t = document.querySelector('.toast');
+    if (t && t.parentNode !== host) { t.remove(); t = null; }
+    if (!t) { t = el('div', { class: 'toast no-print', role: 'status', 'aria-live': 'polite' }); host.append(t); }
     t.textContent = text; t.hidden = false;
     clearTimeout(notice.timer);
     notice.timer = setTimeout(() => { t.hidden = true; }, text.length > 60 ? 9000 : 5000);
