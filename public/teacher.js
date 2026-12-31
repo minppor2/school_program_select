@@ -1017,8 +1017,7 @@
         { id: 'roster', label: '명부', done: G.roster.count > 0, node: plain(groupRosterCard()) },
         { id: 'topics', label: '주제선택', done: G.group.programs['주제선택'].length > 0, node: plain(sessionsCard('주제선택', '')) },
         { id: 'careers', label: '진로탐색', done: true, node: plain(sessionsCard('진로탐색', '')) },
-        { id: 'settings', label: '설정', done: true, node: plain(groupSettingsCard()) },
-        { id: 'guide', label: '안내·연습', done: true, node: plain(guideSetCard()) },
+        { id: 'settings', label: '설정', done: true, node: el('div', {}, plain(groupSettingsCard()), plain(guideSetCard())) }, // 학생에게 보이는 글 · 시각은 이 탭 한 곳에서: 신청 화면 안내문 + 접수 전 안내 · 연습
         list.length ? { id: 'qr', label: 'QR', done: true, node: el('section', { class: 'card' }, el('h2', {}, '학생 QR · 주소'),
           el('div', { class: 'row' }, el('img', { class: 'qr', alt: '학생 접속 QR', src: `/api/teacher/groups/${key}/qr.svg` }),
             el('div', { class: 'grow' }, el('div', { class: 'url' }, G.url),
@@ -1382,9 +1381,9 @@
     const trialAt = el('input', { type: 'datetime-local', id: 'gdTrial', value: toLocalInput(x.trialAt) });
     const note = el('input', { type: 'text', id: 'gdNote', maxlength: '60', value: x.note || '', placeholder: '입학식 날 · 신청코드는 그날 받습니다' });
     const on = x.guideAt || x.trialAt;
-    return el('section', { class: 'card' }, el('h2', {}, `⑥ 안내 · 연습${on ? ` · ${[x.guideAt ? `안내 ${fmtShort(x.guideAt)}` : null, x.trialAt ? `연습 ${fmtShort(x.trialAt)}` : null].filter(Boolean).join(' · ')}` : ''}`),
+    return el('section', { class: 'card' }, el('h2', {}, `⑥ 접수 전 안내 · 연습${on ? ` · ${[x.guideAt ? `안내 ${fmtShort(x.guideAt)}` : null, x.trialAt ? `연습 ${fmtShort(x.trialAt)}` : null].filter(Boolean).join(' · ')}` : ''}`),
       el('div', { class: 'row' }, el('div', { class: 'grow' }, el('label', { for: 'gdGuide' }, '프로그램 안내 여는 시각'), guideAt), el('div', { class: 'grow' }, el('label', { for: 'gdTrial' }, '연습 여는 시각'), trialAt)),
-      el('label', { for: 'gdNote' }, '실제 신청 안내 · 선택'), note,
+      el('label', { for: 'gdNote' }, '접수 전 한 줄 안내 · 선택'), note,
       box,
       el('p', {}, el('button', { onclick: action(box, async () => {
         await api('PUT', `/api/teacher/groups/${G.group.key}/guide`, { guideAt: fromLocalInput(guideAt.value), trialAt: fromLocalInput(trialAt.value), note: note.value });
@@ -1426,7 +1425,7 @@
       !teacher.codeOnly || s.deviceLock ? el('label', { class: 'inline' }, lock, '처음 접속한 기기에서만 신청') : null,
       el('div', { class: 'row' }, el('div', { class: 'grow' }, el('label', { for: 'gOpen' }, '시작 시각 · 선택'), openAt), el('div', { class: 'grow' }, el('label', { for: 'gDeadline' }, '마감 시각 · 선택'), deadline)),
       el('label', { for: 'gContact' }, '문의처'), contact,
-      el('label', { for: 'gNotice' }, '학생 안내문'), noticeBox,
+      el('label', { for: 'gNotice' }, '신청 화면 안내문'), noticeBox,
       cohortPick ? [el('label', { for: 'gPreview' }, '미리보기에서 볼 반'), cohortPick] : null,
       box,
       el('p', {}, el('button', { onclick: action(box, async () => {
