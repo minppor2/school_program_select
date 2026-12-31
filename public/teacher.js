@@ -4284,13 +4284,13 @@
     const terms = [...new Set(t.lessons.map((x) => x.term))].sort((a, b) => a - b);
     const pick = await new Promise((resolve) => {
       let term = terms[0];
-      const fin = (v) => { d.close(); d.remove(); resolve(v && { kind: v, term, cls }); };
-      // 출력 범위: 전체 또는 한 반(학년이 하나면 반 번호만, 여럿이면 1-3 처럼)
+      const fin = (v) => { d.close(); d.remove(); resolve(v && { kind: v, term, cls: new Set(cls) }); };
+      // 출력 범위: 전체 또는 반 여러 개(누를 때마다 켜고 끈다. 학년이 하나면 반 번호만, 여럿이면 1-3 처럼)
       const keys = [...new Set(t.lessons.map((x) => `${x.grade}-${x.class}`))].sort((a, b) => { const [g1, c1] = a.split('-').map(Number), [g2, c2] = b.split('-').map(Number); return g1 - g2 || c1 - c2; });
       const oneGrade = new Set(keys.map((k) => k.split('-')[0])).size === 1;
-      let cls = '';
+      const cls = new Set(); // 비어 있으면 전체
       const range = el('div', { class: 'tt-cls', role: 'group', 'aria-label': '출력 범위' });
-      const drawRange = () => range.replaceChildren(...['', ...keys].map((k) => el('button', { type: 'button', class: 'lf' + (k === cls ? ' on' : ''), 'data-cls': k, title: k ? `${k.replace('-', '학년 ')}반` : '전체', onclick: () => { cls = k; drawRange(); } }, !k ? '전체' : oneGrade ? k.split('-')[1] : k)));
+      const drawRange = () => range.replaceChildren(...['', ...keys].map((k) => el('button', { type: 'button', class: 'lf' + ((k ? cls.has(k) : !cls.size) ? ' on' : ''), 'aria-pressed': String(k ? cls.has(k) : !cls.size), 'data-cls': k, title: k ? `${k.replace('-', '학년 ')}반` : '전체', onclick: () => { if (!k) cls.clear(); else if (cls.has(k)) cls.delete(k); else cls.add(k); if (cls.size === keys.length) cls.clear(); drawRange(); } }, !k ? '전체' : oneGrade ? k.split('-')[1] : k)));
       drawRange();
       const seg = el('div', { class: 'lf-group tt-term', role: 'group', 'aria-label': '기' });
       const draw = () => seg.replaceChildren(...terms.map((x) => el('button', { type: 'button', class: 'lf' + (x === term ? ' on' : ''), 'data-term': String(x), onclick: () => { term = x; draw(); } }, `${x}기`)));
@@ -4303,12 +4303,13 @@
           el('button', { type: 'button', class: 'gray', id: 'ttClass', onclick: () => fin('class') }, '반별 표 · 교실 게시')),
         el('div', { class: 'row' }, el('span', { class: 'grow' }), el('button', { type: 'button', class: 'link', onclick: () => fin(null) }, '취소')));
       d.addEventListener('cancel', (e) => { e.preventDefault(); fin(null); });
+      d.addEventListener('close', () => { d.remove(); resolve(null); }); // 다른 길로 닫혀도 창이 남지 않게(이미 고른 뒤면 아무 일도 없다)
       document.body.append(d); d.showModal();
     });
     if (!pick) return;
     const names = await pickNames();
     if (names === false) return;
-    const B = lessonBook({ ...t, lessons: t.lessons.filter((x) => x.term === pick.term && (!pick.cls || `${x.grade}-${x.class}` === pick.cls)) }, names);
+    const B = lessonBook({ ...t, lessons: t.lessons.filter((x) => x.term === pick.term && (!pick.cls.size || pick.cls.has(`${x.grade}-${x.class}`))) }, names);
     if (!B.list.length) throw new Error('고른 반에는 이 기에 배정된 수업이 없습니다.');
     const whenCell = (c) => { const w = B.when(c.time); return [w.day ? el('b', { class: 'tp-day' }, w.day) : null, el('span', { class: 'tp-period' }, w.period)]; };
     const sheet = el('div', { class: 'print-root tp-sheet' }, [...B.classes].map(([k, list]) => {
