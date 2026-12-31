@@ -2554,7 +2554,18 @@
       el('div', { class: 'names-ask-btns' },
         el('button', { type: 'button', class: 'primary', id: 'namesNone', autofocus: true, onclick: () => end(null) }, '학번만으로 받기'),
         namesKept ? el('button', { type: 'button', id: 'namesKept', onclick: () => end(namesKept) }, `방금 넣은 이름 ${namesKept.size}명 그대로`) : null,
-        el('button', { type: 'button', class: 'gray', id: 'namesFile', title: '학번과 이름이 든 엑셀(코드 대조표 · 명렬표)을 고릅니다. 이름은 이 컴퓨터에서만 넣고 서버로 보내지 않습니다', onclick: () => pickNamesFile().then((v) => { if (v !== false) { if (v) namesKept = v; end(v); } }, (e) => end(null, e)) }, '이름 넣기 · 명렬표 고르기')),
+        el('div', { class: 'names-file-row' },
+  el('button', { type: 'button', class: 'gray grow', id: 'namesFile', title: '학번과 이름이 든 엑셀(코드 대조표 · 명렬표)을 고릅니다. 이름은 이 컴퓨터에서만 넣고 서버로 보내지 않습니다', onclick: () => pickNamesFile().then((v) => { if (v !== false) { if (v) namesKept = v; end(v); } }, (e) => end(null, e)) }, '이름 넣기 · 명렬표 고르기'),
+          el('button', { type: 'button', class: 'gray names-form', id: 'namesForm', 'aria-label': '이름 양식 받기', title: '양식 받기 · 학번과 코드가 채워져 있습니다. 이름 칸만 적어 저장한 뒤 왼쪽 단추로 여세요', onclick: async (ev) => {
+            const b = ev.currentTarget; b.disabled = true;
+            try {
+              await pullCodes();
+              const list = (await api('GET', '/api/teacher/school/roster')).students.filter((x) => !x.trial);
+              if (!list.length) throw new Error('학교 설정에 학번이 아직 없습니다.');
+              downloadBlob('찜콩_학생_대조표.xlsx', matchBook(list));
+              notice(`양식을 받았습니다 · ${list.length}명 · 이름 칸만 적어 저장한 뒤 여세요`);
+            } catch (e) { tell(e.message); } finally { b.disabled = false; }
+          } }, el('span', { class: 'icon-down', 'aria-hidden': 'true' })))),
       el('div', { class: 'row' }, el('span', { class: 'grow' }), el('button', { type: 'button', class: 'link', onclick: () => end(false) }, '취소')));
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); end(false); });
     document.body.append(dlg); dlg.showModal();
