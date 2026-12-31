@@ -952,10 +952,17 @@
     const fill = el('li', { class: 'steps-fill', 'aria-hidden': 'true' }), thumb = el('li', { class: 'steps-thumb' + (peeking ? ' peek' : ''), 'aria-hidden': 'true' });
     fill.style.setProperty('--n', idx + 1); thumb.style.setProperty('--i', sel); // style 속성은 보안 정책(CSP)에 막히므로 이렇게 넣는다
     const go = (v) => () => { groupPeek = v; renderRounds(); };
+    // 바로 앞 단계로 되돌리기(모든 시간대가 같은 단계일 때만). 누르면 확인을 묻는다
+    const all = (st) => list.every((r) => r.status === st), each = async (path, body) => { for (const r of list) { try { await api('POST', `/api/teacher/rounds/${r.id}/${path}`, body || {}); } catch (e) { e.message = `${r.slotLabel} — ${e.message}`; throw e; } } };
+    const back = all('PUBLISHED') ? ['공개 전(배정 검토)으로 되돌리기', async () => { await askRisky(`공개한 시간대 ${list.length}개를 모두 거둘까요?\n학생 화면에서 결과가 사라집니다. 이미 본 학생은 기억합니다.\n배정 결과는 그대로 남아 다시 공개할 수 있습니다.`, '공개 전으로'); await each('unpublish'); }]
+      : all('REVIEW') && list[0].groupMode === 'FCFS' ? ['배정을 취소하고 마감으로 되돌리기', async () => { await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소'); await api('POST', `/api/teacher/groups/${key}/unallocate`, {}); }]
+      : all('CLOSED') ? ['접수를 다시 열기', async () => { await ask(`시간대 ${list.length}개의 접수를 다시 열까요?\n학생이 다시 고르고 바꿀 수 있습니다. 마감 시각은 지워지니, 끝낼 때 「모두 마감」을 눌러 주세요.`, '다시 열기'); await each('reopen'); }]
+      : null;
     const s = G.group.settings, when = s.openAt || s.deadlineAt ? `접수 ${s.openAt ? fmtShort(s.openAt) : ''} ~ ${s.deadlineAt ? fmtShort(s.deadlineAt) : ''}` : '';
     const bar = el('ol', { class: 'steps no-print gsteps' }, fill, thumb, STEPS.map(([k, label], i) => el('li', { class: (i < idx ? 'done' : i === idx ? 'now' : 'todo') + (i === sel ? ' sel' : ''), 'aria-current': i === idx ? 'step' : null },
       started && i === 0 ? el('button', { type: 'button', title: '준비 화면 보기(고칠 수 없습니다)', onclick: go(key) }, label)
-        : started && i === idx ? el('button', { type: 'button', title: '지금 단계', onclick: go(null) }, label) : label)));
+        : started && i === idx ? el('button', { type: 'button', title: '지금 단계', onclick: go(null) }, label)
+        : back && i === idx - 1 ? el('button', { type: 'button', class: 'step-undo', title: back[0], onclick: action(box, async () => { await back[1](); groupPeek = null; await renderRounds(); }) }, label) : label)));
     const canBack = peeking && list.every((r) => r.status === 'OPEN' || r.status === 'CLOSED');
     return [bar, when || peeking ? el('div', { class: 'row gsteps-line no-print' }, when ? el('span', { class: 'gsteps-when' }, when) : null, el('span', { class: 'grow' }),
       canBack ? el('button', { class: 'link pop-open', type: 'button', onclick: action(box, async () => {
@@ -978,7 +985,7 @@
     if (list.some((r) => r.status !== 'PREP') && !peeking) {
       closePreview();
       const seats = list.some((r) => r.status === 'OPEN' || r.status === 'CLOSED') && !list.some((r) => r.status === 'REVIEW' || r.status === 'PUBLISHED') ? await seatCard(key) : null;
-      return mount(root, topBar(true), el('h1', {}, G.group.title), groupSteps(key, list, box), box, groupCard(list), seats);
+      return mount(root, topBar(true), el('h1', {}, G.group.title), groupSteps(key, list, box), box, groupCard(list, true), seats);
     }
     draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
     sessionDraws = []; sessionSums = [];
@@ -1420,7 +1427,7 @@
    * 자유학기 묶음 카드: 시간대(모집)들을 한데 모으고, 여러 시간대에 한 번에 할 일을 버튼으로 둔다.
    * 같은 영역의 시간대끼리는 겹치지 않게 미리 걸려 있어, 배정은 앞 시간대부터 차례로 한다.
    */
-  function groupCard(list) {
+  function groupCard(list, hasBar) { // hasBar: 위에 흐름 띠가 있어 되돌리기를 띠에서 한다
     list.sort((a, b) => a.groupSort - b.groupSort);
     const key = list[0].groupKey;
     const has = (...st) => list.some((r) => st.includes(r.status));
@@ -1519,12 +1526,12 @@
         await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.' + String.fromCharCode(10) + '명부·수업 표를 고친 뒤 다시 ‘접수 시작’을 누르면 이어서 받습니다.', '되돌리기');
         await each(list.filter((r) => r.status === 'OPEN' || r.status === 'CLOSED'), (r) => api('POST', url(r, 'pause'), {}));
       }) }, '← 모두 준비 단계로')) : null,
-      has('PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
+      has('PUBLISHED') && !(hasBar && list.every((r) => r.status === 'PUBLISHED')) ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => { // 모두 공개했으면 위 흐름 띠의 「← 배정 검토」가 같은 일을 한다
         const pub = only('PUBLISHED');
         await askRisky(`공개한 시간대 ${pub.length}개를 모두 거둘까요?\n학생 화면에서 결과가 사라집니다. 이미 본 학생은 기억합니다.\n배정 결과는 그대로 남아 다시 공개할 수 있습니다.`, '공개 취소');
         await each(pub, (r) => api('POST', url(r, 'unpublish'), {}));
       }) }, '← 모두 공개 전으로 돌아가기')) : null,
-      fcfs && !has('PREP', 'OPEN', 'CLOSED', 'PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
+      fcfs && !has('PREP', 'OPEN', 'CLOSED', 'PUBLISHED') && !hasBar ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => { // 자유학기 묶음은 위 흐름 띠의 「← 마감」이 같은 일을 한다
         await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소');
         await api('POST', `/api/teacher/groups/${key}/unallocate`, {});
       }) }, '← 배정 취소')) : null,

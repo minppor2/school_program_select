@@ -1795,3 +1795,6 @@ details.fold.flat > summary { color: var(--ink); font-weight: 600; }
 /* ── v142: 묶음 흐름 띠 — 준비를 눌러 들여다보고, 작은 단추로 돌아온다 ── */
 .gsteps-line { align-items: center; gap: 12px; margin: 0 0 10px; min-height: 30px; }
 .gsteps-when { font-size: 0.86rem; color: var(--muted); font-weight: 600; }
+
+/* ── v143: 흐름 띠에서 바로 앞 단계를 누르면(확인 뒤) 되돌아간다 ── */
+.gsteps li button.step-undo::before { content: "← "; font-weight: 500; }
