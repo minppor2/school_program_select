@@ -2002,6 +2002,44 @@
       el('p', {}, el('button', { onclick: action(box, async () => { await put(); await refresh(); }) }, '저장')));
   }
 
+  /** 이름 없이 학번 만들기: 반마다 끝 번호와 결번(전출 등으로 빈 번호)만 적는다. 지금 등록된 학번이 있으면 그대로 채워 보여 준다 */
+  function numbersDialog(current, done) {
+    const rows = [];
+    const by = new Map();
+    for (const k of current) { const [g, cl, n] = k.split('-').map(Number); const id = `${g}-${cl}`; if (!by.has(id)) by.set(id, { g, cl, ns: new Set() }); by.get(id).ns.add(n); }
+    for (const x of [...by.values()].sort((a, b) => a.g - b.g || a.cl - b.cl)) { const last = Math.max(...x.ns); rows.push({ g: x.g, cl: x.cl, last, gaps: Array.from({ length: last }, (_, i) => i + 1).filter((n) => !x.ns.has(n)).join(', ') }); }
+    const num = (v, label, w) => { const i = el('input', { type: 'number', inputmode: 'numeric', min: '1', 'aria-label': label, value: v == null ? '' : String(v) }); i.classList.add(w); return i; };
+    const body = el('tbody', {}), sum = el('span', { class: 'nd-sum' }), err = el('div', {});
+    const read = () => {
+      const out = [], bad = [];
+      for (const tr of body.querySelectorAll('tr')) {
+        const [g, cl, last] = [...tr.querySelectorAll('input[type=number]')].map((i) => Number(i.value)), gapText = tr.querySelector('input[type=text]').value;
+        if (!g && !cl && !last) continue;
+        if (!(g >= 1 && g <= 6) || !(cl >= 1 && cl <= 99) || !(last >= 1 && last <= 99)) { bad.push(`${g || '?'}학년 ${cl || '?'}반: 학년 · 반 · 끝 번호를 확인해 주세요`); continue; }
+        const gaps = new Set(gapText.split(/[^0-9]+/).filter(Boolean).map(Number));
+        if ([...gaps].some((n) => n < 1 || n > last)) bad.push(`${g}학년 ${cl}반: 결번은 1~${last} 안의 번호여야 합니다`);
+        if (out.some((s) => s.grade === g && s.class === cl)) { bad.push(`${g}학년 ${cl}반이 두 번 적혀 있습니다`); continue; }
+        for (let n = 1; n <= last; n++) if (!gaps.has(n)) out.push({ grade: g, class: cl, number: n, name: '' });
+      }
+      return { out, bad };
+    };
+    const tally = () => { const { out, bad } = read(); const cls = new Set(out.map((s) => `${s.grade}-${s.class}`)).size; sum.textContent = out.length ? `${cls}개 반 · ${out.length}명` : ''; err.replaceChildren(...(bad.length ? [el('div', { class: 'banner bad', role: 'alert' }, bad.slice(0, 4).join(' / '))] : [])); return { out, bad }; };
+    const add = (r = {}) => { const tr = el('tr', {}, el('td', {}, num(r.g, '학년', 'nd-s')), el('td', {}, num(r.cl, '반', 'nd-s')), el('td', {}, num(r.last, '끝 번호', 'nd-s')),
+      el('td', {}, el('input', { type: 'text', inputmode: 'numeric', 'aria-label': '결번', placeholder: '없으면 비움', value: r.gaps || '' })),
+      el('td', {}, el('button', { type: 'button', class: 'row-del', 'aria-label': '이 반 빼기', onclick: () => { tr.remove(); tally(); } }, '×'))); body.append(tr); };
+    const fg = num(rows.length ? null : 1, '학년', 'nd-s'), fc = num(null, '반 수', 'nd-s'), fl = num(null, '끝 번호', 'nd-s');
+    const fill = el('button', { type: 'button', class: 'mini gray', id: 'ndFill', onclick: () => { const g = Number(fg.value), n = Number(fc.value), last = Number(fl.value); if (!(g >= 1) || !(n >= 1 && n <= 30) || !(last >= 1)) return; for (const tr of [...body.querySelectorAll('tr')]) if (Number(tr.querySelector('input').value) === g || !tr.querySelector('input').value) tr.remove(); for (let i = 1; i <= n; i++) add({ g, cl: i, last }); tally(); } }, '채우기');
+    const ok = el('button', { type: 'button', class: 'primary', id: 'ndOk', onclick: () => { const { out, bad } = tally(); if (bad.length || !out.length) return; dlg.close(); done(out); } }, '다음');
+    const dlg = el('dialog', { class: 'confirm nd-dlg', 'aria-label': '반별 번호로 만들기' }, el('h2', {}, '반별 번호로 학번 만들기'),
+      el('div', { class: 'row nd-fill' }, fg, el('span', {}, '학년'), fc, el('span', {}, '개 반 · 끝 번호'), fl, fill),
+      el('div', { class: 'table-wrap' }, el('table', { class: 'nd' }, el('thead', {}, el('tr', {}, ['학년', '반', '끝 번호', '결번', ''].map((h) => el('th', {}, h)))), body)),
+      el('div', { class: 'row' }, el('button', { type: 'button', class: 'mini gray', id: 'ndAdd', 'aria-label': '반 추가', onclick: () => { add(); } }, '+'), sum, el('span', { class: 'grow' })),
+      err,
+      el('div', { class: 'row' }, el('span', { class: 'grow' }), el('button', { type: 'button', class: 'link', onclick: () => dlg.close() }, '취소'), ok));
+    if (rows.length) for (const r of rows) add(r); else add({ g: 1, cl: 1 });
+    body.addEventListener('input', tally); tally();
+    dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
   function rosterCard(custom) {
     const box = msgBox();
     const count = custom ? custom.count : d.students.length;
@@ -2090,6 +2128,7 @@
         custom && custom.school ? null : el('button', { class: 'primary grow', onclick: () => pickFromSchool((rows) => { box.replaceChildren(); show(rows); }).catch((e) => box.replaceChildren(fail(e))) }, '학교 명단에서 고르기'),
         upBtn,
         el('button', { class: 'gray', onclick: () => { area.hidden = !area.hidden; if (!area.hidden) area.focus(); } }, '붙여넣기'),
+        custom && custom.school && teacher.codeOnly ? el('button', { class: 'gray', id: 'byClassBtn', type: 'button', title: '이름 없이 반마다 끝 번호와 결번만 적어 학번을 만듭니다', onclick: () => numbersDialog(custom.current || new Set(), (students) => { box.replaceChildren(); show(null, { ready: { students, errors: [], need: { grade: 0, class: 0 }, flagged: 0, sequential: 0 } }); out.scrollIntoView({ block: 'center' }); }) }, '반별 번호로 만들기') : null,
         custom && custom.school ? el('button', { class: 'gray', onclick: () => downloadBlob('찜콩_학생_대조표.xlsx', new Blob([WorkbookForm.buildSchoolCodeSheet({ title: teacher.schoolName })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })) }, '대조표 양식 받기') : null,
         custom && custom.school ? null : el('button', { class: 'link', onclick: () => download('명부_예시.csv', String.fromCharCode(0xfeff) + SAMPLE) }, '예시')),
       file, area,
@@ -2739,14 +2778,14 @@
     let next, btn = null;
     if (!total) next = '아래 「전교생 학번」에서 「파일 올리기」로 대조표(또는 명렬표)를 올립니다.';
     else if (have < total) next = `오른쪽 「학생 코드」에서 「${have ? `미발급 ${total - have}명 발급` : '전교생 코드 발급'}」을 누릅니다. 쪽지와 「대조표 받기」이 바로 뜹니다.`;
-    else if (codes === have && names === total) { next = bookSaved ? '준비 끝 · 대조표 파일을 잘 보관하고 모집을 만듭니다.' : '이름과 코드가 모두 이 창에 있습니다. 대조표를 저장해 두세요.'; btn = el('button', { class: bookSaved ? 'gray' : schoolIssued ? '' : 'primary', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; renderSchool(); } }, '대조표 받기'); }
+    else if (codes === have) { next = bookSaved ? '준비 끝 · 대조표 파일을 잘 보관하고 모집을 만듭니다.' : names === total ? '이름과 코드가 모두 이 창에 있습니다. 대조표를 저장해 두세요.' : '학번별 코드가 이 창에 있습니다. 대조표(학번 · 코드)를 저장해 두세요. 이름은 없어도 됩니다.'; btn = el('button', { class: bookSaved ? 'gray' : schoolIssued ? '' : 'primary', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; renderSchool(); } }, '대조표 받기'); }
     else if (codes < have) { next = `발급 때 저장한 대조표를 열어 주세요 · 이 창은 ${have - codes}명의 코드를 모릅니다`; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
     else { next = '이름이 이 창에 없습니다. 이름을 적은 대조표를 열면 이름과 코드가 한 파일로 합쳐집니다.'; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
     return el('section', { class: 'card ready no-print', 'aria-label': '학생 준비 현황' },
       el('ol', { class: 'ready-list' },
         li(total > 0, '① 학번 등록', total ? `서버에 ${total}명 · ${classes}개 반` : '아직 없음'),
         li(total > 0 && have === total, '② 코드 발급', total ? `${have} / ${total}명` : '학번을 먼저 등록'),
-        li(total > 0 && have === total && codes === have && names === total, '③ 대조표(이 컴퓨터)', total ? `이 창에 이름 ${names}명 · 코드 ${codes}명` : '—')),
+        li(total > 0 && have === total && codes === have, '③ 대조표(이 컴퓨터)', total ? `이 창에 코드 ${codes}명${names ? ` · 이름 ${names}명` : ''}` : '—')),
       el('div', { class: 'row ready-next' }, el('p', { class: 'grow' }, el('b', {}, '다음 할 일 · '), next), btn));
   }
   /** 쪽지(반별, 공통 QR) + 대조표 저장 */
