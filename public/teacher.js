@@ -1605,7 +1605,8 @@
       const names = await pickNames(); // 이름을 저장하지 않는 서버: 대조표(엑셀)를 골라 이 컴퓨터에서만 이름을 넣는다
       if (names === false) return;
       const t = await api('GET', `/api/teacher/groups/${key}/table`);
-      download(`${t.title}_전체_배정표.csv`, toCsvText([['학년', '반', '번호', '이름', ...t.slots], ...t.rows.map((s) => [s.grade, s.class, s.number, s.name || (names ? names.get(sKey(s)) || '' : ''), ...t.slots.map((k) => s.programs[k] || '')])]));
+      if (!t.lessons.length) throw new Error('아직 배정된 시간대가 없습니다.');
+      downloadBlob(`${t.title}_전체_배정표.xlsx`, xlsxBlob(WorkbookForm.buildXlsx(allocSheets(t, names))));
     }) }, '전체 배정표'));
     if (list[0].configured && has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', id: 'ttPrint', onclick: run(() => timetablePrint(key)) }, '학생 시간표 인쇄')); // 학교에서는 휴대전화를 걷는다: 종이로 나눠 준다
     if (list[0].configured && has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', onclick: run(async () => {
@@ -4227,10 +4228,68 @@
     if (/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) notice('인쇄 창에서 「PDF로 저장」을 고르면 파일로 받습니다');
   }
   /** 학생 시간표 인쇄: 한 명씩 잘라 주는 쪽지, 또는 반별 표(교실 게시). 학번만으로도, 명렬표로 이름을 넣어서도 뽑는다 */
+  /** 배정 자료를 학생 · 반 · 기별로 묶는다(배정표 엑셀과 시간표 인쇄가 같이 쓴다) */
+  function lessonBook(t, names) {
+    const dayIx = (v) => '월화수목금토일'.indexOf(String(v || '').trim()[0]);
+    const ord = (a, b) => a.term - b.term || dayIx(a.time) - dayIx(b.time) || String(a.time).localeCompare(String(b.time)) || String(a.area).localeCompare(String(b.area));
+    const slotOf = (x) => `${x.term}|${x.time}`;
+    const students = new Map();
+    for (const x of t.lessons) {
+      const k = sKey(x);
+      if (!students.has(k)) students.set(k, { grade: x.grade, class: x.class, number: x.number, name: x.name || (names ? names.get(k) || '' : ''), rows: [], at: new Map() });
+      students.get(k).rows.push(x); students.get(k).at.set(slotOf(x), x);
+    }
+    const list = [...students.values()].sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number);
+    for (const s of list) s.rows.sort(ord);
+    const classes = new Map();
+    for (const s of list) { const k = `${s.grade}-${s.class}`; if (!classes.has(k)) classes.set(k, []); classes.get(k).push(s); }
+    const cols = (rows) => [...new Map(rows.slice().sort(ord).map((r) => [slotOf(r), r])).values()].map((r) => ({ key: slotOf(r), term: r.term, time: r.time, area: r.area }));
+    // 「월(2-3교시)」 · 「월 2-3교시」 → 요일과 교시
+    const when = (time) => { const v = String(time || '').trim(), d = dayIx(v) >= 0 ? v[0] : ''; const p = (d ? v.slice(1) : v).replace(/^요일/, '').replace(/[()]/g, ' ').trim(); return { day: d, period: /^[\d,\-~ ]+$/.test(p) ? `${p.replace(/\s+/g, '')}교시` : p }; };
+    const nice = (time) => { const w = when(time); return [w.day, w.period].filter(Boolean).join(' '); };
+    return { list, classes, cols, when, nice, terms: [...new Set(t.lessons.map((x) => x.term))].sort((a, b) => a - b), named: list.some((s) => s.name) };
+  }
+  /** 전체 배정표(엑셀): 「전체」 한 장 + 반마다 기별로 한 장. 가운데 맞춤 · 한 줄 건너 옅은 색 · 인쇄하면 한 쪽 */
+  function allocSheets(t, names) {
+    const S = WorkbookForm.STYLE, B = lessonBook(t, names);
+    const zebra = (i, v) => ({ v: v == null ? '' : v, s: i % 2 ? S.boxAlt : S.box });
+    const zebraText = (i, v) => ({ v: v == null ? '' : v, s: i % 2 ? S.boxTextAlt : S.boxText });
+    const head = (v) => ({ v, s: S.boxHeadWrap });
+    const label = (c) => `${c.area}\n${B.nice(c.time)}`;
+    const all = B.cols(t.lessons), fixed = 4;
+    const top = [head('학년'), head('반'), head('번호'), head('이름')], merges = [[0, 0, 0, fixed + all.length - 1], [1, 0, 1, fixed + all.length - 1], [2, 0, 3, 0], [2, 1, 3, 1], [2, 2, 3, 2], [2, 3, 3, 3]];
+    for (const term of B.terms) { const at = fixed + all.findIndex((c) => c.term === term), n = all.filter((c) => c.term === term).length; for (let k = 0; k < n; k++) top.push(head(k ? '' : `${term}기`)); if (n > 1) merges.push([2, at, 2, at + n - 1]); }
+    const blank = (n) => Array.from({ length: n }, () => '');
+    const sheets = [{ name: '전체', print: true, landscape: true, freeze: 4, widths: [5, 5, 6, 10, ...all.map(() => 24)], rowHeight: 21, heights: { 0: 30, 1: 18, 2: 22, 3: 24 }, merges,
+      rows: [[{ v: `${t.title} 전체 배정표`, s: S.titleC }, ...blank(fixed + all.length - 1)], [{ v: `${B.list.length}명 · ${B.classes.size}개 반`, s: S.sub }, ...blank(fixed + all.length - 1)],
+        top, [head(''), head(''), head(''), head(''), ...all.map((c) => head(B.nice(c.time)))],
+        ...B.list.map((s, i) => [zebra(i, s.grade), zebra(i, s.class), zebra(i, s.number), zebraText(i, s.name), ...all.map((c) => zebra(i, (s.at.get(c.key) || {}).program))])] }];
+    const used = new Set(['전체']);
+    for (const [k, list] of B.classes) for (const term of B.terms) {
+      const cols = B.cols(list.flatMap((s) => s.rows)).filter((c) => c.term === term);
+      if (!cols.length) continue;
+      const [g, cl] = k.split('-'), wide = 2 + cols.length;
+      sheets.push({ name: WorkbookForm.tabName(`${k} ${term}기`, used), print: true, onePage: true, landscape: cols.length > 3, freeze: 3, widths: [6, 11, ...cols.map(() => 27)], rowHeight: 22, heights: { 0: 32, 1: 18, 2: 38 },
+        merges: [[0, 0, 0, wide - 1], [1, 0, 1, wide - 1]],
+        rows: [[{ v: `${g}학년 ${cl}반 배정표 (${term}기)`, s: S.titleC }, ...blank(wide - 1)], [{ v: `${t.title} · ${list.length}명`, s: S.sub }, ...blank(wide - 1)],
+          [head('번호'), head('이름'), ...cols.map((c) => head(label(c)))],
+          ...list.map((s, i) => [zebra(i, s.number), zebraText(i, s.name), ...cols.map((c) => zebra(i, (s.at.get(c.key) || {}).program))])] });
+    }
+    return sheets;
+  }
+  /** 학생 시간표 인쇄: 기마다 따로 한 장(그 시기에 나눠 준다). 한 명씩 잘라 주는 쪽지 또는 교실에 붙이는 반별 표. 프로그램과 장소를 크게 */
   async function timetablePrint(key) {
-    const kind = await new Promise((resolve) => {
-      const fin = (v) => { d.close(); d.remove(); resolve(v); };
+    const t = await api('GET', `/api/teacher/groups/${key}/table`);
+    if (!t.lessons.length) throw new Error('아직 배정된 시간대가 없습니다.');
+    const terms = [...new Set(t.lessons.map((x) => x.term))].sort((a, b) => a - b);
+    const pick = await new Promise((resolve) => {
+      let term = terms[0];
+      const fin = (v) => { d.close(); d.remove(); resolve(v && { kind: v, term }); };
+      const seg = el('div', { class: 'lf-group tt-term', role: 'group', 'aria-label': '기' });
+      const draw = () => seg.replaceChildren(...terms.map((x) => el('button', { type: 'button', class: 'lf' + (x === term ? ' on' : ''), 'data-term': String(x), onclick: () => { term = x; draw(); } }, `${x}기`)));
+      draw();
       const d = el('dialog', { class: 'confirm names-ask', 'aria-label': '학생 시간표 인쇄' }, el('h2', {}, '학생 시간표 인쇄'),
+        terms.length > 1 ? seg : null,
         el('div', { class: 'names-ask-btns' },
           el('button', { type: 'button', class: 'primary', id: 'ttSlip', autofocus: true, onclick: () => fin('slip') }, '한 명씩 쪽지'),
           el('button', { type: 'button', class: 'gray', id: 'ttClass', onclick: () => fin('class') }, '반별 표 · 교실 게시')),
@@ -4238,36 +4297,24 @@
       d.addEventListener('cancel', (e) => { e.preventDefault(); fin(null); });
       document.body.append(d); d.showModal();
     });
-    if (!kind) return;
+    if (!pick) return;
     const names = await pickNames();
     if (names === false) return;
-    const t = await api('GET', `/api/teacher/groups/${key}/table`);
-    if (!t.lessons.length) throw new Error('아직 배정된 시간대가 없습니다.');
-    const dayIx = (v) => '월화수목금토일'.indexOf(String(v || '')[0]);
-    const ord = (a, b) => a.term - b.term || dayIx(a.time) - dayIx(b.time) || String(a.time).localeCompare(String(b.time)) || String(a.area).localeCompare(String(b.area));
-    const students = new Map();
-    for (const x of t.lessons) {
-      const k = sKey(x);
-      if (!students.has(k)) students.set(k, { grade: x.grade, class: x.class, number: x.number, name: x.name || (names ? names.get(k) || '' : ''), rows: [] });
-      students.get(k).rows.push(x);
-    }
-    const classes = new Map();
-    for (const s of [...students.values()].sort((a, b) => a.grade - b.grade || a.class - b.class || a.number - b.number)) {
-      s.rows.sort(ord);
-      const k = `${s.grade}학년 ${s.class}반`;
-      if (!classes.has(k)) classes.set(k, []);
-      classes.get(k).push(s);
-    }
-    const sheet = el('div', { class: 'print-root tt-sheet' }, [...classes].map(([k, list]) => {
-      if (kind === 'slip') return el('div', { class: 'slip-class' }, el('p', { class: 'cut-note' }, `${t.title} · ${k} · ✂ 점선을 따라 잘라 한 명씩 나눠 주세요`),
-        el('div', { class: 'tt-slips' }, list.map((s) => el('div', { class: 'tt-slip' },
-          el('div', { class: 'tt-who' }, `${s.grade}학년 ${s.class}반 ${s.number}번`, s.name ? `  ${s.name}` : ''),
-          el('table', { class: 'tt' }, el('tbody', {}, s.rows.map((r) => el('tr', {}, el('td', {}, `${r.term}기`), el('td', {}, r.time), el('td', { class: 'tt-prog' }, r.program), el('td', {}, r.place || '')))))))));
-      const cols = [...new Map(list.flatMap((s) => s.rows).sort(ord).map((r) => [`${r.term}|${r.time}`, r])).values()];
-      return el('div', { class: 'slip-class' }, el('h3', {}, `${t.title} · ${k} · ${list.length}명`),
-        el('table', { class: 'tt-class' }, el('thead', {}, el('tr', {}, el('th', {}, '번호'), names ? el('th', {}, '이름') : null, cols.map((c) => el('th', {}, `${c.term}기 ${c.time}`)))),
-          el('tbody', {}, list.map((s) => el('tr', {}, el('td', {}, String(s.number)), names ? el('td', {}, s.name) : null,
-            cols.map((c) => { const r = s.rows.filter((x) => x.term === c.term && x.time === c.time); return el('td', {}, r.map((x) => [x.program, x.place ? el('small', {}, x.place) : null])); }))))));
+    const B = lessonBook({ ...t, lessons: t.lessons.filter((x) => x.term === pick.term) }, names);
+    const whenCell = (c) => { const w = B.when(c.time); return [w.day ? el('b', { class: 'tp-day' }, w.day) : null, el('span', { class: 'tp-period' }, w.period)]; };
+    const sheet = el('div', { class: 'print-root tp-sheet' }, [...B.classes].map(([k, list]) => {
+      const [g, cl] = k.split('-');
+      if (pick.kind === 'slip') return el('div', { class: 'tp-page' }, el('p', { class: 'tp-cut' }, `${g}학년 ${cl}반 · ${pick.term}기 · ✂ 점선을 따라 잘라 한 명씩 나눠 주세요`),
+        el('div', { class: 'tp-slips' }, list.map((s) => el('div', { class: 'tp-slip' },
+          el('div', { class: 'tp-top' }, el('span', { class: 'tp-term' }, `${pick.term}기`), el('span', { class: 'tp-title' }, '자유학기 시간표'), el('span', { class: 'tp-who' }, `${s.grade}-${s.class} ${s.number}번`, s.name ? el('b', {}, s.name) : null)),
+          s.rows.map((r) => el('div', { class: 'tp-row' }, el('div', { class: 'tp-when' }, whenCell(r)),
+            el('div', { class: 'tp-what' }, el('b', {}, r.program), el('span', {}, r.area)),
+            el('div', { class: 'tp-place' }, r.place || '')))))));
+      const cols = B.cols(list.flatMap((s) => s.rows));
+      return el('div', { class: 'tp-page' }, el('h3', { class: 'tp-h' }, el('span', { class: 'tp-term' }, `${pick.term}기`), `${g}학년 ${cl}반 자유학기 시간표`),
+        el('table', { class: 'tp-class' }, el('thead', {}, el('tr', {}, el('th', { class: 'tp-no' }, '번호'), B.named ? el('th', { class: 'tp-name' }, '이름') : null, cols.map((c) => el('th', {}, el('div', { class: 'tp-colwhen' }, whenCell(c)), el('small', {}, c.area))))),
+          el('tbody', {}, list.map((s) => el('tr', {}, el('td', { class: 'tp-no' }, String(s.number)), B.named ? el('td', { class: 'tp-name' }, s.name) : null,
+            cols.map((c) => { const r = s.at.get(c.key); return el('td', {}, r ? [el('b', {}, r.program), r.place ? el('small', {}, r.place) : null] : null); }))))));
     }));
     printSheet(sheet);
   }

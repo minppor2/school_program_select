@@ -1899,3 +1899,44 @@ button.slip-print { display: inline-flex; align-items: center; gap: 8px; }
 .book-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .book-why { flex: 1 1 200px; color: var(--muted); font-size: 0.92rem; }
 .book-why b { color: var(--ink); margin-right: 6px; }
+
+/* ── v155: 학생 시간표 인쇄(기별 한 장) — 쪽지는 요일 · 프로그램 · 장소를 크게, 반별 표는 한 줄 건너 옅은 색 ── */
+dialog.names-ask .tt-term { width: 100%; margin: 0 0 12px; }
+dialog.names-ask .tt-term button.lf { flex: 1; }
+@media print {
+  .tp-sheet { color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; font-family: "Pretendard", "Malgun Gothic", sans-serif; }
+  .tp-page { break-after: page; page-break-after: always; }
+  .tp-page:last-child { break-after: auto; page-break-after: auto; }
+  .tp-cut { display: block; margin: 0 0 4pt; font-size: 8pt; color: #555; }
+  .tp-slips { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px dashed #777; border-left: 1px dashed #777; }
+  .tp-slip { border-right: 1px dashed #777; border-bottom: 1px dashed #777; padding: 9pt 10pt 8pt; break-inside: avoid; page-break-inside: avoid; }
+  .tp-top { display: flex; align-items: center; gap: 6pt; margin: 0 0 6pt; padding: 0 0 5pt; border-bottom: 1.5pt solid #000; }
+  .tp-term { display: inline-block; background: #000; color: #fff; font-weight: 800; font-size: 11pt; padding: 1pt 7pt; border-radius: 3pt; }
+  .tp-title { font-size: 9pt; color: #444; }
+  .tp-who { margin-left: auto; font-size: 11pt; font-weight: 700; white-space: nowrap; }
+  .tp-who b { margin-left: 5pt; font-size: 12pt; }
+  .tp-row { display: grid; grid-template-columns: 34pt 1fr auto; align-items: center; gap: 7pt; padding: 4pt 0; border-bottom: 0.5pt solid #bbb; }
+  .tp-row:last-child { border-bottom: 0; }
+  .tp-when { text-align: center; line-height: 1.1; }
+  .tp-day { display: block; font-size: 15pt; font-weight: 800; }
+  .tp-period { display: block; font-size: 7.5pt; white-space: nowrap; }
+  .tp-what b { display: block; font-size: 12.5pt; font-weight: 800; line-height: 1.2; word-break: keep-all; }
+  .tp-what span { display: block; font-size: 7.5pt; color: #555; }
+  .tp-place { font-size: 10.5pt; font-weight: 700; border: 1pt solid #000; border-radius: 3pt; padding: 2pt 6pt; white-space: nowrap; max-width: 80pt; overflow: hidden; text-overflow: ellipsis; }
+  .tp-place:empty { display: none; }
+  .tp-h { display: flex; align-items: center; justify-content: center; gap: 8pt; margin: 0 0 6pt; font-size: 17pt; font-weight: 800; color: #000; }
+  .tp-h .tp-term { font-size: 15pt; padding: 2pt 10pt; }
+  table.tp-class { width: 100%; border-collapse: collapse; table-layout: fixed; color: #000; background: none; }
+  table.tp-class th, table.tp-class td, table.tp-class tr:last-child td { border: 1px solid #000; padding: 1.5pt 4pt; height: auto; text-align: center; vertical-align: middle; color: #000; background: none; }
+  table.tp-class thead th { background: #e3ece8; padding: 5pt 4pt; }
+  table.tp-class .tp-colwhen { display: flex; align-items: baseline; justify-content: center; gap: 4pt; }
+  table.tp-class .tp-colwhen .tp-day { display: inline; font-size: 14pt; }
+  table.tp-class .tp-colwhen .tp-period { display: inline; font-size: 10pt; font-weight: 700; }
+  table.tp-class thead small { display: block; font-size: 8pt; font-weight: 400; }
+  table.tp-class .tp-no { width: 30pt; font-weight: 700; font-size: 11pt; }
+  table.tp-class .tp-name { width: 52pt; font-size: 10.5pt; }
+  table.tp-class tbody td b { display: block; font-size: 10pt; font-weight: 700; line-height: 1.15; word-break: keep-all; }
+  table.tp-class tbody td small { display: block; font-size: 8.5pt; font-weight: 700; line-height: 1.15; color: #000; }
+  table.tp-class tbody tr:nth-child(even) td { background: #f1f5f3; }
+  table.tp-class tr { break-inside: avoid; page-break-inside: avoid; }
+}
