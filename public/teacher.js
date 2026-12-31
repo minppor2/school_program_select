@@ -1123,7 +1123,9 @@
     const checkLi = (c) => el('li', { class: c.ok ? 'ok' : c.soft ? 'warn' : 'no' }, c.text, !c.ok && whereOf(c.text) ? el('small', { class: 'memo-where' }, whereOf(c.text)) : null);
     const todo = el('div', { class: 'memo-part memo-todo' }, el('b', { class: 'memo-title' }, '확인할 것'), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => !c.ok).map(checkLi)));
     const fine = el('div', { class: 'memo-part memo-fine' }, el('b', { class: 'memo-title' }, '잘된 것'), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => c.ok).map(checkLi)));
-    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것과 잘된 것' }, todo, fine);
+    // 가운데(본문)에는 넣지 않는다: 옆에 자리가 없으면 왼쪽 아래 작은 단추로 줄고, 누르면 펼쳐진다
+    const pill = el('button', { type: 'button', class: 'memo-pill', 'aria-expanded': 'false', onclick: () => { const on = memo.classList.toggle('open'); pill.setAttribute('aria-expanded', String(on)); } }, '확인');
+    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것과 잘된 것' }, todo, fine, pill);
     const peekWrap = (arr) => { if (peeking) for (const x of arr.filter(Boolean)) readOnly([x.node]); return arr; }; // 들여다볼 때는 고치는 단추를 없애고 칸을 잠근다
     mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, peeking ? null : (title, year, grade) => saveSetup({ title, year, grade }), [freesemKeyBtn(), ...(peeking ? [] : lessonFileBtns(box))]), list.length ? groupSteps(key, list, box) : null, box,
       memo,

@@ -2060,3 +2060,30 @@ body.teacher .title-line button.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.
 body.teacher .title-line button.key-btn > span { flex: none; margin: 0; }
 .title-line .key-btn + .key-btn { margin-left: 0; }
 body.teacher .title-line button.key-btn + button.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn.key-btn { margin-left: -4px; }
+
+/* ── v169 ── 학생 화면 미리보기를 열어도 왼쪽 메모가 함께 보인다 */
+@media (min-width: 1580px) {
+  body.previewing .memo { position: fixed; top: 132px; right: calc(50% + 446px); width: min(200px, calc(50vw - 462px)); max-height: calc(100vh - 170px); overflow: auto; margin: 0; box-shadow: 0 1px 4px rgba(20, 40, 30, 0.07); }
+}
+@media (min-width: 1420px) and (max-width: 1579px) {
+  body.previewing .memo { position: fixed; top: 132px; left: 10px; width: min(200px, calc(100vw - 1270px)); max-height: calc(100vh - 170px); overflow: auto; margin: 0; box-shadow: 0 1px 4px rgba(20, 40, 30, 0.07); }
+}
+
+/* ── v169 ── 메모는 본문(가운데)에 넣지 않는다: 옆자리가 없으면 왼쪽 아래 작은 단추, 누르면 펼침 */
+.memo-pill { display: none; }
+body.teacher button.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill.memo-pill { align-items: center; gap: 6px; min-height: 34px; padding: 0 14px; border: 1px solid #dfe5e2; border-radius: 999px; background: #fff; color: var(--brand-press); font-size: 0.88rem; font-weight: 700; box-shadow: 0 2px 8px rgba(20, 40, 30, 0.12); cursor: pointer; }
+.memo:has(.memo-todo li, .memo-todo .sum-line) .memo-pill::after { content: "!"; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 0.7rem; }
+@media (max-width: 1299px) {
+  .memo { position: fixed; left: 10px; bottom: 14px; top: auto; right: auto; z-index: 30; width: auto; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  .memo:not(.open) .memo-part { display: none; }
+  .memo.open { width: 232px; max-height: 62vh; padding: 12px 14px 46px; border-left: 3px solid var(--brand); border-radius: 0 10px 10px 0; background: #fff; box-shadow: 0 4px 18px rgba(20, 40, 30, 0.16); overflow: auto; }
+  .memo.open .memo-pill { position: absolute; left: 10px; bottom: 8px; }
+  .memo .memo-pill { display: inline-flex; }
+}
+@media (min-width: 1300px) and (max-width: 1419px) {
+  body.previewing .memo { position: fixed; left: 10px; bottom: 14px; top: auto; right: auto; z-index: 30; width: auto; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; overflow: visible; }
+  body.previewing .memo:not(.open) .memo-part { display: none; }
+  body.previewing .memo.open { width: 232px; max-height: 62vh; padding: 12px 14px 46px; border-left: 3px solid var(--brand); border-radius: 0 10px 10px 0; background: #fff; box-shadow: 0 4px 18px rgba(20, 40, 30, 0.16); overflow: auto; }
+  body.previewing .memo.open .memo-pill { position: absolute; left: 10px; bottom: 8px; }
+  body.previewing .memo .memo-pill { display: inline-flex; }
+}
