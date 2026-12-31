@@ -1118,8 +1118,12 @@
     const ready = G.checks.every((c) => c.ok || c.soft); // 정원이 모자란 것은 알려만 주고 막지 않는다
     const short = G.checks.some((c) => !c.ok && c.soft);
     /** 왼쪽 메모: 점검 표시와 유의할 것을 한곳에 모은다. 위아래에는 단추만 남긴다 */
-    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것' }, el('b', { class: 'memo-title' }, '확인'),
-      peeking ? null : el('ul', { class: 'checks plain' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : c.soft ? 'warn' : 'no' }, c.text))));
+    /** 어디에서 고치는지: 점검 글귀로 탭 이름을 찾는다 */
+    const whereOf = (t) => (/명부/.test(t) ? '명부 탭' : /학급/.test(t) ? '구성 탭' : /입장|마감 시각|시작 시각/.test(t) ? '설정 탭' : /정원|요일|교시|프로그램|겹치지|시간대|자유학기 사이트/.test(t) ? '주제선택 · 진로탐색 탭' : '');
+    const checkLi = (c) => el('li', { class: c.ok ? 'ok' : c.soft ? 'warn' : 'no' }, c.text, !c.ok && whereOf(c.text) ? el('small', { class: 'memo-where' }, whereOf(c.text)) : null);
+    const todo = el('div', { class: 'memo-part memo-todo' }, el('b', { class: 'memo-title' }, '확인할 것'), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => !c.ok).map(checkLi)));
+    const fine = el('div', { class: 'memo-part memo-fine' }, el('b', { class: 'memo-title' }, '잘된 것'), peeking ? null : el('ul', { class: 'checks plain' }, G.checks.filter((c) => c.ok).map(checkLi)));
+    const memo = el('aside', { class: 'memo no-print', id: 'memo', 'aria-label': '확인할 것과 잘된 것' }, todo, fine);
     const peekWrap = (arr) => { if (peeking) for (const x of arr.filter(Boolean)) readOnly([x.node]); return arr; }; // 들여다볼 때는 고치는 단추를 없애고 칸을 잠근다
     mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, peeking ? null : (title, year, grade) => saveSetup({ title, year, grade }), [freesemKeyBtn(), ...(peeking ? [] : lessonFileBtns(box))]), list.length ? groupSteps(key, list, box) : null, box,
       memo,
@@ -1142,7 +1146,7 @@
             el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${r.students}명`)),
             el('button', { onclick: () => openRound(r.id) }, '열기')))) } : null,
       ])));
-    memo.append(...memoSums);
+    todo.append(...memoSums.map((x) => x.warn)); fine.append(...memoSums.map((x) => x.ok));
     if (peeking) closePreview(); else draftPreview();
   }
 
@@ -1392,7 +1396,7 @@
     if (!lessonFilter.has(fkey)) lessonFilter.set(fkey, { term: 0, day: '', cohort: '' });
     const filt = lessonFilter.get(fkey), filters = el('div', { class: 'lesson-filter no-print', 'data-view': '' }), count = el('small', {});
     const placeBox = new Map(); // 수업 → 장소 칸
-    const sums = el('div', { class: 'sums' }); memoSums.push(sums); // 왼쪽 메모에 들어간다
+    const sums = el('div', { class: 'sums' }), sumsOk = el('div', { class: 'sums' }); memoSums.push({ warn: sums, ok: sumsOk }); // 왼쪽 메모에 들어간다: 확인할 것 / 잘된 것
     let sumsOpen = false;
     const ready = (p) => String(p.name || '').trim() && String(p.time || '').trim() && Number.isInteger(p.capacity);
     const drawSums = () => {
@@ -1421,7 +1425,10 @@
       // 고칠 곳만 눈에 띄게 적고, 문제없는 줄은 한 줄로 접어 둔다(펼치면 보인다)
       const good = lines.filter((l) => l.ok).map((l) => l.text), packs = clashPacks().packs.map((names) => names.join(' · '));
       const more = good.length || packs.length ? el('div', { class: 'sum-ok', title: [...good, ...packs.map((x) => `중복 불가: ${x}`)].join('\n') }, [good.length ? `정원 충분 ${good.length}곳` : null, packs.length ? `중복 불가 묶음 ${packs.length}개` : null].filter(Boolean).join(' · ')) : null;
-      sums.replaceChildren(...lines.filter((l) => !l.ok).map((l) => el('div', { class: 'sum-line warn' }, l.text)), ...(more ? [more] : []));
+      const warn = lines.filter((l) => !l.ok); // 길게 늘어놓지 않는다: 셋까지만 적고 나머지는 몇 곳인지만
+      sums.replaceChildren(...warn.slice(0, 3).map((l) => el('div', { class: 'sum-line warn', title: l.text }, el('span', {}, l.text))), ...(warn.length ? [el('small', { class: 'memo-where', title: warn.map((l) => l.text).join('\n') }, (warn.length > 3 ? `외 ${warn.length - 3}곳 · ` : '') + `${area} 탭`)] : []));
+      sumsOk.replaceChildren(...(more ? [more] : []));
+      if (more) more.prepend(el('small', { class: 'memo-where' }, area + ' '));
     };
     sessionSums.push(drawSums);
     const changed = () => { for (const f of sessionSums) f(); draftPreview(); };

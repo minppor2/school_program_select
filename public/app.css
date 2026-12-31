@@ -2016,3 +2016,40 @@ body.teacher .start-row button.start-btn:not(.x):not(.y):not(.z):not(.a):not(.b)
 @media (min-width: 1300px) {
   body:not(.previewing) .memo { position: fixed; top: 132px; right: calc(50% + 446px); width: min(200px, calc(50vw - 462px)); max-height: calc(100vh - 170px); overflow: auto; margin: 0; box-shadow: 0 1px 4px rgba(20, 40, 30, 0.07); }
 }
+
+/* ── v167 ── 준비 화면: 탭마다 칸 크기를 한 가지로(높이 38 · 글씨 · 모서리 · 반 칸 너비) */
+body.teacher main:has(#memo) section.card :is(input[type=text], input[type=number], input[type=datetime-local], input[type=tel], select):not(.clash-cell select):not(.x):not(.y) { height: 38px; min-height: 38px; padding-top: 0; padding-bottom: 0; font-size: 0.95rem; border-radius: 8px; }
+body.teacher main:has(#memo) section.card textarea { font-size: 0.95rem; border-radius: 8px; }
+/* 표 밖의 칸: 한 줄에 둘 놓이는 칸(시작 · 마감 시각) 하나와 같은 너비로 왼쪽에 맞춘다 */
+body.teacher main:has(#memo) section.card > :is(input[type=text], input[type=number], select) { width: calc(50% - 4px); max-width: none; }
+body.teacher main:has(#memo) section.card .row.cohort { width: calc(50% - 4px); }
+body.teacher main:has(#memo) section.card h2 { margin-top: 0; margin-bottom: 14px; min-height: 32px; display: flex; align-items: center; }
+body.teacher main:has(#memo) section.card .lessons-head { min-height: 32px; margin-bottom: 14px; align-items: center; }
+body.teacher main:has(#memo) section.card .lessons-head h2 { margin: 0; }
+@media (max-width: 700px) {
+  body.teacher main:has(#memo) section.card > :is(input[type=text], input[type=number], select), body.teacher main:has(#memo) section.card .row.cohort { width: 100%; }
+}
+
+/* ── v167 ── 왼쪽 메모: 확인할 것(위, 주황 줄) / 잘된 것(아래, 옅게), 어디서 고치는지 희미하게 */
+.memo { border-left-color: #cfd8d4; background: #fff; }
+.memo:has(.memo-todo li, .memo-todo .sum-line) { border-left-color: var(--sun); }
+.memo-part + .memo-part { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #dfe5e2; }
+.memo-todo:not(:has(li, .sum-line)) { display: none; }
+.memo-todo:not(:has(li, .sum-line)) + .memo-part { margin-top: 0; padding-top: 0; border-top: 0; }
+.memo-fine:not(:has(li, .sum-ok)) { display: none; }
+.memo-todo .memo-title { color: var(--sun); }
+.memo-fine .memo-title { color: var(--brand-press); }
+.memo-fine ul.checks li, .memo-fine .sum-ok { font-weight: 500; color: var(--muted); }
+.memo-where { display: block; margin-top: 1px; font-size: 0.74rem; font-weight: 500; color: #a3adaa; }
+.memo .sum-ok .memo-where { display: inline; }
+.memo ul.checks li.warn, .memo ul.checks li.no { background: none; }
+/* 메모 색: 갈색 없이 화면과 같은 초록 · 회색으로만 */
+.memo, .memo:has(.memo-todo li, .memo-todo .sum-line) { border-left-color: var(--brand); background: #fff; }
+.memo-todo .memo-title { color: var(--ink, #1c2a26); }
+.memo ul.checks li.warn, .memo ul.checks li.no, .memo .sum-line.warn { color: var(--ink, #1c2a26); }
+.memo ul.checks li.warn::before, .memo ul.checks li.no::before { content: "!"; background: #fff; color: var(--brand-press); box-shadow: inset 0 0 0 1.5px var(--brand); }
+.memo .sum-line.warn::before { background: #fff; color: var(--brand-press); box-shadow: inset 0 0 0 1.5px var(--brand); }
+.memo ul.checks li.no { color: var(--rose); }
+.memo ul.checks li.no::before { color: var(--rose); box-shadow: inset 0 0 0 1.5px var(--rose); }
+.memo-fine ul.checks li.ok::before { background: #cfe9df; color: var(--brand-press); }
+.memo .sums > .memo-where { margin: 2px 0 0 24px; }
