@@ -1805,3 +1805,23 @@ body.teacher button.step-undo, button.step-undo { flex: none; width: 34px; heigh
 body.teacher button.step-undo:hover:not(:disabled), button.step-undo:hover:not(:disabled) { color: var(--brand-press); border-color: var(--brand); background: var(--brand-tint); }
 body.teacher button.step-undo:disabled, button.step-undo:disabled { opacity: 0.35; }
 body.teacher .gsteps-row button.step-undo:not(.x):not(.y):not(.z):not(.a):not(.b):not(.c):not(.d):not(.e):not(.f):not(.g):not(.h) { width: 34px; height: 34px; min-height: 34px; max-height: 34px; padding: 0; }
+
+/* ── v145: 파일을 받을 때 「학번만 / 이름 넣기」를 먼저 고른다 ── */
+dialog.names-ask { width: min(380px, 92vw); }
+.names-ask-btns { display: grid; gap: 8px; margin: 4px 0 10px; }
+.names-ask-btns button { width: 100%; }
+
+/* ── v145: 학생 시간표 인쇄(한 명씩 쪽지 · 반별 표). 종이에서만 보인다 ── */
+@media print {
+  .tt-sheet { color: #000; }
+  .tt-slips { display: grid; grid-template-columns: 1fr 1fr; }
+  .tt-slip { border: 1px dashed #000; margin: 0 -1px -1px 0; padding: 7pt 9pt; break-inside: avoid; page-break-inside: avoid; }
+  .tt-who { font-weight: 700; font-size: 11pt; margin: 0 0 3pt; }
+  table.tt, table.tt-class { width: 100%; border-collapse: collapse; color: #000; background: none; }
+  table.tt td { border: 0; padding: 1.5pt 5pt 1.5pt 0; font-size: 9.5pt; vertical-align: top; background: none; }
+  table.tt td:nth-child(-n+2) { white-space: nowrap; }
+  table.tt td.tt-prog { font-weight: 650; width: 55%; }
+  table.tt-class th, table.tt-class td { border: 1px solid #000; padding: 2.5pt 3pt; font-size: 8.5pt; text-align: center; vertical-align: middle; background: none; color: #000; }
+  table.tt-class small { display: block; font-size: 7.5pt; font-weight: 400; }
+  table.tt-class tr { break-inside: avoid; page-break-inside: avoid; }
+}
