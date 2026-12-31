@@ -1761,9 +1761,10 @@ function createApp(opts = {}) {
         const rounds = db.all('SELECT * FROM rounds WHERE group_key = ? AND school_id = ? ORDER BY group_sort, id', groupKey, schoolId);
         if (!rounds.length) throw new freesem.LinkError('묶음을 찾을 수 없습니다.');
         const preview = mode === 'preview';
-        const rows = freesemRows(rounds, preview);
+        // 선생님이 직접 보낼 때는 공개 전(배정 검토) 결과도 보낸다: 자유학기 사이트에서 검토 · 준비를 끝낸 뒤 학생에게 공개한다. 공개할 때 저절로 나가는 것은 공개한 시간대만
+        const rows = freesemRows(rounds, preview || !auto);
         sent = rows.length;
-        if (!rows.length) throw new freesem.LinkError(preview ? '아직 배정한 시간대가 없습니다. 배정한 뒤 확인해 주세요.' : '공개한 시간대가 없습니다. 결과를 공개한 뒤 보내 주세요.');
+        if (!rows.length) throw new freesem.LinkError(preview || !auto ? '아직 배정한 시간대가 없습니다. 배정한 뒤 보내 주세요.' : '공개한 시간대가 없습니다. 결과를 공개한 뒤 보내 주세요.');
         if (rows.length > 20000) throw new freesem.LinkError('한 번에 보낼 수 있는 양(20,000줄)을 넘습니다.');
         // 받는 쪽이 통째로 거절할 내용은 보내기 전에 여기서 알려 준다
         const seen = new Map();

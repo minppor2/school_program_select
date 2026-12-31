@@ -110,8 +110,8 @@ test('공개하면 저절로 묶음 전체가 나가고, 학번만 간다. 다�
     const key = await bundle(t);
     assert.equal((await t('PUT', '/api/teacher/freesem', { url: r.url, key: KEY })).status, 200);
     const empty = await t('POST', `/api/teacher/groups/${key}/freesem`, {});
-    assert.deepEqual([empty.status, empty.data.ok], [200, false]); // 공개 전에는 보낼 것이 없다
-    assert.match(empty.data.text, /공개한 시간대가 없습니다/);
+    assert.deepEqual([empty.status, empty.data.ok], [200, false]); // 배정 전에는 보낼 것이 없다
+    assert.match(empty.data.text, /아직 배정한 시간대가 없습니다/);
 
     const rounds = (await t('GET', `/api/teacher/groups/${key}`)).data.rounds;
     assert.equal(rounds.length, 2);
@@ -239,10 +239,14 @@ test('공개하기 전에도 미리 확인할 수 있다: 받는 쪽 요약과 �
     assert.deepEqual(pre.notes, ['반 묶음: A · 1~2반', '주제선택: A 월 2·3교시', '진로탐색: A 수 2·3교시', '새 학생 8명: 학번으로 만들어집니다 · 이름은 자유학기 사이트에 명부를 붙여 넣으면 채워집니다', '찜콩에 없는 배정 3건: 자유학기 사이트에서 빠집니다(그 출결 기록도 함께)']); // 모양이 이상한 줄은 버린다 · 명부에 없던 학번은 받는 쪽에서 학생이 된다
     assert.deepEqual(pre.warnings, summary.warnings);
     assert.equal((await t('GET', `/api/teacher/groups/${key}/freesem`)).data.last, null);
-    const real = (await t('POST', `/api/teacher/groups/${key}/freesem`, {})).data; // 실제 전송은 공개한 뒤에만
-    assert.equal(real.ok, false);
-    assert.match(real.text, /공개한 시간대가 없습니다/);
-    assert.equal(r.got.filter((x) => x.method === 'POST' && x.body.mode === 'apply').length, 0);
+    const real = (await t('POST', `/api/teacher/groups/${key}/freesem`, {})).data; // 공개 전(배정 검토)에도 선생님이 직접 보낼 수 있다: 자유학기 사이트에서 검토한 뒤 공개한다
+    assert.equal(real.ok, true);
+    assert.equal(real.rows, 16);
+    const applied = r.got.filter((x) => x.method === 'POST' && x.body.mode === 'apply');
+    assert.equal(applied.length, 1);
+    assert.equal(applied[0].body.rows.length, 16);
+    assert.ok(applied[0].body.rows.every((x) => !('name' in x))); // 학번만 간다
+    assert.ok((await t('GET', `/api/teacher/groups/${key}`)).data.rounds.every((x) => x.status === 'REVIEW')); // 보내도 학생 공개는 아니다
   } finally { close(); r.close(); }
 });
 

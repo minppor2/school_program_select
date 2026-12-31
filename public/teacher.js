@@ -1726,7 +1726,7 @@
     if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) files.push(el('button', { class: 'mini gray', onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
     const linkable = list[0].configured && has('REVIEW', 'PUBLISHED') && !teacher.demo; // 배정한 묶음: 공개 전에는 미리 확인, 공개한 뒤에는 자유학기 운영 사이트로 보낸다
     const fsOpen = () => freesemDialog(key, { year: list[0].year, published: has('PUBLISHED') });
-    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기로 보내기' : '자유학기 미리 확인'));
+    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기로 보내기' : '자유학기 연동'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -4107,7 +4107,7 @@
       const line = (cls, text) => box.replaceChildren(el('button', { class: 'link ' + cls, onclick: open }, text));
       if (d.last) line(d.last.ok ? 'ok' : 'bad', (d.last.ok ? '자유학기 사이트로 보냄 · ' : '자유학기 사이트로 보내지 못함 · ') + sentAt(d.last.at));
       else if (!d.linked) line('', '자유학기 사이트에 아직 연결하지 않았습니다');
-      else line('', published ? '자유학기 사이트로 보내는 중…' : '자유학기 사이트 연결됨 · 공개하면 저절로 보냅니다');
+      else line('', published ? '자유학기 사이트로 보내는 중…' : '자유학기 사이트 연결됨');
     };
     const load = () => api('GET', '/api/teacher/groups/' + key + '/freesem').then((d) => { show(d); return d; }).catch(() => null);
     load().then((d) => {
@@ -4178,9 +4178,8 @@
     const draw = () => body.replaceChildren(...[
       el('p', { class: 'link-on' }, el('b', {}, '연결됨'), ' ' + link.url),
       link.keySet ? el('div', { class: 'row link-go' },
-        el('button', { id: 'fsPreview', class: at.published ? 'gray' : 'primary big', title: '자유학기 사이트에 아무것도 남기지 않고, 어떻게 들어갈지만 봅니다', onclick: send('preview') }, '미리 확인'),
-        at.published ? el('button', { id: 'fsSend', class: 'primary big', title: '찜콩 기준으로 맞춥니다. 찜콩에 없는 배정은 자유학기 사이트에서 빠집니다', onclick: send('apply') }, '지금 보내기') : null) : null,
-      link.keySet && !at.published ? el('p', { class: 'muted small' }, '결과를 공개하면 저절로 보냅니다.') : null,
+        el('button', { id: 'fsPreview', class: 'gray', title: '자유학기 사이트에 아무것도 남기지 않고, 어떻게 들어갈지만 봅니다', onclick: send('preview') }, '미리 확인'),
+        el('button', { id: 'fsSend', class: 'primary big', title: at.published ? '찜콩 기준으로 맞춥니다. 찜콩에 없는 배정은 자유학기 사이트에서 빠집니다' : '학생에게 공개하기 전에 자유학기 사이트로 보냅니다. 학생 화면에는 아직 보이지 않습니다', onclick: send('apply') }, '지금 보내기')) : null,
       box, result].filter(Boolean));
     const dlg = el('dialog', { class: 'confirm stack link-dlg', 'aria-label': '자유학기 사이트로 보내기' }, el('h2', {}, '자유학기 사이트로 보내기'),
       body, el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기')));
