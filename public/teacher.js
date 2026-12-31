@@ -1411,11 +1411,13 @@
     const each = new Map(cs.map((x) => { const a = el('textarea', { rows: '4', maxlength: '600', 'aria-label': `${x.name}반 안내문`, placeholder: '비워 두면 이 반에는 안내문이 없습니다' }); a.value = (s.notices && s.notices[x.name]) || ''; return [x.name, a]; }));
     const noticeBox = el('div', { class: 'notice-box' });
     const drawNotice = () => noticeBox.replaceChildren(...[
-      cs.length > 1 ? el('div', { class: 'lf-group notice-pick', role: 'group', 'aria-label': '안내문 나누기' }, [[false, '두 반 같이'], [true, '반마다 따로']].map(([v, l]) => el('button', { type: 'button', class: 'lf' + (split.on === v ? ' on' : ''), 'aria-pressed': split.on === v ? 'true' : 'false', onclick: () => {
+      cs.length > 1 ? el('div', { class: 'lf-group notice-pick', 'data-view': '', role: 'group', 'aria-label': '안내문 나누기' }, [[false, '두 반 같이'], [true, '반마다 따로']].map(([v, l]) => el('button', { type: 'button', class: 'lf' + (split.on === v ? ' on' : ''), 'aria-pressed': split.on === v ? 'true' : 'false', onclick: () => {
         if (v && !split.on) for (const a of each.values()) if (!a.value) a.value = notice.value; // 처음 나눌 때는 같이 쓰던 글을 두 칸에 옮겨 둔다
         split.on = v; drawNotice(); } }, l))) : null,
       split.on ? el('div', { class: 'notice-each' }, cs.map((x) => el('div', {}, el('span', { class: 'notice-who' }, `${x.name}반`), each.get(x.name)))) : notice].filter(Boolean));
     drawNotice();
+    // 들여다보는 중(접수 시작 뒤): 「두 반 같이 / 반마다 따로」는 눌러 볼 수 있고 글 칸은 잠긴 채로 둔다
+    noticeBox.addEventListener('click', () => { if (groupPeek === G.group.key) for (const x of noticeBox.querySelectorAll('textarea')) x.disabled = true; });
     const cohortPick = G.group.cohorts.length > 1 ? el('select', { id: 'gPreview', onchange: (ev) => { previewCohort = ev.target.value; draftPreview(); } },
       G.group.cohorts.map((c) => el('option', { value: c.name, selected: c.name === previewCohort }, `${c.name}반 학생 화면`))) : null;
     return el('section', { class: 'card' }, el('h2', {}, `⑤ 설정 · ${s.authMode === 'PIN' ? '입장 번호' : s.authMode === 'SCHOOL' ? '학교 신청코드' : '학번+이름'}${s.deadlineAt ? ` · 마감 ${fmtShort(s.deadlineAt)}` : ''}`),
