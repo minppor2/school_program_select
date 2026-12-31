@@ -1436,14 +1436,15 @@
       await each(only('REVIEW'), async (r) => { const x = await api('GET', `/api/teacher/rounds/${r.id}`); await api('POST', url(r, 'publish'), { runId: x.run.id }); });
     }) }, '모두 공개'));
     if (fcfs && has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { id: 'seeResult', onclick: () => resultDialog(key) }, '배정 결과 보기')); // 공개하기 전에 화면에서 먼저 확인한다
-    if (has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
+    const files = []; // 내려받기: 단추 줄에 두지 않고 접어 둔다
+    if (has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', onclick: run(async () => {
       // 학생마다 시간대별 배정 프로그램을 한 줄로
       const names = await pickNames(); // 이름을 저장하지 않는 서버: 대조표(엑셀)를 골라 이 컴퓨터에서만 이름을 넣는다
       if (names === false) return;
       const t = await api('GET', `/api/teacher/groups/${key}/table`);
       download(`${t.title}_전체_배정표.csv`, toCsvText([['학년', '반', '번호', '이름', ...t.slots], ...t.rows.map((s) => [s.grade, s.class, s.number, s.name || (names ? names.get(sKey(s)) || '' : ''), ...t.slots.map((k) => s.programs[k] || '')])]));
     }) }, '전체 배정표'));
-    if (list[0].configured && has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { onclick: run(async () => {
+    if (list[0].configured && has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', onclick: run(async () => {
       // 자유학기 운영 사이트에 그대로 올리는 파일: 한 줄 = 학생 한 명의 수업 하나
       const names = await pickNames();
       if (names === false) return;
@@ -1455,10 +1456,10 @@
       if (t.pending.length) await tell(`아직 배정하지 않은 시간대 ${t.pending.length}개는 빠져 있습니다`);
     }) }, '자유학기 사이트용 엑셀'));
     const sample = teacher.demo && fcfs && !has('PREP'); // 체험: 배정하기 전에도 예시를 받아 본다
-    if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) buttons.push(el('button', { onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
+    if (list[0].configured && (has('REVIEW', 'PUBLISHED') || sample)) files.push(el('button', { class: 'mini gray', onclick: () => rollDialog(key, list[0].year) }, has('REVIEW', 'PUBLISHED') ? '출석부' : '출석부 예시'));
     const linkable = list[0].configured && has('REVIEW', 'PUBLISHED') && !teacher.demo; // 배정한 묶음: 공개 전에는 미리 확인, 공개한 뒤에는 자유학기 운영 사이트로 보낸다
     const fsOpen = () => freesemDialog(key, { year: list[0].year, published: has('PUBLISHED') });
-    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기 사이트로 보내기' : '자유학기 사이트 연결 · 미리 확인'));
+    if (linkable) buttons.push(el('button', { id: 'fsOpen', onclick: fsOpen }, has('PUBLISHED') ? '자유학기로 보내기' : '자유학기 연결'));
     const groupUrl = list[0].groupUrl;
     return el('section', { class: 'card' },
       (() => {
@@ -1485,6 +1486,7 @@
         await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소');
         await api('POST', `/api/teacher/groups/${key}/unallocate`, {});
       }) }, '← 배정 취소')) : null,
+      files.length ? el('details', { class: 'files-fold' }, el('summary', {}, '내려받기'), el('div', { class: 'row' }, files)) : null,
       el('details', {}, el('summary', {}, '학생 QR · 주소'),
         el('div', { class: 'row' }, el('img', { class: 'qr', alt: '학생 접속 QR', src: `/api/teacher/groups/${key}/qr.svg` }),
           el('div', { class: 'grow' }, el('div', { class: 'url' }, groupUrl),
