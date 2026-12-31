@@ -1940,3 +1940,8 @@ dialog.names-ask .tt-term button.lf { flex: 1; }
   table.tp-class tbody tr:nth-child(even) td { background: #f1f5f3; }
   table.tp-class tr { break-inside: avoid; page-break-inside: avoid; }
 }
+
+/* ── v157: 학생 시간표 인쇄 — 출력 범위(전체 · 반) ── */
+dialog.names-ask .tt-cls { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+dialog.names-ask .tt-cls button.lf { flex: 1 1 32px; min-width: 32px; min-height: 34px; padding: 0 4px; white-space: nowrap; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-weight: 600; box-shadow: none; }
+dialog.names-ask .tt-cls button.lf.on { border-color: var(--brand); background: var(--brand-tint); color: var(--brand-press); }
