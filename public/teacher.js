@@ -944,6 +944,27 @@
     showPreview('group', groupPayload(info, slots), draftPreview);
   }
 
+  let groupPeek = null; // 접수를 시작한 묶음에서 준비 화면을 들여다보는 중이면 그 묶음의 key
+  /** 묶음 흐름 띠: 준비 → 접수 중 → 마감 → 배정 검토 → 공개. 접수를 시작한 뒤에는 「준비」를 눌러 준비 화면을 보기 전용으로 연다 */
+  function groupSteps(key, list, box) {
+    const idx = Math.min(...list.map((r) => STEPS.findIndex((s) => s[0] === r.status)));
+    const started = list.some((r) => r.status !== 'PREP'), peeking = started && groupPeek === key, sel = peeking ? 0 : idx;
+    const fill = el('li', { class: 'steps-fill', 'aria-hidden': 'true' }), thumb = el('li', { class: 'steps-thumb' + (peeking ? ' peek' : ''), 'aria-hidden': 'true' });
+    fill.style.setProperty('--n', idx + 1); thumb.style.setProperty('--i', sel); // style 속성은 보안 정책(CSP)에 막히므로 이렇게 넣는다
+    const go = (v) => () => { groupPeek = v; renderRounds(); };
+    const s = G.group.settings, when = s.openAt || s.deadlineAt ? `접수 ${s.openAt ? fmtShort(s.openAt) : ''} ~ ${s.deadlineAt ? fmtShort(s.deadlineAt) : ''}` : '';
+    const bar = el('ol', { class: 'steps no-print gsteps' }, fill, thumb, STEPS.map(([k, label], i) => el('li', { class: (i < idx ? 'done' : i === idx ? 'now' : 'todo') + (i === sel ? ' sel' : ''), 'aria-current': i === idx ? 'step' : null },
+      started && i === 0 ? el('button', { type: 'button', title: '준비 화면 보기(고칠 수 없습니다)', onclick: go(key) }, label)
+        : started && i === idx ? el('button', { type: 'button', title: '지금 단계', onclick: go(null) }, label) : label)));
+    const canBack = peeking && list.every((r) => r.status === 'OPEN' || r.status === 'CLOSED');
+    return [bar, when || peeking ? el('div', { class: 'row gsteps-line no-print' }, when ? el('span', { class: 'gsteps-when' }, when) : null, el('span', { class: 'grow' }),
+      canBack ? el('button', { class: 'link pop-open', type: 'button', onclick: action(box, async () => {
+        await ask('모든 시간대를 준비 단계로 되돌릴까요?' + String.fromCharCode(10) + '학생은 자기 신청을 볼 수 있지만 고칠 수는 없습니다. 이미 잡은 자리는 그대로 남습니다.', '준비 단계로');
+        for (const r of list) await api('POST', `/api/teacher/rounds/${r.id}/pause`, {});
+        groupPeek = null; await renderRounds();
+      }) }, '준비 단계로 되돌리기') : null,
+      peeking ? el('button', { class: 'mini', type: 'button', id: 'peekBack', onclick: go(null) }, '← 지금 단계로') : null) : null];
+  }
   async function renderGroup(key, box) {
     G = await api('GET', `/api/teacher/groups/${key}`);
     try { preview.portal = new URL((await api('GET', '/api/teacher/rounds')).schoolUrl).pathname; } catch (e) { /* 목록 주소를 못 읽어도 미리보기는 뜬다 */ }
@@ -952,17 +973,20 @@
     const { rounds } = await api('GET', '/api/teacher/rounds');
     const list = rounds.filter((r) => r.groupKey === key);
     // 접수를 시작한 뒤에는 진행 화면(한 번에 마감·배정·공개)
-    if (list.some((r) => r.status !== 'PREP')) {
+    const peeking = list.some((r) => r.status !== 'PREP') && groupPeek === key;
+    if (groupPeek && groupPeek !== key) groupPeek = null;
+    if (list.some((r) => r.status !== 'PREP') && !peeking) {
       closePreview();
       const seats = list.some((r) => r.status === 'OPEN' || r.status === 'CLOSED') && !list.some((r) => r.status === 'REVIEW' || r.status === 'PUBLISHED') ? await seatCard(key) : null;
-      return mount(root, topBar(true), el('h1', {}, G.group.title), box, groupCard(list), seats);
+      return mount(root, topBar(true), el('h1', {}, G.group.title), groupSteps(key, list, box), box, groupCard(list), seats);
     }
     draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
     sessionDraws = []; sessionSums = [];
     if (!G.group.cohorts.some((c) => c.name === previewCohort)) previewCohort = G.group.cohorts[0].name;
     const ready = G.checks.every((c) => c.ok);
-    mount(root, topBar(true), titleLine(G.group.title, G.group.year, G.group.grade, (title, year, grade) => saveSetup({ title, year, grade })), box,
-      el('section', { class: 'card next start-row no-print' },
+    const peekWrap = (arr) => { if (peeking) for (const x of arr.filter(Boolean)) readOnly([x.node]); return arr; }; // 들여다볼 때는 고치는 단추를 없애고 칸을 잠근다
+    mount(root, topBar(true), peeking ? el('h1', {}, G.group.title) : titleLine(G.group.title, G.group.year, G.group.grade, (title, year, grade) => saveSetup({ title, year, grade })), list.length ? groupSteps(key, list, box) : null, box,
+      peeking ? null : el('section', { class: 'card next start-row no-print' },
         el('ul', { class: 'checks plain' }, G.checks.map((c) => el('li', { class: c.ok ? 'ok' : 'no' }, c.text))),
         el('button', { class: 'primary start-btn', disabled: !ready, onclick: action(box, async () => {
           await ask(`시간대 ${list.length}개의 접수를 모두 시작할까요?\n학생은 QR 하나로 들어와 한 화면에서 자기 반의 수업을 고릅니다.\n자리는 먼저 신청한 순서로 정해지고, 정원이 찬 수업은 고를 수 없습니다.`, '접수 시작');
@@ -971,7 +995,7 @@
           }
           await renderRounds();
         }) }, '접수 시작')),
-      ...tabs([
+      ...tabs(peekWrap([
         { id: 'structure', label: '구성', done: G.roster.count > 0 || list.length > 0, node: plain(structureCard()) },
         { id: 'roster', label: '명부', done: G.roster.count > 0, node: plain(groupRosterCard()) },
         { id: 'topics', label: '주제선택', done: G.group.programs['주제선택'].length > 0, node: plain(sessionsCard('주제선택', '')) },
@@ -987,8 +1011,8 @@
           list.sort((a, b) => a.groupSort - b.groupSort).map((r) => el('div', { class: 'prog row' },
             el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${r.students}명`)),
             el('button', { onclick: () => openRound(r.id) }, '열기')))) } : null,
-      ]));
-    draftPreview();
+      ])));
+    if (peeking) closePreview(); else draftPreview();
   }
 
   /**
@@ -1179,7 +1203,7 @@
     const body = el('tbody', {});
     const fkey = `${G.group.key}|${area}`;
     if (!lessonFilter.has(fkey)) lessonFilter.set(fkey, { term: 0, day: '', cohort: '' });
-    const filt = lessonFilter.get(fkey), filters = el('div', { class: 'lesson-filter no-print' }), count = el('small', {});
+    const filt = lessonFilter.get(fkey), filters = el('div', { class: 'lesson-filter no-print', 'data-view': '' }), count = el('small', {});
     const placeBox = new Map(); // 수업 → 장소 칸
     const sums = el('div', { class: 'sums' });
     let sumsOpen = false;
@@ -1268,6 +1292,7 @@
           el('td', {}, inp('time', '월2,3')), el('td', {}, inp('capacity', '정원', 'number')), el('td', {}, (() => { const b = inp('place', '장소'); placeBox.set(p, b); return b; })()),
           el('td', {}, el('button', { class: 'row-del', type: 'button', 'aria-label': `${p.name || '이 줄'} 삭제`, title: '삭제', onclick: () => { rows.splice(i, 1); drawSessions(); } }, '×')));
       }).filter(Boolean));
+      if (groupPeek === G.group.key) for (const x of body.querySelectorAll('button, input, select')) { if (x.tagName === 'BUTTON') x.remove(); else x.disabled = true; } // 들여다보는 중: 걸러 본 뒤에도 잠근 채로
       changed();
     };
     sessionDraws.push(draw);
