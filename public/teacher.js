@@ -1172,7 +1172,7 @@
     };
     const body = el('tbody', {});
     const fkey = `${G.group.key}|${area}`;
-    if (!lessonFilter.has(fkey)) lessonFilter.set(fkey, { term: 0, day: '' });
+    if (!lessonFilter.has(fkey)) lessonFilter.set(fkey, { term: 0, day: '', cohort: '' });
     const filt = lessonFilter.get(fkey), filters = el('div', { class: 'lesson-filter no-print' }), count = el('small', {});
     const placeBox = new Map(); // 수업 → 장소 칸
     const sums = el('div', { class: 'sums' });
@@ -1212,16 +1212,17 @@
     sessionSums.push(drawSums);
     const changed = () => { for (const f of sessionSums) f(); draftPreview(); };
     const dayOf = (p) => timeParts(p.time).day;
-    const shown = (p) => !String(p.time || '').trim() && !String(p.name || '').trim() ? true : (!filt.term || !p.term || p.term === filt.term) && (!filt.day || !String(p.time || '').trim() || dayOf(p) === filt.day);
+    const shown = (p) => !String(p.time || '').trim() && !String(p.name || '').trim() ? true : (!filt.term || !p.term || p.term === filt.term) && (!filt.cohort || !many || p.cohort === filt.cohort) && (!filt.day || !String(p.time || '').trim() || dayOf(p) === filt.day);
     /** 걸러 보기: 기와 요일. 고르면 그 수업만 보인다(빈 줄과 요일을 아직 안 적은 줄은 늘 보인다) */
     const drawFilters = () => {
       const days = [...DAYS].filter((d) => rows.some((p) => dayOf(p) === d));
       if (filt.day && !days.includes(filt.day)) filt.day = '';
+      if (filt.cohort && !cohorts.some((x) => x.name === filt.cohort)) filt.cohort = '';
       const pick = (label, list, key) => list.length > 1 ? el('span', { class: 'lf-group', role: 'group', 'aria-label': `${label} 걸러 보기` }, el('span', { class: 'lf-label' }, label),
         [['', '전체'], ...list].map(([v, l]) => el('button', { type: 'button', class: 'lf' + ((filt[key] || '') === v ? ' on' : ''), 'aria-pressed': (filt[key] || '') === v ? 'true' : 'false', onclick: () => { filt[key] = v; draw(); } }, l))) : null;
-      filters.replaceChildren(...[multi ? pick('기', Array.from({ length: G.group.terms }, (_, k) => [k + 1, String(k + 1)]), 'term') : null, pick('요일', days.map((d) => [d, d]), 'day')].filter(Boolean));
+      filters.replaceChildren(...[multi ? pick('기', Array.from({ length: G.group.terms }, (_, k) => [k + 1, String(k + 1)]), 'term') : null, many ? pick('반', cohorts.map((x) => [x.name, x.name]), 'cohort') : null, pick('요일', days.map((d) => [d, d]), 'day')].filter(Boolean));
       const n = rows.filter((p) => String(p.name || '').trim()).length, m = rows.filter((p) => String(p.name || '').trim() && shown(p)).length;
-      count.textContent = filt.term || filt.day ? `${m} / ${n}개` : `${n}개`;
+      count.textContent = filt.term || filt.day || filt.cohort ? `${m} / ${n}개` : `${n}개`;
     };
     /** 중복 불가 넣기·빼기: 이름이 같은 줄 모두에, 그리고 상대 프로그램 쪽에도 똑같이 적는다 */
     const link = (p, other, on) => {
