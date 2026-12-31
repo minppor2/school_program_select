@@ -1878,3 +1878,17 @@ body.teacher button.prep-step.on, button.prep-step.on { border-color: var(--bran
 .icon-roll { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f2d2a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3.500' width='14' height='17' rx='2'/%3E%3Cpath d='M9 8h6M9 12h6M9 16h3'/%3E%3C/svg%3E"); }
 .icon-slip { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f2d2a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7.500a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2.500 2.500 0 0 0 0 5v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2.500 2.500 0 0 0 0-5z'/%3E%3Crect x='9' y='9' width='2.500' height='2.500'/%3E%3Cpath d='M14 9.500h1.500M14 13.500h1.500M9.500 14.500h2'/%3E%3C/svg%3E"); }
 .icon-qr-dark { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231f2d2a' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.500' y='3.500' width='6.500' height='6.500' rx='1'/%3E%3Crect x='14' y='3.500' width='6.500' height='6.500' rx='1'/%3E%3Crect x='3.500' y='14' width='6.500' height='6.500' rx='1'/%3E%3Cpath d='M14.500 14.500h2.500v2.500M20.500 14.500v0M14.500 20.500h0M20.500 18v2.500H18'/%3E%3C/svg%3E"); }
+
+/* ── v153: 개인 QR 쪽지 — 전체 · 반 · 개인(학번 검색)을 고르고 바로 인쇄 ── */
+.slip-pick { text-align: left; display: grid; gap: 12px; padding-top: 2px; }
+.slip-mode { width: 100%; }
+.slip-mode button.lf { flex: 1; }
+.slip-classes { display: flex; flex-wrap: wrap; gap: 6px; }
+.slip-classes button.lf { border: 1px solid var(--line); border-radius: 8px; padding: 0 12px; background: #fff; }
+.slip-classes button.lf.on { border-color: var(--brand); background: var(--brand-tint); }
+.slip-found:empty { display: none; }
+.slip-none { margin: 0; color: var(--muted); font-size: 0.92rem; }
+.slip-go { align-items: center; gap: 10px; margin-top: 2px; }
+.slip-count { color: var(--muted); font-size: 0.92rem; }
+button.slip-print { display: inline-flex; align-items: center; gap: 8px; }
+.icon-print.light { filter: brightness(0) invert(1); }

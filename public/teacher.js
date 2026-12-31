@@ -235,7 +235,7 @@
     return [topHead(back), teacher.demo ? demoBar() : null];
   }
   /** 학생 공통 QR: 어느 화면에서나 맨 위 QR 아이콘으로 크게 보고, 프린터 단추로 종이에 뽑는다(학생이 들어오는 길은 이 QR 하나) */
-  function schoolQrDialog() {
+  function schoolQrDialog(open) {
     const link = el('div', { class: 'url' });
     const print = el('button', { class: 'gray qr-print-btn', type: 'button', id: 'qrPrint', 'aria-label': '인쇄', title: '인쇄', onclick: () => {
       dlg.close();
@@ -259,34 +259,95 @@
           keepCodes();
           notice(`학번 ${students.length}명 · 새 코드 ${out.codes.length}명 발급`);
           if (where === 'list' && location.hash === '#school') await renderSchool();
-          schoolQrDialog();
+          schoolQrDialog('slips');
         } catch (e) { if (!(e instanceof Cancel)) tell(e.message); }
       });
     });
-    // ② 개인 QR 쪽지: 학생마다 학번 · 코드 · QR 이 든 쪽지를 반별로 인쇄한다
-    const stepSlips = action(box, async () => {
-      await pullCodes();
-      const list = (await api('GET', '/api/teacher/school/roster')).students.filter((x) => !x.trial);
-      if (!list.length) throw new Error('먼저 ① 학번을 등록해 주세요.');
-      const known = list.filter((x) => x.hasCode && schoolCodes.has(sKey(x)));
-      if (!known.length) throw new Error(teacher.admin ? '열람할 수 있는 코드가 없습니다. 학교 설정에서 코드를 발급하거나 대조표를 열어 주세요.' : '코드 열람은 학교 관리자만 됩니다. 학교 설정에서 대조표를 열어 주세요.');
+    // ② 개인 QR 쪽지: 전체 · 반 · 학번 한 명을 골라 바로 뽑는다. 대조표는 묻지 않는다(코드를 볼 수 없는 학생은 확인 뒤 새로 발급)
+    const toPic = (svg) => { const pic = svg ? new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement : null; return pic && pic.nodeName === 'svg' ? document.importNode(pic, true) : null; };
+    const qrOf = async (codes) => { const out = []; for (let i = 0; i < codes.length; i += 300) out.push(...(await api('POST', '/api/teacher/school/slip-qr', { codes: codes.slice(i, i + 300) })).svgs); return out; };
+    const slipOf = (x, svg) => { const q = el('div', { class: 'slip-qr', 'aria-hidden': 'true' }); const pic = toPic(svg); if (pic) q.append(pic);
+      return el('div', { class: 'slip' }, el('div', { class: 'slip-text' }, el('div', { class: 'small' }, teacher.schoolName), el('div', { class: 'slip-who' }, `${x.grade}학년 ${x.class}반 ${x.number}번`), el('div', { class: 'code' }, schoolCodes.get(sKey(x)))), q); };
+    const sel = { mode: 'all', cls: null, one: null }; // 전체 · 반 · 개인
+    let roster = null;
+    const parseNo = (v) => { // 10312 · 1312 · 1-3-12 · 1 3 12
+      const p = String(v).trim().split(/[^0-9]+/).filter(Boolean).map(Number);
+      if (p.length === 3) return { grade: p[0], class: p[1], number: p[2] };
+      const d = String(v).replace(/[^0-9]/g, '');
+      if (d.length === 5) return { grade: Number(d[0]), class: Number(d.slice(1, 3)), number: Number(d.slice(3)) };
+      if (d.length === 4) return { grade: Number(d[0]), class: Number(d[1]), number: Number(d.slice(2)) };
+      return null;
+    };
+    const chosen = () => (!roster ? [] : sel.mode === 'all' ? roster : sel.mode === 'class' ? roster.filter((x) => `${x.grade}-${x.class}` === sel.cls) : sel.one ? [sel.one] : []);
+    const slipsView = el('div', { class: 'slip-pick' });
+    const printSel = action(box, async () => {
+      const list = chosen();
+      if (!list.length) throw new Error(sel.mode === 'one' ? '학번을 적어 주세요.' : '뽑을 학생이 없습니다.');
+      const need = list.filter((x) => !schoolCodes.has(sKey(x)));
+      if (need.length) {
+        const old = need.filter((x) => x.hasCode).length;
+        if (old) await askRisky(`${old}명은 코드를 볼 수 없어 새로 발급합니다\n예전에 발급한 코드라 서버에 보관되어 있지 않습니다. 새로 발급하면 그 학생에게 이미 나눠 준 쪽지는 쓸 수 없게 됩니다.\n(대조표가 있으면 학교 설정에서 한 번 열어 두면 새로 발급하지 않아도 됩니다)`, '새로 발급하고 뽑기');
+        for (let i = 0; i < need.length; i += 500) for (const x of (await api('POST', '/api/teacher/school/codes', { mode: 'some', students: need.slice(i, i + 500).map((s) => ({ grade: s.grade, class: s.class, number: s.number })) })).codes) schoolCodes.set(sKey(x), x.code);
+        for (const x of need) x.hasCode = true;
+        keepCodes();
+      }
+      const svgs = await qrOf(list.map((x) => schoolCodes.get(sKey(x))));
+      const classes = new Map();
+      list.forEach((x, i) => { const k = `${x.grade}학년 ${x.class}반`; if (!classes.has(k)) classes.set(k, []); classes.get(k).push(slipOf(x, svgs[i])); });
       dlg.close();
-      schoolIssued = known.map((x) => ({ grade: x.grade, class: x.class, number: x.number, code: schoolCodes.get(sKey(x)), fresh: false }));
-      slipsAt = 'school'; location.hash = 'school';
-      await renderSchool();
-      const area = document.querySelector('.print-area'); if (area) area.scrollIntoView({ block: 'start' });
-      if (known.length < list.length) notice(`쪽지 ${known.length}명 · 코드를 볼 수 없는 ${list.length - known.length}명은 빠졌습니다`);
-      await printSlips();
+      printSheet(el('div', { class: 'print-root' }, [...classes].map(([k, slips]) => el('div', { class: 'slip-class' }, el('h3', {}, `${k} · ${slips.length}명`), el('p', { class: 'cut-note' }, '✂ 점선을 따라 잘라 한 명씩 나눠 주세요'), el('div', { class: 'slips' }, slips)))));
     });
-    const step = (n, icon, label, fn, id) => el('button', { type: 'button', class: 'prep-step' + (fn ? '' : ' on'), id, disabled: fn ? null : true, 'aria-current': fn ? null : 'step', title: label, onclick: fn }, el('span', { class: 'prep-n' }, String(n)), el('span', { class: `prep-ico ${icon}`, 'aria-hidden': 'true' }), el('span', { class: 'prep-label' }, label));
-    const arrow = () => el('span', { class: 'prep-arrow', 'aria-hidden': 'true' }, '›');
-    const dlg = el('dialog', { class: 'confirm qr-dlg qr-big', 'aria-label': '학생 QR · 학번' },
-      el('div', { class: 'prep-steps' }, teacher.codeOnly && teacher.admin ? [step(1, 'icon-roll', '학번 · 결번', stepNumbers, 'prepNumbers'), arrow()] : null, teacher.codeOnly ? [step(2, 'icon-slip', '개인 QR 쪽지', stepSlips, 'prepSlips'), arrow()] : null, step(3, 'icon-qr-dark', '공통 QR', null, 'prepQr')),
-      box,
-      el('img', { class: 'qr', alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }), link,
+    const drawSlips = () => {
+      const tab = (mode, label) => el('button', { type: 'button', class: 'lf' + (sel.mode === mode ? ' on' : ''), onclick: () => { sel.mode = mode; drawSlips(); } }, label);
+      const classes = [...new Set(roster.map((x) => `${x.grade}-${x.class}`))];
+      if (sel.mode === 'class' && !classes.includes(sel.cls)) sel.cls = classes[0] || null;
+      const list = chosen(), need = list.filter((x) => !schoolCodes.has(sKey(x))).length;
+      const found = el('div', { class: 'slip-found' });
+      const showOne = async () => {
+        found.replaceChildren();
+        const x = sel.one;
+        if (!x) return;
+        if (!schoolCodes.has(sKey(x))) return found.replaceChildren(el('p', { class: 'slip-none' }, `${x.grade}학년 ${x.class}반 ${x.number}번 · ${x.hasCode ? '코드를 볼 수 없습니다(인쇄를 누르면 새로 발급)' : '아직 코드가 없습니다(인쇄를 누르면 발급)'}`));
+        const slip = slipOf(x, null); slip.classList.add('one'); found.replaceChildren(slip);
+        try { const pic = toPic((await qrOf([schoolCodes.get(sKey(x))]))[0]); if (pic && sel.one === x) slip.querySelector('.slip-qr').replaceChildren(pic); } catch (e) { /* QR 없이도 코드는 보인다 */ }
+      };
+      const find = el('input', { type: 'text', inputmode: 'numeric', id: 'slipFind', 'aria-label': '학번', placeholder: '학번 · 예) 10312 또는 1-3-12', value: sel.text || '' });
+      const count = el('span', { class: 'slip-count' });
+      const tally = () => { const l = chosen(), n = l.filter((x) => !schoolCodes.has(sKey(x))).length; count.textContent = l.length ? `${l.length}명${n ? ` · 새로 발급 ${n}명` : ''}` : ''; };
+      find.addEventListener('input', () => {
+        sel.text = find.value;
+        const k = parseNo(find.value);
+        sel.one = k ? roster.find((x) => x.grade === k.grade && x.class === k.class && x.number === k.number) || null : null;
+        if (k && !sel.one) found.replaceChildren(el('p', { class: 'slip-none' }, '등록되지 않은 학번입니다')); else showOne();
+        tally();
+      });
+      slipsView.replaceChildren(...[
+        el('div', { class: 'lf-group slip-mode', role: 'group', 'aria-label': '뽑을 범위' }, tab('all', '전체'), tab('class', '반'), tab('one', '개인')),
+        sel.mode === 'class' ? el('div', { class: 'slip-classes', role: 'group', 'aria-label': '반' }, classes.map((k) => el('button', { type: 'button', class: 'lf' + (k === sel.cls ? ' on' : ''), onclick: () => { sel.cls = k; drawSlips(); } }, k))) : null,
+        sel.mode === 'one' ? [find, found] : null,
+        el('div', { class: 'row slip-go' }, el('button', { type: 'button', class: 'primary slip-print', id: 'slipPrint', title: '쪽지 인쇄', onclick: printSel }, el('span', { class: 'icon-print light', 'aria-hidden': 'true' }), '인쇄'), count, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: () => dlg.close() }, '닫기'))].flat().filter(Boolean));
+      tally();
+      if (sel.mode === 'one') { showOne(); find.focus(); }
+    };
+    const qrView = el('div', {}, el('img', { class: 'qr', alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }), link,
       el('div', { class: 'row' }, print, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: () => dlg.close() }, '닫기')));
+    const view = el('div', { class: 'prep-view' }, qrView), steps = el('div', { class: 'prep-steps' });
+    let at = 'qr';
+    const show = (v) => { at = v; box.replaceChildren(); view.replaceChildren(v === 'slips' ? slipsView : qrView); drawSteps(); };
+    const openSlips = action(box, async () => {
+      await pullCodes();
+      roster = (await api('GET', '/api/teacher/school/roster')).students.filter((x) => !x.trial);
+      if (!roster.length) throw new Error(teacher.admin ? '먼저 ① 학번을 등록해 주세요.' : '학교 관리자가 학번을 먼저 등록해야 합니다.');
+      show('slips'); drawSlips();
+    });
+    const step = (n, icon, label, fn, id, on) => el('button', { type: 'button', class: 'prep-step' + (on ? ' on' : ''), id, 'aria-current': on ? 'step' : null, title: label, onclick: fn }, el('span', { class: 'prep-n' }, String(n)), el('span', { class: `prep-ico ${icon}`, 'aria-hidden': 'true' }), el('span', { class: 'prep-label' }, label));
+    const arrow = () => el('span', { class: 'prep-arrow', 'aria-hidden': 'true' }, '›');
+    const drawSteps = () => steps.replaceChildren(...[teacher.codeOnly && teacher.admin ? [step(1, 'icon-roll', '학번 · 결번', stepNumbers, 'prepNumbers'), arrow()] : [], teacher.codeOnly ? [step(2, 'icon-slip', '개인 QR 쪽지', openSlips, 'prepSlips', at === 'slips'), arrow()] : [], [step(3, 'icon-qr-dark', '공통 QR', () => show('qr'), 'prepQr', at === 'qr')]].flat());
+    const dlg = el('dialog', { class: 'confirm qr-dlg qr-big', 'aria-label': '학생 QR · 학번' }, steps, box, view);
+    drawSteps();
     api('GET', '/api/teacher/rounds').then((r) => { link.textContent = r.schoolUrl || ''; if (/^http:\/\/(localhost|127\.)/.test(r.schoolUrl || '')) link.after(el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소')); }).catch(() => {});
     dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+    if (open === 'slips') openSlips({ currentTarget: steps });
   }
   function topHead(back) {
     return el('header', { class: 'appbar no-print' },
