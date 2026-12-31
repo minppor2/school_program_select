@@ -4264,7 +4264,7 @@
   function allocSheets(t, names) {
     const S = WorkbookForm.STYLE, B = lessonBook(t, names);
     const zebra = (i, v) => ({ v: v == null ? '' : v, s: i % 2 ? S.boxAlt : S.box });
-    const zebraText = (i, v) => ({ v: v == null ? '' : v, s: i % 2 ? S.boxTextAlt : S.boxText });
+    const zebraText = (i, v) => ({ v: v == null ? '' : v, s: i % 2 ? S.boxTextAlt : S.boxTextC }); // 이름 칸은 두 줄 모두 가운데
     const head = (v) => ({ v, s: S.boxHeadWrap });
     const label = (c) => `${c.area}\n${B.nice(c.time)}`;
     const all = B.cols(t.lessons), fixed = 4;

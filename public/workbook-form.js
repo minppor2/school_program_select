@@ -52,7 +52,7 @@
   const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
   const colName = (i) => { let s = ''; for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s; return s; };
   // 셀 모양 번호: 0 기본, 1 제목 줄, 2 입력 칸, 3 안내 글, 4 입력 칸(글자로 취급 — 엑셀이 날짜·숫자로 바꾸지 않게)
-  const STYLE = { head: 1, input: 2, note: 3, text: 4, box: 5, boxText: 6, boxHead: 7, title: 8, boxAlt: 9, titleC: 10, boxHeadWrap: 11, sub: 12, boxTextAlt: 13 };
+  const STYLE = { head: 1, input: 2, note: 3, text: 4, box: 5, boxText: 6, boxHead: 7, title: 8, boxAlt: 9, titleC: 10, boxHeadWrap: 11, sub: 12, boxTextAlt: 13, boxTextC: 14 };
   const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const border = '<border><left style="thin"><color rgb="FFD5DEDB"/></left><right style="thin"><color rgb="FFD5DEDB"/></right><top style="thin"><color rgb="FFD5DEDB"/></top><bottom style="thin"><color rgb="FFD5DEDB"/></bottom><diagonal/></border>';
@@ -61,7 +61,7 @@
     '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF0A9F76"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFF0FAF6"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEDED"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF5F2"/><bgColor indexed="64"/></patternFill></fill></fills>' +
     `<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>${border}<border><left style="thin"><color rgb="FF000000"/></left><right style="thin"><color rgb="FF000000"/></right><top style="thin"><color rgb="FF000000"/></top><bottom style="thin"><color rgb="FF000000"/></bottom><diagonal/></border></borders>` +
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-    '<cellXfs count="14"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+    '<cellXfs count="15"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
     '<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>' +
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>' +
@@ -74,7 +74,8 @@
     '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' + // 가운데 제목
     '<xf numFmtId="0" fontId="4" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>' + // 두 줄 제목 칸
     '<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' + // 제목 아래 작은 글
-    '<xf numFmtId="49" fontId="0" fillId="5" borderId="2" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs>' +
+    '<xf numFmtId="49" fontId="0" fillId="5" borderId="2" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>' +
+    '<xf numFmtId="49" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs>' + // 이름 칸(가운데, 줄무늬 없는 줄): 줄무늬 줄과 맞춤이 같아야 한다
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 
   /**
@@ -176,7 +177,7 @@
    */
   function rollSheet(m) {
     const n = m.days.reduce((a, d) => a + d.hours, 0), all = 7 + n, last = all - 1, sign = all - 7; // 결재란은 오른쪽 7칸(「결재」 한 칸 + 세 사람 두 칸씩)
-    const { box, boxText, boxAlt, boxTextAlt, boxHead, boxHeadWrap, titleC } = STYLE, cell = (v, st) => ({ v, s: st }), line = (st) => Array.from({ length: all }, () => cell('', st));
+    const { box, boxTextC: boxText, boxAlt, boxTextAlt, boxHead, boxHeadWrap, titleC } = STYLE, cell = (v, st) => ({ v, s: st }), line = (st) => Array.from({ length: all }, () => cell('', st));
     const merges = [], rows = [];
     const top = Array.from({ length: all }, (_, c) => cell('', c >= sign ? boxHead : 0)), under = Array.from({ length: all }, (_, c) => cell('', c > sign ? box : c === sign ? boxHead : 0));
     top[0] = cell(`자유학기 ( ${m.program} ) 출석부`, titleC); top[sign] = cell('결\n재', boxHeadWrap);

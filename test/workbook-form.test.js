@@ -347,6 +347,8 @@ test('자유학기 출석부: 월2,3 은 9회 17차시로 날짜가 채워지고
   assert.deepEqual([sh.rows[5][5].v, sh.rows[5][6].v, sh.rows[5][22].v], ['날짜', '3/4', '4/29']);
   assert.deepEqual(sh.rows[6].slice(0, 5).map((c) => c.v), [1, 1, 2, 3, '가상']);
   assert.equal(sh.rows[7][0].s, W.STYLE.boxAlt); assert.equal(sh.rows[8][0].s, W.STYLE.box); // 한 줄 건너 옅은 색
+  assert.deepEqual([sh.rows[6][4].s, sh.rows[7][4].s], [W.STYLE.boxTextC, W.STYLE.boxAlt]); { const two = W.rollSheet({ program: '가', days, students: [{ grade: 1, class: 1, number: 1, name: '가' }, { grade: 1, class: 1, number: 2, name: '나' }] }); assert.equal(two.rows[7][4].s, W.STYLE.boxTextAlt); } // 이름 칸은 흰 줄 · 옅은 줄 모두 가운데 맞춤(왔다 갔다 하지 않게)
+  { const xml = new TextDecoder().decode(W.buildXlsx([sh])); const xfs = xml.slice(xml.indexOf('<cellXfs'), xml.indexOf('</cellXfs>')).split('<xf ').slice(1); assert.equal(xfs.length, 15); for (const k of [W.STYLE.boxTextC, W.STYLE.boxTextAlt, W.STYLE.box, W.STYLE.boxAlt]) assert.match(xfs[k], /horizontal="center"/); }
   assert.ok(sh.print && sh.onePage && !sh.landscape); // A4 세로 한 쪽
   for (const [r1, c1, r2, c2] of sh.merges) assert.ok(r1 <= r2 && c1 <= c2 && c2 < sh.widths.length && r2 < sh.rows.length);
   const cells = new Set(); // 합친 칸끼리 겹치면 엑셀이 파일을 열지 못한다
