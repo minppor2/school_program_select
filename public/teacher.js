@@ -234,6 +234,20 @@
   function topBar(back) {
     return [topHead(back), teacher.demo ? demoBar() : null];
   }
+  /** 학생 공통 QR: 어느 화면에서나 맨 위 QR 아이콘으로 크게 보고, 프린터 단추로 종이에 뽑는다(학생이 들어오는 길은 이 QR 하나) */
+  function schoolQrDialog() {
+    const link = el('div', { class: 'url' });
+    const print = el('button', { class: 'gray qr-print-btn', type: 'button', id: 'qrPrint', 'aria-label': '인쇄', title: '인쇄', onclick: () => {
+      dlg.close();
+      printSheet(el('div', { class: 'print-root qr-paper' }, el('h1', {}, teacher.schoolName), el('p', { class: 'qr-paper-sub' }, '찜콩 · 학생 신청'),
+        el('img', { alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }), el('p', { class: 'qr-paper-url' }, link.textContent)));
+    } }, el('span', { class: 'icon-print', 'aria-hidden': 'true' }));
+    const dlg = el('dialog', { class: 'confirm qr-dlg qr-big', 'aria-label': '학생 공통 QR' }, el('h2', {}, '학생 공통 QR'),
+      el('img', { class: 'qr', alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }), link,
+      el('div', { class: 'row' }, print, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: () => dlg.close() }, '닫기')));
+    api('GET', '/api/teacher/rounds').then((r) => { link.textContent = r.schoolUrl || ''; if (/^http:\/\/(localhost|127\.)/.test(r.schoolUrl || '')) link.after(el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소')); }).catch(() => {});
+    dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
   function topHead(back) {
     return el('header', { class: 'appbar no-print' },
       el('div', { class: 'row' },
@@ -241,6 +255,7 @@
         el('div', { class: 'appbar-title' }, el('span', { class: 'appbar-name' }, teacher.schoolName))),
       el('div', { class: 'row' },
         inbox.btn || null, // 문의 단추는 위쪽 줄에(화면 구석에 떠서 내용을 가리지 않게)
+        el('button', { class: 'mini gray qr-top', id: 'qrTop', type: 'button', 'aria-label': '학생 공통 QR', title: '학생 공통 QR', onclick: () => schoolQrDialog() }, el('span', { class: 'icon-qr', 'aria-hidden': 'true' })),
         el('button', { class: 'mini gray', title: '사용설명서(PDF) 내려받기', onclick: () => window.open('/guide.pdf', '_blank', 'noopener') }, '사용법'),
         el('button', { class: 'mini gray', onclick: () => { if (where === 'round' && d) schoolBack = { id: d.round.id, title: d.round.title }; goSchool(); } }, '학교 설정'),
         el('button', { class: 'mini gray', onclick: async () => { await api('POST', '/api/teacher/logout', {}); try { sessionStorage.removeItem(codesKey()); } catch (e) { /* 없음 */ } schoolNames = new Map(); schoolCodes = new Map(); freshCodes = new Map(); schoolIssued = null; location.replace('/teacher'); } }, '로그아웃')));
@@ -863,9 +878,7 @@
         singles.map((r) => row(r, r.title))) : null,
       // 미리보기 자리(아래에서 채운다)
       null,
-      rounds.length || setups.length ? el('div', { class: 'row list-qr' }, el('span', { class: 'grow' }), popBtn('학생 공통 QR', '학생 공통 QR', () => [
-        el('img', { class: 'qr', alt: '학생 공통 QR', src: '/api/teacher/school/qr.svg' }), el('div', { class: 'url' }, schoolUrl),
-        el('button', { class: 'gray', type: 'button', onclick: () => window.open('/api/teacher/school/qr.svg', '_blank', 'noopener') }, '크게 보기')], 'qr-dlg')) : null,
+
       el('section', { class: 'card' }, el('h2', {}, '새 모집'),
         el('div', { class: 'row new-round' }, el('div', { class: 'grow' }, title), el('div', { class: 'nr-target' }, el('span', { class: 'nr-label' }, '대상'), target), el('div', { class: 'nr-year' }, year),
           el('button', { class: guideBusy || rounds.length || setups.length ? '' : 'primary', onclick: action(box, async () => {
@@ -1018,11 +1031,6 @@
         { id: 'topics', label: '주제선택', done: G.group.programs['주제선택'].length > 0, node: plain(sessionsCard('주제선택', '')) },
         { id: 'careers', label: '진로탐색', done: true, node: plain(sessionsCard('진로탐색', '')) },
         { id: 'settings', label: '설정', done: true, node: el('div', {}, plain(groupSettingsCard()), plain(guideSetCard())) }, // 학생에게 보이는 글 · 시각은 이 탭 한 곳에서: 신청 화면 안내문 + 접수 전 안내 · 연습
-        list.length ? { id: 'qr', label: 'QR', done: true, node: el('section', { class: 'card' }, el('h2', {}, '학생 QR · 주소'),
-          el('div', { class: 'row' }, el('img', { class: 'qr', alt: '학생 접속 QR', src: `/api/teacher/groups/${key}/qr.svg` }),
-            el('div', { class: 'grow' }, el('div', { class: 'url' }, G.url),
-              G.group.settings.authMode === 'PIN' && G.group.settings.entryPin ? el('div', { class: 'pin' }, el('span', { class: 'muted' }, '입장 번호'), el('b', {}, G.group.settings.entryPin)) : null,
-              el('button', { class: 'gray', onclick: () => window.open(`/api/teacher/groups/${key}/qr.svg`, '_blank', 'noopener') }, '크게 보기')))) } : null,
         list.length ? { id: 'slots', label: '시간대', done: true, node: el('section', { class: 'card' }, el('h2', {}, `시간대 ${list.length}개`),
           list.sort((a, b) => a.groupSort - b.groupSort).map((r) => el('div', { class: 'prog row' },
             el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${r.students}명`)),
@@ -1526,14 +1534,8 @@
           el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${STEPS.find((s) => s[0] === r.status)[1]} · ${r.students}명`)),
           el('button', { onclick: (ev) => { ev.target.closest('dialog').close(); openRound(r.id); } }, '열기'))), 'slots-dlg'));
       })(),
-      el('div', { class: 'row group-actions' }, buttons, !(fcfs && has('REVIEW', 'PUBLISHED')) ? files : null, el('span', { class: 'grow' }),
-        el('button', { class: 'link qr-open', type: 'button', onclick: () => {
-          const dlg = el('dialog', { class: 'confirm qr-dlg', 'aria-label': '학생 QR' }, el('h2', {}, '학생 QR'),
-            el('img', { class: 'qr', alt: '학생 접속 QR', src: `/api/teacher/groups/${key}/qr.svg` }), el('div', { class: 'url' }, groupUrl),
-            /^http:\/\/(localhost|127\.)/.test(groupUrl) ? el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소') : null,
-            el('div', { class: 'row' }, el('button', { class: 'gray', type: 'button', onclick: () => window.open(`/api/teacher/groups/${key}/qr.svg`, '_blank', 'noopener') }, '크게 보기'), el('span', { class: 'grow' }), el('button', { type: 'button', onclick: () => dlg.close() }, '닫기')));
-          dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
-        } }, '학생 QR')),
+      el('div', { class: 'row group-actions' }, buttons, !(fcfs && has('REVIEW', 'PUBLISHED')) ? files : null),
+
       linkable ? freesemNote(key, fsOpen, has('PUBLISHED')) : null,
       fcfs && has('PREP') && !list[0].configured ? groupPrograms(list, run) : null,
       fcfs && has('OPEN', 'CLOSED') && !has('REVIEW', 'PUBLISHED') && !(hasBar && (list.every((r) => r.status === 'OPEN') || list.every((r) => r.status === 'CLOSED'))) ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {

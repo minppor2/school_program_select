@@ -1829,3 +1829,20 @@ dialog.names-ask { width: min(380px, 92vw); }
 /* ── v146: 흐름 띠를 누르면 곧바로 반응한다 ── */
 .gsteps-row.busy { cursor: progress; }
 .gsteps-row.busy button { pointer-events: none; }
+
+/* ── v149: 학생 공통 QR 은 맨 위 아이콘 하나로. 누르면 크게, 프린터 단추로 인쇄 ── */
+.icon-qr, .icon-print { display: block; width: 18px; height: 18px; background: center / contain no-repeat; }
+.icon-qr { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2319d39a' stroke-width='1.9' stroke-linejoin='round'%3E%3Crect x='3.500' y='3.500' width='6.500' height='6.500' rx='1'/%3E%3Crect x='14' y='3.500' width='6.500' height='6.500' rx='1'/%3E%3Crect x='3.500' y='14' width='6.500' height='6.500' rx='1'/%3E%3Cpath stroke-linecap='round' d='M14.500 14.500h2.500v2.500M20.500 14.500v0M14.500 20.500h0M20.500 18v2.500H18'/%3E%3C/svg%3E"); }
+.icon-print { width: 20px; height: 20px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23334' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 8V4h10v4'/%3E%3Crect x='3.500' y='8' width='17' height='8.500' rx='2'/%3E%3Crect x='7' y='13.500' width='10' height='6.500' rx='1'/%3E%3C/svg%3E"); }
+.appbar button.qr-top { padding-left: 11px; padding-right: 11px; }
+dialog.qr-big { width: min(460px, 94vw); text-align: center; }
+dialog.qr-big img.qr { width: min(360px, 78vw); height: auto; margin: 4px auto 8px; display: block; }
+dialog.qr-big .url { text-align: center; }
+button.qr-print-btn { padding-left: 12px; padding-right: 12px; }
+@media print {
+  .qr-paper { text-align: center; color: #000; padding-top: 30mm; }
+  .qr-paper h1 { font-size: 26pt; margin: 0 0 4pt; }
+  .qr-paper-sub { font-size: 14pt; margin: 0 0 14mm; }
+  .qr-paper img { width: 120mm; height: 120mm; display: block; margin: 0 auto 10mm; }
+  .qr-paper-url { font-size: 13pt; word-break: break-all; }
+}

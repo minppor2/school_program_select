@@ -120,11 +120,11 @@ test('공개하면 저절로 묶음 전체가 나가고, 학번만 간다. 다�
     const alloc = await t('POST', `/api/teacher/groups/${key}/allocate`, {});
     assert.equal(alloc.status, 200, JSON.stringify(alloc.data));
     const before = r.got.length;
-    for (const x of rounds) {
-      const d = (await t('GET', `/api/teacher/rounds/${x.id}`)).data;
-      const pub = await t('POST', `/api/teacher/rounds/${x.id}/publish`, { runId: d.run.id });
-      assert.equal(pub.status, 200, JSON.stringify(pub.data));
-    }
+    // 배정 번호를 먼저 다 읽고 공개를 잇달아 한다: 「모두 공개」처럼 공개 사이에 틈이 없어야 한 번으로 모인다(PC가 느릴 때 시험이 흔들리지 않게)
+    const runIds = [];
+    for (const x of rounds) runIds.push((await t('GET', `/api/teacher/rounds/${x.id}`)).data.run.id);
+    const pubs = await Promise.all(rounds.map((x, i) => t('POST', `/api/teacher/rounds/${x.id}/publish`, { runId: runIds[i] })));
+    for (const pub of pubs) assert.equal(pub.status, 200, JSON.stringify(pub.data));
     await new Promise((res) => setTimeout(res, 400));
     const posts = r.got.slice(before).filter((x) => x.method === 'POST');
     assert.equal(posts.length, 1, '시간대 둘을 공개해도 전송은 한 번');
