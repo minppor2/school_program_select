@@ -2114,3 +2114,22 @@ body.teacher main section.card.next .row:has(> button.step-back) { margin-top: 8
 /* ── v172 ── 확인할 것의 느낌표와 원은 은은한 주황 */
 .memo .memo-todo ul.checks li.warn::before, .memo .memo-todo ul.checks li.no::before, .memo .memo-todo .sum-line.warn::before { background: #fff; color: #e08a3c; box-shadow: inset 0 0 0 1.5px #eaa869; }
 .memo .memo-todo ul.checks li.no { color: var(--ink, #1c2a26); }
+
+/* ── v173 ── 설정 탭: 한 화면에. 시각 네 칸 한 줄, 짧은 칸 세 개 한 줄, 저장 하나 */
+.set-grid { display: grid; gap: 10px 12px; margin: 0 0 12px; }
+.set-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.set-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.set-grid .set-cell { min-width: 0; }
+.set-grid .set-cell label { display: block; margin: 0 0 4px; font-size: 0.82rem; color: var(--muted, #5d6f69); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body.teacher main section.card .set-grid .set-cell :is(input, select) { width: 100%; max-width: none; min-width: 0; margin: 0; }
+body.teacher main section.card .set-grid input[type=datetime-local] { font-size: 0.84rem; padding-left: 8px; padding-right: 4px; }
+body.teacher main section.card .notice-box textarea { min-height: 76px; height: 76px; }
+.set-foot { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.set-foot .small-see { display: flex; gap: 12px; margin: 0; }
+.set-foot .small-see button.link { padding: 0; min-height: 0; font-size: 0.82rem; }
+@media (max-width: 900px) { .set-grid.four, .set-grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+body.teacher main section.card .set-grid .set-cell :is(input, select) { text-align: left; }
+body.teacher main section.card .set-grid input[type=datetime-local] { font-size: 0.78rem; padding-left: 7px; padding-right: 2px; letter-spacing: -0.02em; }
+.set-foot .small-see { align-items: center; }
+.set-foot .see-label { font-size: 0.78rem; color: var(--muted, #5d6f69); }
+body.teacher main section.card .set-grid.four input[type=datetime-local] { font-size: 0.84rem !important; }

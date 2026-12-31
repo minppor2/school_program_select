@@ -1132,7 +1132,7 @@
         { id: 'roster', label: '명부', done: G.roster.count > 0, node: plain(groupRosterCard()) },
         { id: 'topics', label: '주제선택', done: G.group.programs['주제선택'].length > 0, node: plain(sessionsCard('주제선택', '')) },
         { id: 'careers', label: '진로탐색', done: true, node: plain(sessionsCard('진로탐색', '')) },
-        { id: 'settings', label: '설정', done: true, node: el('div', {}, plain(groupSettingsCard()), plain(guideSetCard())) }, // 학생에게 보이는 글 · 시각은 이 탭 한 곳에서: 신청 화면 안내문 + 접수 전 안내 · 연습
+        { id: 'settings', label: '설정', done: true, node: el('div', {}, plain(groupSettingsCard())) }, // 학생에게 보이는 글 · 시각은 이 탭 한 곳에서: 신청 화면 안내문 + 접수 전 안내 · 연습
         list.length ? { id: 'slots', label: '시간대', done: true, node: el('section', { class: 'card' }, el('h2', {}, `시간대 ${list.length}개`),
           list.sort((a, b) => a.groupSort - b.groupSort).map((r) => el('div', { class: 'prog row' },
             el('div', { class: 'grow' }, el('b', {}, r.slotLabel), el('span', {}, `${r.students}명`)),
@@ -1576,28 +1576,6 @@
       }) }, '저장')));
   }
 
-  /** 신입생 안내·연습: 접수 전에 학교 공통 QR 로 들어온 학생에게 프로그램을 보여 주고 연습을 열어 주는 시각 */
-  function guideSetCard() {
-    const box = msgBox();
-    const x = G.group.guide || {};
-    const guideAt = el('input', { type: 'datetime-local', id: 'gdGuide', value: toLocalInput(x.guideAt) });
-    const trialAt = el('input', { type: 'datetime-local', id: 'gdTrial', value: toLocalInput(x.trialAt) });
-    const note = el('input', { type: 'text', id: 'gdNote', maxlength: '60', value: x.note || '', placeholder: '입학식 날 · 신청코드는 그날 받습니다' });
-    const on = x.guideAt || x.trialAt;
-    return el('section', { class: 'card' }, el('h2', {}, `⑥ 접수 전 안내 · 연습${on ? ` · ${[x.guideAt ? `안내 ${fmtShort(x.guideAt)}` : null, x.trialAt ? `연습 ${fmtShort(x.trialAt)}` : null].filter(Boolean).join(' · ')}` : ''}`),
-      el('div', { class: 'row' }, el('div', { class: 'grow' }, el('label', { for: 'gdGuide' }, '프로그램 안내 여는 시각'), guideAt), el('div', { class: 'grow' }, el('label', { for: 'gdTrial' }, '연습 여는 시각'), trialAt)),
-      el('label', { for: 'gdNote' }, '접수 전 한 줄 안내 · 선택'), note,
-      box,
-      el('p', {}, el('button', { onclick: action(box, async () => {
-        await api('PUT', `/api/teacher/groups/${G.group.key}/guide`, { guideAt: fromLocalInput(guideAt.value), trialAt: fromLocalInput(trialAt.value), note: note.value });
-        await renderRounds();
-      }) }, '저장')),
-      on && preview.portal ? [el('h3', {}, '그날 학생 화면 미리 해 보기'),
-        el('p', { class: 'muted' }, '학생에게는 정한 시각 전까지 보이지 않습니다.'),
-        el('div', { class: 'gd-see' }, [['여는 날 전', '날짜만 보입니다'], [x.guideAt ? `${fmtShort(x.guideAt)}부터` : '안내가 열린 뒤', '프로그램 보기'], x.trialAt ? [`${fmtShort(x.trialAt)}부터`, '프로그램 보기 + 연습 신청'] : null]
-          .map((v, i) => v && el('button', { type: 'button', class: 'gray', id: `gdSee${i}`, onclick: () => window.open(`${preview.portal}?as=${i}`, '_blank', 'noopener') }, el('b', {}, v[0]), el('span', {}, v[1]))))] : null);
-  }
-
   function groupSettingsCard() {
     const box = msgBox();
     const s = G.group.settings;
@@ -1606,11 +1584,11 @@
     const openAt = el('input', { type: 'datetime-local', id: 'gOpen', value: toLocalInput(s.openAt) });
     const deadline = el('input', { type: 'datetime-local', id: 'gDeadline', value: toLocalInput(s.deadlineAt) });
     const contact = el('input', { type: 'text', id: 'gContact', value: s.contact || '', maxlength: '100' });
-    const notice = el('textarea', { id: 'gNotice', rows: '4', maxlength: '600' });
+    const notice = el('textarea', { id: 'gNotice', rows: '3', maxlength: '600' });
     notice.value = s.notice || '';
     // 안내문: 두 반에 같은 글 또는 반마다 다른 글(한 반만 안내하려면 다른 반 칸을 비워 둔다)
     const cs = G.group.cohorts, split = { on: cs.length > 1 && !!s.notices };
-    const each = new Map(cs.map((x) => { const a = el('textarea', { rows: '4', maxlength: '600', 'aria-label': `${x.name}반 안내문`, placeholder: '비워 두면 이 반에는 안내문이 없습니다' }); a.value = (s.notices && s.notices[x.name]) || ''; return [x.name, a]; }));
+    const each = new Map(cs.map((x) => { const a = el('textarea', { rows: '3', maxlength: '600', 'aria-label': `${x.name}반 안내문`, placeholder: '비워 두면 이 반에는 안내문이 없습니다' }); a.value = (s.notices && s.notices[x.name]) || ''; return [x.name, a]; }));
     const noticeBox = el('div', { class: 'notice-box' });
     const drawNotice = () => noticeBox.replaceChildren(...[
       cs.length > 1 ? el('div', { class: 'lf-group notice-pick', 'data-view': '', role: 'group', 'aria-label': '안내문 나누기' }, [[false, '두 반 같이'], [true, '반마다 따로']].map(([v, l]) => el('button', { type: 'button', class: 'lf' + (split.on === v ? ' on' : ''), 'aria-pressed': split.on === v ? 'true' : 'false', onclick: () => {
@@ -1620,21 +1598,28 @@
     drawNotice();
     // 들여다보는 중(접수 시작 뒤): 「두 반 같이 / 반마다 따로」는 눌러 볼 수 있고 글 칸은 잠긴 채로 둔다
     noticeBox.addEventListener('click', () => { if (groupPeek === G.group.key) for (const x of noticeBox.querySelectorAll('textarea')) x.disabled = true; });
+    const gx = G.group.guide || {};
+    const guideAt = el('input', { type: 'datetime-local', id: 'gdGuide', value: toLocalInput(gx.guideAt) });
+    const trialAt = el('input', { type: 'datetime-local', id: 'gdTrial', value: toLocalInput(gx.trialAt) });
+    const note = el('input', { type: 'text', id: 'gdNote', maxlength: '60', value: gx.note || '', placeholder: '입학식 날 · 신청코드는 그날 받습니다' });
+    const cell = (id, label, input) => el('div', { class: 'set-cell' }, el('label', { for: id }, label), input);
     const cohortPick = G.group.cohorts.length > 1 ? el('select', { id: 'gPreview', onchange: (ev) => { previewCohort = ev.target.value; draftPreview(); } },
       G.group.cohorts.map((c) => el('option', { value: c.name, selected: c.name === previewCohort }, `${c.name}반 학생 화면`))) : null;
     return el('section', { class: 'card' }, el('h2', {}, `⑤ 설정 · ${s.authMode === 'PIN' ? '입장 번호' : s.authMode === 'SCHOOL' ? '학교 신청코드' : '학번+이름'}${s.deadlineAt ? ` · 마감 ${fmtShort(s.deadlineAt)}` : ''}`),
       teacher.codeOnly ? null : [el('label', { for: 'gAuth' }, '입장 방법'), mode],
       s.authMode === 'PIN' && s.entryPin ? el('div', { class: 'pin' }, el('span', { class: 'muted' }, '입장 번호'), el('b', {}, s.entryPin)) : null,
       !teacher.codeOnly || s.deviceLock ? el('label', { class: 'inline' }, lock, '처음 접속한 기기에서만 신청') : null,
-      el('div', { class: 'row' }, el('div', { class: 'grow' }, el('label', { for: 'gOpen' }, '시작 시각 · 선택'), openAt), el('div', { class: 'grow' }, el('label', { for: 'gDeadline' }, '마감 시각 · 선택'), deadline)),
-      el('label', { for: 'gContact' }, '문의처'), contact,
+      el('div', { class: 'set-grid four' }, cell('gOpen', '시작', openAt), cell('gDeadline', '마감', deadline), cell('gdGuide', '프로그램 안내 여는 때', guideAt), cell('gdTrial', '연습 여는 때', trialAt)),
+      el('div', { class: 'set-grid three' }, cell('gContact', '문의처', contact), cell('gdNote', '접수 전 한 줄 안내', note), cohortPick ? cell('gPreview', '미리보기에서 볼 반', cohortPick) : null),
       el('label', { for: 'gNotice' }, '신청 화면 안내문'), noticeBox,
-      cohortPick ? [el('label', { for: 'gPreview' }, '미리보기에서 볼 반'), cohortPick] : null,
       box,
-      el('p', {}, el('button', { onclick: action(box, async () => {
+      el('div', { class: 'set-foot' }, el('button', { id: 'gSave', onclick: action(box, async () => {
         await saveSetup({ settings: { authMode: mode.value, deviceLock: lock.checked, openAt: fromLocalInput(openAt.value), deadlineAt: fromLocalInput(deadline.value), contact: contact.value, notice: notice.value, notices: split.on ? Object.fromEntries([...each].map(([k, a]) => [k, a.value])) : null } });
+        await api('PUT', `/api/teacher/groups/${G.group.key}/guide`, { guideAt: fromLocalInput(guideAt.value), trialAt: fromLocalInput(trialAt.value), note: note.value });
         await renderRounds();
-      }) }, '저장')));
+      }) }, '저장'),
+        (gx.guideAt || gx.trialAt) && preview.portal ? el('div', { class: 'gd-see small-see' }, el('span', { class: 'see-label' }, '학생 화면 미리 보기'), [['여는 날 전', ''], [gx.guideAt ? `${fmtShort(gx.guideAt)}부터` : '안내가 열린 뒤', ''], gx.trialAt ? [`${fmtShort(gx.trialAt)}부터`, ''] : null]
+          .map((v, i) => v && el('button', { type: 'button', class: 'link', id: `gdSee${i}`, title: '그날 학생 화면 미리 해 보기', onclick: () => window.open(`${preview.portal}?as=${i}`, '_blank', 'noopener') }, v[0]))) : null));
   }
 
   /**
