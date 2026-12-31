@@ -1857,3 +1857,12 @@ table.nd td { padding: 3px 6px 3px 0; border: 0; }
 table.nd td:nth-child(4) input { width: 100%; }
 dialog.nd-dlg .table-wrap { max-height: 46vh; overflow: auto; }
 .nd-sum { color: var(--muted); font-size: 0.92rem; margin-left: 8px; }
+
+/* ── v151: 학번별 코드 보기(관리자) ── */
+dialog.cd-dlg { width: min(460px, 94vw); }
+.cd-pick { flex-wrap: wrap; margin: 2px 0 10px; height: auto; }
+dialog.cd-dlg .table-wrap { max-height: 56vh; overflow: auto; }
+table.cd { width: 100%; }
+table.cd th { text-align: left; color: var(--muted); font-weight: 600; font-size: 0.85rem; padding: 4px 8px; }
+table.cd td { padding: 6px 8px; }
+table.cd td.code { font-family: ui-monospace, Consolas, monospace; font-weight: 700; letter-spacing: 0.06em; }

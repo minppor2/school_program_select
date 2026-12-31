@@ -85,6 +85,22 @@ function createApp(opts = {}) {
   const codeHash = (studentId, code) => crypto.createHmac('sha256', secret).update(`student-code:${studentId}:${code}`).digest('hex');
   const schoolCodeKey = (schoolId, code) => crypto.createHmac('sha256', secret).update(`school-code-key:${schoolId}:${code}`).digest('hex');
   const schoolCodeHash = (schoolStudentId, code) => crypto.createHmac('sha256', secret).update(`school-code:${schoolStudentId}:${code}`).digest('hex');
+  // 학교 공통 코드는 확인값(HMAC)과 함께 암호문도 둔다: 대조표를 잃어도 관리자가 학번별로 다시 볼 수 있게. 열쇠는 서버 비밀값에서 만들고 DB 에는 없다
+  const codeSealKey = crypto.createHmac('sha256', secret).update('school-code-seal').digest();
+  const sealCode = (studentId, code) => {
+    const iv = crypto.randomBytes(12), c = crypto.createCipheriv('aes-256-gcm', codeSealKey, iv);
+    c.setAAD(Buffer.from(String(studentId))); // 다른 학생 줄에 옮겨 붙여도 풀리지 않는다
+    const body = Buffer.concat([c.update(code, 'utf8'), c.final()]);
+    return [iv, c.getAuthTag(), body].map((b) => b.toString('base64url')).join('.');
+  };
+  const openCode = (studentId, sealed) => {
+    try {
+      const [iv, tag, body] = String(sealed).split('.').map((x) => Buffer.from(x, 'base64url'));
+      const dd = crypto.createDecipheriv('aes-256-gcm', codeSealKey, iv);
+      dd.setAAD(Buffer.from(String(studentId))); dd.setAuthTag(tag);
+      return Buffer.concat([dd.update(body), dd.final()]).toString('utf8');
+    } catch { return null; }
+  };
   const genCode = () => Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[crypto.randomInt(CODE_ALPHABET.length)]).join('');
   const normCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
@@ -2642,7 +2658,7 @@ function createApp(opts = {}) {
     db.tx(() => {
       for (const x of list) {
         const code = genCode();
-        db.run('UPDATE school_students SET code_hash = ?, code_key = ?, code_version = code_version + 1 WHERE id = ?', schoolCodeHash(x.id, code), schoolCodeKey(teacher.school_id, code), x.id);
+        db.run('UPDATE school_students SET code_hash = ?, code_key = ?, code_sealed = ?, code_version = code_version + 1 WHERE id = ?', schoolCodeHash(x.id, code), schoolCodeKey(teacher.school_id, code), sealCode(x.id, code), x.id);
         db.run('DELETE FROM portal_sessions WHERE school_student_id = ?', x.id);
         db.run("DELETE FROM student_sessions WHERE student_id IN (SELECT st.id FROM students st JOIN rounds r ON r.id = st.round_id WHERE r.school_id = ? AND r.auth_mode = 'SCHOOL' AND st.grade = ? AND st.class = ? AND st.number = ?)", teacher.school_id, x.grade, x.class, x.number);
         out.push({ grade: x.grade, class: x.class, number: x.number, name: x.name, code: code.slice(0, 4) + '-' + code.slice(4) });
@@ -2752,6 +2768,21 @@ function createApp(opts = {}) {
     const all = db.all('SELECT * FROM school_students WHERE school_id = ? AND trial = 0 ORDER BY grade, class, number', t.school_id);
     return { codes: issueSchoolCodes(t, mode === 'all' ? all : all.filter((x) => !x.code_hash)) };
   });
+  // 학번별 코드 열람: 학교 관리자만. 누가 언제 열람했는지 기록에 남는다. 보관 전에 발급해 암호문이 없는 학생은 수만 알려 준다
+  route('GET', '/api/teacher/school/codes', (ctx) => {
+    const t = needAdmin(ctx);
+    const rows = db.all('SELECT id, grade, class, number, code_hash, code_sealed FROM school_students WHERE school_id = ? AND trial = 0 AND code_hash IS NOT NULL ORDER BY grade, class, number', t.school_id);
+    const codes = [];
+    let unknown = 0;
+    for (const x of rows) {
+      const code = x.code_sealed ? openCode(x.id, x.code_sealed) : null;
+      // 암호문이 지금 확인값과 맞을 때만 내보낸다(어긋난 값은 없는 것으로 본다)
+      if (code && crypto.timingSafeEqual(Buffer.from(schoolCodeHash(x.id, code), 'hex'), Buffer.from(x.code_hash, 'hex'))) codes.push({ grade: x.grade, class: x.class, number: x.number, code: code.slice(0, 4) + '-' + code.slice(4) });
+      else unknown++;
+    }
+    if (codes.length) audit(t.school_id, null, `teacher:${t.id}`, 'SCHOOL_CODES_VIEWED', `${codes.length}명`);
+    return { codes, unknown };
+  });
   // 선생님 컴퓨터의 대조표에 적힌 코드가 지금도 맞는지 본다(다시 발급하지 않고 쪽지를 뽑기 전에). 틀린 학번만 알려 준다
   route('POST', '/api/teacher/school/codes/check', (ctx) => {
     const t = needTeacher(ctx);
@@ -2761,7 +2792,9 @@ function createApp(opts = {}) {
       const k = studentKey(v);
       const x = schoolStudent(t.school_id, k.grade, k.class, k.number);
       const given = Buffer.from(schoolCodeHash(x ? x.id : 0, normCode(v.code).slice(0, 40)), 'hex');
-      if (!x || !x.code_hash || !crypto.timingSafeEqual(given, Buffer.from(x.code_hash, 'hex'))) wrong.push(k);
+      if (!x || !x.code_hash || !crypto.timingSafeEqual(given, Buffer.from(x.code_hash, 'hex'))) { wrong.push(k); continue; }
+      // 보관 전에 발급한 코드: 대조표의 코드가 맞으면 그때 암호문을 채운다(다시 발급하지 않아도 이후로는 열람된다)
+      if (!x.code_sealed) db.run('UPDATE school_students SET code_sealed = ? WHERE id = ? AND code_sealed IS NULL', sealCode(x.id, normCode(v.code).slice(0, 40)), x.id);
     }
     return { wrong };
   });

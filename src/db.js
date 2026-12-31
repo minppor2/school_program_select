@@ -224,6 +224,7 @@ function openDb(path) {
   addColumn('school_students', 'code_version', 'INTEGER NOT NULL DEFAULT 0');
   // 코드로 바로 찾는 열쇠(서버 비밀값으로 만든 HMAC, 원문 아님). 없으면 학교 학생 전체와 하나씩 견줘야 해서 동시 입장이 느려진다
   addColumn('school_students', 'code_key', 'TEXT');
+  addColumn('school_students', 'code_sealed', 'TEXT'); // 학교 공통 코드의 암호문(AES-256-GCM, 서버 비밀값으로 만든 열쇠). 관리자가 학번별로 다시 열람할 때만 푼다
   db.exec('CREATE INDEX IF NOT EXISTS school_students_code_key ON school_students(school_id, code_key)');
   addColumn('rounds', 'max_prefs', 'INTEGER'); // 1 = 1지망만(단일 추첨) · 비어 있으면 1~3지망
   addColumn('rounds', 'min_prefs', 'INTEGER'); // 꼭 골라야 하는 지망 수(2 = 2지망까지 필수, 3 = 3지망까지 필수) · 비어 있으면 1지망만 필수

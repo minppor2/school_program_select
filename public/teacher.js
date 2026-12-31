@@ -136,7 +136,7 @@
           box.textContent = '코드는 그대로 · 받은 파일을 「대조표 열기」로 열어 보세요';
           return;
         }
-        if (list.some((x) => x.hasCode)) await askRisky(`전체 코드를 새로 발급할까요?\n이 창은 지금 코드를 모릅니다(코드 원문은 서버에도 없습니다). 대조표를 만들려면 ${list.length}명의 코드를 모두 새로 발급해야 하고, 지금 접속한 학생은 모두 끊깁니다. 예전 쪽지·대조표는 쓸 수 없게 됩니다.\n이미 받은 대조표가 있으면 「취소」 뒤 학교 설정에서 「대조표 열기」로 여세요.`, '전체 재발급하고 받기', '취소');
+        if (list.some((x) => x.hasCode)) await askRisky(`전체 코드를 새로 발급할까요?\n이 창은 지금 코드를 모릅니다. 대조표를 만들려면 ${list.length}명의 코드를 모두 새로 발급해야 하고, 지금 접속한 학생은 모두 끊깁니다. 예전 쪽지·대조표는 쓸 수 없게 됩니다.\n이미 받은 대조표가 있으면 「취소」 뒤 학교 설정에서 「대조표 열기」로 여세요.`, '전체 재발급하고 받기', '취소');
         const codes = (await api('POST', '/api/teacher/school/codes', { mode: 'all' })).codes;
         schoolCodes = new Map(codes.map((c) => [sKey(c), c.code]));
         freshCodes = new Map(schoolCodes); demoBookAll = true; keepCodes();
@@ -772,7 +772,7 @@
     if (error && !(error instanceof Cancel)) box.replaceChildren(fail(error));
     // 처음 쓰는 선생님이 가장 먼저 묻는 것: 개인정보는 괜찮은가, 결재는 어떻게 올리나, 가정통신문은 어디 있나
     const brief3 = () => ['「찜콩」은 학교 프로그램 신청·배정에만 쓰는 서비스이며, ' + (teacher.codeOnly ? '학생 이름·연락처·주민등록번호를 서버에 저장하지 않습니다(학년·반·번호와 신청·배정 결과만 저장).' : '학년·반·번호·이름과 신청·배정 결과만 저장하고 연락처·주민등록번호는 받지 않습니다.'),
-      teacher.codeOnly ? '학생 이름은 담당 교사 PC의 엑셀 대조표에만 두고 서버로 보내지 않으며, 명단을 내려받을 때 브라우저 안에서 합칩니다. 학생 신청코드는 원문이 아닌 확인값으로 저장합니다.' : '학생은 학교가 정한 방법(학번·이름 또는 신청코드)으로만 들어오며, 교사 비밀번호와 신청코드는 원문이 아닌 확인값으로 저장합니다.',
+      teacher.codeOnly ? '학생 이름은 담당 교사 PC의 엑셀 대조표에만 두고 서버로 보내지 않으며, 명단을 내려받을 때 브라우저 안에서 합칩니다. 학생 신청코드는 암호화해 저장하며 학교 관리자만 열람합니다.' : '학생은 학교가 정한 방법(학번·이름 또는 신청코드)으로만 들어오며, 교사 비밀번호와 신청코드는 원문이 아닌 확인값으로 저장합니다.',
       `모집 자료는 담당 교사가 언제든 삭제할 수 있고${teacher.autoDeleteDays ? `, 결과 공개 ${teacher.autoDeleteDays}일 뒤 그 모집 자료가 자동 삭제되도록 설정되어 있습니다` : ''}. 개인정보 처리방침과 가정통신문(안내·동의) 양식을 함께 제공합니다.`].map((x, i) => `${i + 1}. ${x}`).join(String.fromCharCode(10));
     const copy3 = el('button', { class: 'mini gray', onclick: async () => { const ok = await copyText(brief3()); copy3.textContent = ok ? '✓ 복사됨' : '복사 실패'; setTimeout(() => { copy3.textContent = '기안·결재용 3줄 요약 복사'; }, 1800); } }, '기안·결재용 3줄 요약 복사');
     // 이름 저장 잠금 안내는 익명처럼 읽히지 않게 사실대로: 학번·신청 내역은 서버에, 이름은 교사 PC의 대조표에만
@@ -2003,6 +2003,25 @@
   }
 
   /** 이름 없이 학번 만들기: 반마다 끝 번호와 결번(전출 등으로 빈 번호)만 적는다. 지금 등록된 학번이 있으면 그대로 채워 보여 준다 */
+  /** 학번별 코드 보기(학교 관리자): 반을 골라 번호 · 코드를 표로 본다. 이름은 이 창에 있을 때만 함께 보인다 */
+  function codesDialog(students) {
+    const list = students.filter((x) => x.hasCode);
+    const classes = [...new Map(list.map((x) => [`${x.grade}-${x.class}`, x])).values()];
+    let at = `${classes[0].grade}-${classes[0].class}`;
+    const pick = el('div', { class: 'lf-group cd-pick', role: 'group', 'aria-label': '반' }), body = el('tbody', {}), head = el('tr', {});
+    const draw = () => {
+      pick.replaceChildren(...classes.map((x) => { const k = `${x.grade}-${x.class}`; return el('button', { type: 'button', class: 'lf' + (k === at ? ' on' : ''), onclick: () => { at = k; draw(); } }, `${x.grade}-${x.class}`); }));
+      const rows = list.filter((x) => `${x.grade}-${x.class}` === at), named = rows.some((x) => schoolNames.has(sKey(x)));
+      head.replaceChildren(...['번호', named ? '이름' : null, '코드'].filter(Boolean).map((h) => el('th', {}, h)));
+      body.replaceChildren(...rows.map((x) => el('tr', {}, el('td', {}, String(x.number)), named ? el('td', {}, schoolNames.get(sKey(x)) || '') : null,
+        el('td', { class: 'code' }, schoolCodes.get(sKey(x)) || el('span', { class: 'muted' }, '열람 안 됨')))));
+    };
+    const dlg = el('dialog', { class: 'confirm cd-dlg', 'aria-label': '학번별 코드' }, el('h2', {}, '학번별 코드'), pick,
+      el('div', { class: 'table-wrap' }, el('table', { class: 'cd' }, el('thead', {}, head), body)),
+      el('div', { class: 'row' }, el('span', { class: 'grow' }), el('button', { type: 'button', onclick: () => dlg.close() }, '닫기')));
+    draw();
+    dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+  }
   function numbersDialog(current, done) {
     const rows = [];
     const by = new Map();
@@ -2380,6 +2399,13 @@
   let freshCodes = new Map(); // 이 창에서 새로 발급한 코드: 나중에 옛 대조표를 열어도 이 코드가 앞선다(파일의 옛 코드로 덮이지 않게)
   const codesKey = () => 'codes:' + (teacher ? teacher.loginId : '');
   let codesLoaded = false;
+  /** 서버에 보관된 코드를 학번별로 읽어 온다(학교 관리자만, 열람은 기록에 남는다). 한 번 읽으면 이 창에서는 다시 묻지 않는다 */
+  let codesPulled = false;
+  const pullCodes = async () => {
+    if (codesPulled || !teacher || !teacher.admin) return;
+    codesPulled = true;
+    try { const r = await api('GET', '/api/teacher/school/codes'); for (const x of r.codes) schoolCodes.set(sKey(x), x.code); keepCodes(); } catch (e) { codesPulled = false; }
+  };
   const loadCodes = () => { if (codesLoaded || !teacher) return; codesLoaded = true; try { const v = JSON.parse(sessionStorage.getItem(codesKey()) || 'null'); if (v && !schoolCodes.size) { schoolCodes = new Map(v.c); freshCodes = new Map(v.f || []); } } catch (e) { /* 저장소를 못 쓰는 환경: 기억하지 않을 뿐 */ } };
   const keepCodes = () => { if (!teacher) return; try { if (schoolCodes.size) sessionStorage.setItem(codesKey(), JSON.stringify({ c: [...schoolCodes], f: [...freshCodes] })); else sessionStorage.removeItem(codesKey()); } catch (e) { /* 위와 같음 */ } };
   const keyParts = (k) => { const [g, c, n] = k.split('-').map(Number); return { grade: g, class: c, number: n }; };
@@ -2480,7 +2506,7 @@
       const printBtn = el('button', { class: 'grow', 'data-role': 'print' }, '쪽지 인쇄 · PDF로 저장');
       const named = schoolNames.size;
       const draw = () => {
-        state.textContent = bookSaved ? '✓ 대조표를 받았습니다 · 내려받기 폴더의 「찜콩_학생_대조표.xlsx」를 잘 보관하세요' : named ? `이름 ${named}명은 서버에 저장하지 않고 이 창에만 있습니다 · 이름이 든 대조표는 지금만 받을 수 있습니다` : '이 파일이 없으면 코드를 다시 볼 수 없습니다(코드 원문은 서버에 없습니다)';
+        state.textContent = bookSaved ? '✓ 대조표를 받았습니다 · 내려받기 폴더의 「찜콩_학생_대조표.xlsx」를 잘 보관하세요' : named ? `이름 ${named}명은 서버에 저장하지 않고 이 창에만 있습니다 · 이름이 든 대조표는 지금만 받을 수 있습니다` : teacher.admin ? '코드는 서버에도 보관됩니다 · 학교 설정에서 언제든 다시 볼 수 있습니다' : '이 파일이 없으면 코드를 다시 볼 수 없습니다(코드 열람은 학교 관리자만 됩니다)';
         state.classList.toggle('ok', bookSaved);
         closeBtn.textContent = bookSaved ? '닫기' : '대조표 없이 닫기';
         bookBtn.className = bookSaved ? 'grow' : 'primary grow';
@@ -2488,7 +2514,7 @@
       };
       const done = (print) => { dlg.close(); dlg.remove(); resolve(print); };
       const leave = async () => {
-        if (!bookSaved) { try { await askRisky('대조표를 받지 않고 닫을까요?\n이 창을 닫거나 새로 고치면 방금 만든 코드를 다시 볼 수 없습니다. 그러면 코드를 전부 새로 만들어야 합니다.', '받지 않고 닫기', '돌아가서 받기'); } catch (e) { return; } }
+        if (!bookSaved && !teacher.admin) { try { await askRisky('대조표를 받지 않고 닫을까요?\n이 창을 닫거나 새로 고치면 방금 만든 코드를 다시 볼 수 없습니다. 그러면 코드를 전부 새로 만들어야 합니다.', '받지 않고 닫기', '돌아가서 받기'); } catch (e) { return; } }
         done(false);
       };
       bookBtn.onclick = () => { saveBook(students); draw(); };
@@ -2508,6 +2534,7 @@
   let slipsAt = null; // 쪽지를 띄울 화면: 'school' 또는 모집 번호
   /** 고른 학생의 쪽지: 대조표에서 코드를 아는 학생은 그대로, 모르는 학생만 확인을 받고 새로 발급한다 */
   async function makeSlips(chosen, at) {
+    await pullCodes();
     let known = chosen.filter((x) => schoolCodes.has(sKey(x)));
     if (known.length) {
       const bad = new Set((await api('POST', '/api/teacher/school/codes/check', { items: known.map((x) => ({ grade: x.grade, class: x.class, number: x.number, code: schoolCodes.get(sKey(x)) })) })).wrong.map(sKey));
@@ -2518,7 +2545,7 @@
     const old = need.filter((x) => x.hasCode).length;
     let fresh = [];
     if (need.length) {
-      if (old) await askRisky(`${old}명은 이미 코드가 있지만 이 컴퓨터에서는 알 수 없습니다(코드는 서버에도 원문이 없습니다).\n새 코드를 만들면 그 학생의 예전 쪽지는 쓸 수 없게 됩니다.\n\n대조표 파일이 있으면 「취소」 뒤 「대조표 열기」를 먼저 눌러 주세요. 그러면 새로 만들지 않고 쪽지만 뽑습니다.`, `${need.length}명 새로 발급`);
+      if (old) await askRisky(`${old}명은 이미 코드가 있지만 이 컴퓨터에서는 알 수 없습니다(코드 열람은 학교 관리자만 됩니다).\n새 코드를 만들면 그 학생의 예전 쪽지는 쓸 수 없게 됩니다.\n\n대조표 파일이 있으면 「취소」 뒤 「대조표 열기」를 먼저 눌러 주세요. 그러면 새로 만들지 않고 쪽지만 뽑습니다.`, `${need.length}명 새로 발급`);
       fresh = (await api('POST', '/api/teacher/school/codes', { mode: 'some', students: need.map((x) => ({ grade: x.grade, class: x.class, number: x.number })) })).codes;
     }
     for (const c of fresh) { schoolCodes.set(sKey(c), c.code); freshCodes.set(sKey(c), c.code); }
@@ -2670,6 +2697,7 @@
     });
     // 「학생 코드 받기」: 이 창이 코드를 알면 바로, 모르면 대조표를 열게 한 뒤 이어서 한다(다시 발급하지 않는다)
     const knownNow = async () => {
+      await pullCodes();
       const withCode = students.filter((x) => x.hasCode);
       let known = withCode.filter((x) => schoolCodes.has(sKey(x)));
       if (known.length) {
@@ -2690,7 +2718,7 @@
         r = await knownNow();
       }
       if (!r.known.length) {
-        await ask(`대조표를 열어 주세요\n이 창은 지금 학생 코드를 모릅니다(코드 원문은 서버에 없습니다). 코드를 발급할 때 받은 「찜콩_학생_대조표.xlsx」를 열면 바로 ${what}.`, '대조표 열기');
+        await ask(`대조표를 열어 주세요\n이 창은 지금 학생 코드를 모릅니다(코드 열람은 학교 관리자만 되고, 예전에 발급한 코드는 대조표에만 있습니다). 코드를 발급할 때 받은 「찜콩_학생_대조표.xlsx」를 열면 바로 ${what}.`, '대조표 열기');
         return openMatchFile(async () => {
           r = await knownNow();
           if (!r.known.length) { await renderSchool(); throw new Error('이 파일에는 지금 쓰는 코드가 없습니다. 코드를 발급할 때 받은 대조표인지 확인해 주세요.'); }
@@ -2733,7 +2761,7 @@
       brief('발급 직후 「대조표 받기」로 대조표를 받아 두세요.',
         '명단을 올리면 코드까지 한 번에 발급합니다.',
         '모집이 달라도 학생은 같은 코드로 들어옵니다. 쪽지의 QR을 찍거나, 학교 공통 주소에서 신청코드만 넣습니다.',
-        '코드 원문은 서버에 남지 않습니다. 대조표를 저장해 두지 않으면 다시 발급해야 합니다.'),
+        '코드는 서버에 암호화해 보관합니다. 학교 관리자는 이 화면에서 언제든 학번별 코드를 보고 쪽지를 다시 뽑을 수 있습니다.'),
       box,
       have ? el('div', { class: 'code-get' }, el('b', {}, '학생 코드 받기'),
         el('div', { class: 'row' },
@@ -2742,6 +2770,7 @@
       el('div', { class: 'row' },
         teacher.admin && have < students.length ? el('button', { class: have ? '' : 'primary', disabled: !students.length, onclick: run('missing') }, have ? `미발급 ${students.length - have}명 발급` : '전교생 코드 발급') : null,
         el('button', { disabled: !students.length, onclick: some }, '학생 골라 쪽지 뽑기'),
+        teacher.admin ? el('button', { class: 'gray', id: 'seeCodes', type: 'button', disabled: !students.some((x) => schoolCodes.has(sKey(x))), onclick: () => codesDialog(students) }, '코드 보기') : null,
         ),
       el('label', { class: 'small', for: 'oneNo' }, '전입생 · 학번으로 바로 발급'),
       el('div', { class: 'row one-row' }, el('div', { class: 'grow' }, Object.assign(one, { id: 'oneNo' })), teacher.codeOnly ? el('div', { class: 'grow' }, oneName) : null, el('button', { onclick: reissue }, '이 학생만 발급')),
@@ -2778,14 +2807,14 @@
     let next, btn = null;
     if (!total) next = '아래 「전교생 학번」에서 「파일 올리기」로 대조표(또는 명렬표)를 올립니다.';
     else if (have < total) next = `오른쪽 「학생 코드」에서 「${have ? `미발급 ${total - have}명 발급` : '전교생 코드 발급'}」을 누릅니다. 쪽지와 「대조표 받기」이 바로 뜹니다.`;
-    else if (codes === have) { next = bookSaved ? '준비 끝 · 대조표 파일을 잘 보관하고 모집을 만듭니다.' : names === total ? '이름과 코드가 모두 이 창에 있습니다. 대조표를 저장해 두세요.' : '학번별 코드가 이 창에 있습니다. 대조표(학번 · 코드)를 저장해 두세요. 이름은 없어도 됩니다.'; btn = el('button', { class: bookSaved ? 'gray' : schoolIssued ? '' : 'primary', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; renderSchool(); } }, '대조표 받기'); }
-    else if (codes < have) { next = `발급 때 저장한 대조표를 열어 주세요 · 이 창은 ${have - codes}명의 코드를 모릅니다`; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
+    else if (codes === have) { next = bookSaved ? '준비 끝 · 대조표 파일을 잘 보관하고 모집을 만듭니다.' : names === total ? '이름과 코드가 모두 이 창에 있습니다. 대조표를 저장해 두세요.' : '학번별 코드를 볼 수 있습니다. 「대조표 받기」로 엑셀로 받거나 아래에서 쪽지를 인쇄합니다. 이름은 없어도 됩니다.'; btn = el('button', { class: bookSaved ? 'gray' : schoolIssued ? '' : 'primary', onclick: () => { downloadBlob('찜콩_학생_대조표.xlsx', matchBook(students)); bookSaved = true; renderSchool(); } }, '대조표 받기'); }
+    else if (codes < have) { next = `${have - codes}명은 보관 전에 발급한 코드라 열람되지 않습니다 · 발급 때 저장한 대조표를 한 번 열면 그 뒤로는 열람됩니다(없으면 다시 발급)`; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
     else { next = '이름이 이 창에 없습니다. 이름을 적은 대조표를 열면 이름과 코드가 한 파일로 합쳐집니다.'; btn = el('button', { onclick: () => openMatchFile(() => renderSchool().catch((e) => tell(e.message))) }, '대조표 열기'); }
     return el('section', { class: 'card ready no-print', 'aria-label': '학생 준비 현황' },
       el('ol', { class: 'ready-list' },
         li(total > 0, '① 학번 등록', total ? `서버에 ${total}명 · ${classes}개 반` : '아직 없음'),
         li(total > 0 && have === total, '② 코드 발급', total ? `${have} / ${total}명` : '학번을 먼저 등록'),
-        li(total > 0 && have === total && codes === have, '③ 대조표(이 컴퓨터)', total ? `이 창에 코드 ${codes}명${names ? ` · 이름 ${names}명` : ''}` : '—')),
+        li(total > 0 && have === total && codes === have, '③ 코드 열람', total ? `학번별 코드 ${codes}명${names ? ` · 이름 ${names}명(이 창에만)` : ''}` : '—')),
       el('div', { class: 'row ready-next' }, el('p', { class: 'grow' }, el('b', {}, '다음 할 일 · '), next), btn));
   }
   /** 쪽지(반별, 공통 QR) + 대조표 저장 */
@@ -2796,7 +2825,7 @@
     for (const c of schoolIssued) { const k = `${c.grade}학년 ${c.class}반`; if (!classes.has(k)) classes.set(k, []); classes.get(k).push(c); }
     const card = el('section', { class: 'card print-area' },
       el('div', { class: 'no-print' }, el('h2', {}, `쪽지 ${schoolIssued.length}명${fresh ? ` · 새로 발급 ${fresh}명` : ' · 코드는 그대로'}`),
-        fresh ? el('div', { class: 'banner warn' }, '새 코드는 지금만 볼 수 있어요 · 「대조표 받기」로 내 컴퓨터에 받아 두고 쪽지를 인쇄하세요') : null,
+        fresh ? el('div', { class: 'banner warn' }, teacher.admin ? '쪽지를 인쇄해 나눠 주세요 · 코드는 학교 설정에서 언제든 다시 볼 수 있습니다' : '새 코드는 지금만 볼 수 있어요 · 「대조표 받기」로 내 컴퓨터에 받아 두고 쪽지를 인쇄하세요') : null,
         fresh && unknown ? el('div', { class: 'banner info' }, `코드를 모르는 학생 ${unknown}명 · 「대조표 열기」로 먼저 열면 한 파일로 합쳐집니다`) : null,
         el('div', { class: 'row' },
           el('button', { class: (fresh && !bookSaved) || guiding ? '' : 'primary', onclick: () => printSlips() }, '쪽지 인쇄 · PDF로 저장'),
@@ -3379,6 +3408,7 @@
   }
   /** 코드를 잃어버린 학생: 이 창이 코드를 알면(대조표·방금 발급) 바로 보여 주고 쪽지 한 장을 찍는다. 모르면 대조표를 열거나 새로 발급한다 */
   function codeSlipDialog(s) {
+    if (!schoolCodes.has(sKey(s)) && teacher.admin && !codesPulled) { pullCodes().then(() => codeSlipDialog(s)); return; } // 관리자는 보관된 코드를 먼저 읽는다
     const box = msgBox();
     const key = sKey(s), code = schoolCodes.get(key);
     const close = () => { dlg.close(); dlg.remove(); };
@@ -3399,7 +3429,7 @@
     } else {
       body = [el('p', {}, '이 창은 이 학생의 코드를 모릅니다.'),
         el('p', { class: 'small slip-help' }, '대조표 파일이 있으면 「대조표 열기」: 코드는 그대로 두고 쪽지만 다시 뽑습니다. 파일이 없을 때만 「새 코드 발급」: 예전 코드·쪽지는 못 쓰게 되고 대조표도 새로 받아야 합니다.'),
-        tip('코드 원문은 서버에 남기지 않습니다. 그래서 대조표가 없는 컴퓨터에서는 코드를 다시 보여 줄 수 없습니다.'), box,
+        tip('코드는 학교 관리자만 다시 볼 수 있습니다. 관리자가 아니면 대조표를 열거나 새 코드를 발급합니다.'), box,
         el('div', { class: 'row' }, el('button', { class: 'gray', onclick: close }, '닫기'),
           el('button', { class: 'grow', onclick: () => openMatchFile(again) }, '대조표 열기'),
           teacher.admin ? el('button', { class: 'grow', onclick: action(box, async () => {
@@ -3547,7 +3577,7 @@
   async function renderSchool() {
     closePreview();
     where = 'list';
-    loadCodes(); keepCodes();
+    loadCodes(); await pullCodes(); keepCodes();
     const [{ students: everyone, trial }, settings, consent, { schoolUrl, school, rounds: myRounds, groups: myGroups = [] }] = await Promise.all([api('GET', '/api/teacher/school/roster'), api('GET', '/api/teacher/school/settings'), api('GET', '/api/teacher/school/consent'), api('GET', '/api/teacher/rounds')]);
     const byGrade = new Map();
     const students = everyone.filter((x) => !x.trial); // 체험용 가짜 학번(6학년)은 학교 명단 숫자에서 뺀다
@@ -3650,7 +3680,7 @@
     const kept = students.filter((x) => x.name).length; // 예전에 올려 서버에 남아 있는 이름
     const locked = teacher.codeOnly ? el('div', { class: 'banner info school-note' }, brief('학생 이름은 서버에 저장하지 않습니다.',
       PRIVACY_FACT,
-      '서버에는 학번·코드 확인값·신청 및 배정 정보를 저장합니다. 학생 이름은 서버에 저장하지 않고, 내려받을 때 교사 PC의 대조표와 브라우저 안에서 합칩니다.',
+      '서버에는 학번·코드(암호화)·신청 및 배정 정보를 저장합니다. 학생 이름은 서버에 저장하지 않고, 내려받을 때 교사 PC의 대조표와 브라우저 안에서 합칩니다.',
       teacher.autoDeleteDays ? `결과를 발표한 모집은 ${teacher.autoDeleteDays}일 뒤 자동으로 지워집니다(모집 화면 아래에서 모집마다 끌 수 있습니다).` : null),
       teacher.admin ? null : matchBar(() => renderSchool().catch((e) => tell(e.message)), true)) : null; // 관리자는 아래 「③ 대조표(이 컴퓨터)」 카드에서 연다
     const have = students.filter((x) => x.hasCode).length;
