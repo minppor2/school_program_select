@@ -1953,3 +1953,10 @@ dialog.names-ask .tt-cls button.lf.on { border-color: var(--brand); background: 
 .icon-down { display: block; width: 20px; height: 20px; background: center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23334' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 4v11M7.500 10.500 12 15l4.500-4.500M5 19.500h14'/%3E%3C/svg%3E"); }
 dialog.names-ask .names-ask-btns .names-file-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
 dialog.names-ask .names-ask-btns .names-file-row > button { width: 100%; min-width: 0; }
+
+/* ── v161: 배정 결과 창 — 걸러 보기(반 · 기 · 찾기) ── */
+.res-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 2px; }
+.res-filters .res-pick button.lf { min-height: 32px; padding: 0 11px; }
+input.res-find { flex: 1 1 160px; max-width: 240px; min-height: 34px; padding: 0 10px; font-size: 0.95rem; }
+.res-table td.res-hit { background: var(--brand-tint); font-weight: 700; color: var(--brand-press); }
+.res-none { padding: 18px 4px; }

@@ -4072,29 +4072,47 @@
     const cohorts = [...new Set(data.lessons.map((x) => x.cohort))].sort();
     const span = (c) => { const v = [...new Set(data.lessons.filter((x) => x.cohort === c).map((x) => x.class))].sort((a, b) => a - b); return v.length > 1 && v[v.length - 1] - v[0] === v.length - 1 ? `${v[0]}~${v[v.length - 1]}반` : `${v.join('·')}반`; };
     const slotKey = (x) => `${x.term}|${x.time}|${x.area}`;
-    let tab = 0, cohort = cohorts[0];
+    let tab = 0, cohort = cohorts[0], fCls = null, fTerm = null, q = ''; // 걸러 보기: 반 · 기 · 찾는 말(번호 또는 프로그램 이름)
     const body = el('div', { class: 'res-body' });
     const draw = () => {
-      const mine = data.lessons.filter((x) => x.cohort === cohort);
-      const slots = [...new Set(mine.map(slotKey))].map((k) => { const [term, time, area] = k.split('|'); return { k, term: Number(term), time, area }; }).sort((a, b) => a.term - b.term || dayAt(a.time) - dayAt(b.time) || a.area.localeCompare(b.area));
+      const inCohort = data.lessons.filter((x) => x.cohort === cohort);
+      const classes = [...new Set(inCohort.map((x) => x.class))].sort((a, b) => a - b), terms = [...new Set(inCohort.map((x) => x.term))].sort((a, b) => a - b);
+      if (fCls !== null && !classes.includes(fCls)) fCls = null;
+      if (fTerm !== null && !terms.includes(fTerm)) fTerm = null;
+      const pick = (label, list, cur, set, name) => (list.length > 1 ? el('div', { class: 'lf-group res-pick', role: 'group', 'aria-label': label }, [null, ...list].map((v) => el('button', { type: 'button', class: 'lf' + (v === cur ? ' on' : ''), 'aria-pressed': String(v === cur), onclick: () => { set(v); draw(); } }, v === null ? '전체' : name(v)))) : null);
       const head = el('div', { class: 'res-head' },
-        el('div', { class: 'seg', role: 'group', 'aria-label': '보기' }, ['수업별 인원', '학생별 배정'].map((t, i) => el('button', { type: 'button', class: tab === i ? 'on' : '', 'aria-pressed': tab === i ? 'true' : 'false', onclick: () => { tab = i; draw(); } }, t))),
-        cohorts.length > 1 ? el('div', { class: 'seg', role: 'group', 'aria-label': '반 묶음' }, cohorts.map((c) => el('button', { type: 'button', class: cohort === c ? 'on' : '', 'aria-pressed': cohort === c ? 'true' : 'false', onclick: () => { cohort = c; draw(); } }, span(c)))) : null);
-      let table;
-      if (tab === 0) {
-        const rows = slots.flatMap((sl) => { const by = new Map(); for (const x of mine.filter((y) => slotKey(y) === sl.k)) { if (!by.has(x.program)) by.set(x.program, { ...x, n: 0 }); by.get(x.program).n++; } return [...by.values()].sort((a, b) => a.program.localeCompare(b.program, 'ko')).map((x, i, all) => ({ sl, x, first: i === 0, span: all.length })); });
-        table = el('table', { class: 'res-table' }, el('thead', {}, el('tr', {}, ['기', '요일·교시', '영역', '프로그램', '장소', '정원', '배정'].map((t) => el('th', {}, t)))),
-          el('tbody', {}, rows.map(({ sl, x, first, span: n }) => el('tr', { class: first ? 'res-first' : '' }, first ? [el('td', { rowspan: String(n) }, `${sl.term}기`), el('td', { rowspan: String(n) }, sl.time), el('td', { rowspan: String(n) }, sl.area)] : null,
-            el('td', {}, x.program), el('td', {}, x.place || ''), el('td', { class: 'num' }, String(x.capacity)), el('td', { class: 'num ' + (x.n > x.capacity ? 'over' : x.n === x.capacity ? 'full' : '') }, `${x.n}명`)))));
-      } else {
-        const st = new Map();
-        for (const x of mine) { const k = `${x.grade}-${x.class}-${x.number}`; if (!st.has(k)) st.set(k, { x, cells: new Map() }); st.get(k).cells.set(slotKey(x), x.program); }
-        const list = [...st.values()].sort((a, b) => a.x.grade - b.x.grade || a.x.class - b.x.class || a.x.number - b.x.number);
-        table = el('table', { class: 'res-table by-student' }, el('thead', {}, el('tr', {}, el('th', {}, '학번'), slots.map((sl) => el('th', {}, `${sl.term}기 ${sl.time}`, el('span', {}, sl.area))))),
-          el('tbody', {}, list.map(({ x, cells }) => el('tr', {}, el('td', { class: 'res-id' }, `${x.class}반 ${x.number}번`), slots.map((sl) => el('td', {}, cells.get(sl.k) || '—'))))));
-      }
-      const n = new Set(mine.map((x) => `${x.class}-${x.number}`)).size;
-      body.replaceChildren(head, el('p', { class: 'muted res-sum' }, `${span(cohort)} · 학생 ${n}명 · 배정 ${mine.length}건${data.pending.length ? ` · 아직 배정하지 않은 시간대 ${data.pending.length}개는 빠져 있습니다` : ''}`), el('div', { class: 'table-wrap res-wrap' }, table));
+        el('div', { class: 'seg', role: 'group', 'aria-label': '보기' }, ['수업별 인원', '학생별 배정'].map((t, k) => el('button', { type: 'button', class: tab === k ? 'on' : '', 'aria-pressed': tab === k ? 'true' : 'false', onclick: () => { tab = k; draw(); } }, t))),
+        cohorts.length > 1 ? el('div', { class: 'seg', role: 'group', 'aria-label': '반 묶음' }, cohorts.map((v) => el('button', { type: 'button', class: cohort === v ? 'on' : '', 'aria-pressed': cohort === v ? 'true' : 'false', onclick: () => { cohort = v; draw(); } }, span(v)))) : null);
+      const find = el('input', { type: 'search', id: 'resFind', class: 'res-find', 'aria-label': '찾기', placeholder: tab === 1 ? '번호 · 프로그램 찾기' : '프로그램 찾기', value: q, autocomplete: 'off' });
+      const filters = el('div', { class: 'res-filters' }, tab === 1 ? pick('반', classes, fCls, (v) => { fCls = v; }, (v) => `${v}반`) : null, pick('기', terms, fTerm, (v) => { fTerm = v; }, (v) => `${v}기`), find);
+      const sum = el('p', { class: 'muted res-sum' }), wrap = el('div', { class: 'table-wrap res-wrap' });
+      const paint = () => {
+        const word = q.trim().toLowerCase(), mine = inCohort.filter((x) => fTerm === null || x.term === fTerm);
+        const slots = [...new Set(mine.map(slotKey))].map((k) => { const [term, time, area] = k.split('|'); return { k, term: Number(term), time, area }; }).sort((a, b) => a.term - b.term || dayAt(a.time) - dayAt(b.time) || a.area.localeCompare(b.area));
+        let table, shown;
+        if (tab === 0) {
+          const rows = slots.flatMap((sl) => { const by = new Map(); for (const x of mine.filter((y) => slotKey(y) === sl.k)) { if (!by.has(x.program)) by.set(x.program, { ...x, n: 0 }); by.get(x.program).n++; } return [...by.values()].filter((x) => !word || x.program.toLowerCase().includes(word)).sort((a, b) => a.program.localeCompare(b.program, 'ko')).map((x, k, all) => ({ sl, x, first: k === 0, span: all.length })); });
+          shown = `수업 ${rows.length}개`;
+          table = el('table', { class: 'res-table' }, el('thead', {}, el('tr', {}, ['기', '요일·교시', '영역', '프로그램', '장소', '정원', '배정'].map((t) => el('th', {}, t)))),
+            el('tbody', {}, rows.map(({ sl, x, first, span: n }) => el('tr', { class: first ? 'res-first' : '' }, first ? [el('td', { rowspan: String(n) }, `${sl.term}기`), el('td', { rowspan: String(n) }, sl.time), el('td', { rowspan: String(n) }, sl.area)] : null,
+              el('td', {}, x.program), el('td', {}, x.place || ''), el('td', { class: 'num' }, String(x.capacity)), el('td', { class: 'num ' + (x.n > x.capacity ? 'over' : x.n === x.capacity ? 'full' : '') }, `${x.n}명`)))));
+        } else {
+          const st = new Map();
+          for (const x of mine) { if (fCls !== null && x.class !== fCls) continue; const k = `${x.grade}-${x.class}-${x.number}`; if (!st.has(k)) st.set(k, { x, cells: new Map() }); st.get(k).cells.set(slotKey(x), x.program); }
+          const num = /^\d+$/.test(word) ? Number(word) : null; // 숫자만 적으면 번호로, 글자면 프로그램 이름으로 찾는다
+          const hit = (p) => !!word && num === null && String(p || '').toLowerCase().includes(word);
+          const list = [...st.values()].filter(({ x, cells }) => !word || (num !== null ? x.number === num : [...cells.values()].some(hit))).sort((a, b) => a.x.grade - b.x.grade || a.x.class - b.x.class || a.x.number - b.x.number);
+          shown = `학생 ${list.length}명`;
+          table = el('table', { class: 'res-table by-student' }, el('thead', {}, el('tr', {}, el('th', {}, '학번'), slots.map((sl) => el('th', {}, `${sl.term}기 ${sl.time}`, el('span', {}, sl.area))))),
+            el('tbody', {}, list.map(({ x, cells }) => el('tr', {}, el('td', { class: 'res-id' }, `${x.class}반 ${x.number}번`), slots.map((sl) => el('td', { class: hit(cells.get(sl.k)) ? 'res-hit' : '' }, cells.get(sl.k) || '—'))))));
+        }
+        if (!table.querySelector('tbody tr')) table = el('p', { class: 'muted res-none' }, '맞는 줄이 없습니다');
+        sum.textContent = `${span(cohort)}${tab === 1 && fCls !== null ? ` ${fCls}반` : ''}${fTerm !== null ? ` · ${fTerm}기` : ''} · ${shown}${data.pending.length ? ` · 아직 배정하지 않은 시간대 ${data.pending.length}개는 빠져 있습니다` : ''}`;
+        wrap.replaceChildren(table);
+      };
+      find.addEventListener('input', () => { q = find.value; paint(); });
+      paint();
+      body.replaceChildren(head, filters, sum, wrap);
     };
     const close = () => { dlg.close(); dlg.remove(); };
     const dlg = el('dialog', { class: 'result-dlg', 'aria-label': '배정 결과' }, el('div', { class: 'res-top' }, el('h2', {}, `${data.title} · 배정 결과`), files && files.length ? el('div', { class: 'res-files' }, files) : null, el('button', { type: 'button', class: 'gray', id: 'resClose', onclick: close }, '닫기')), body);
