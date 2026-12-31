@@ -1435,8 +1435,8 @@
       await ask('검토 중인 시간대의 결과를 모두 공개할까요?\n학생 화면에 바로 보입니다. 잘못 공개했다면 ‘모두 공개 전으로 돌아가기’로 거둘 수 있습니다.', '모두 공개');
       await each(only('REVIEW'), async (r) => { const x = await api('GET', `/api/teacher/rounds/${r.id}`); await api('POST', url(r, 'publish'), { runId: x.run.id }); });
     }) }, '모두 공개'));
-    if (fcfs && has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { id: 'seeResult', onclick: () => resultDialog(key) }, '배정 결과 보기')); // 공개하기 전에 화면에서 먼저 확인한다
-    const files = []; // 내려받기: 단추 줄에 두지 않고 접어 둔다
+    if (fcfs && has('REVIEW', 'PUBLISHED')) buttons.push(el('button', { id: 'seeResult', onclick: () => resultDialog(key, files) }, '배정 결과 보기')); // 공개하기 전에 화면에서 먼저 확인한다
+    const files = []; // 내려받기: 단추 줄에 두지 않고 「배정 결과 보기」 창 위쪽에 둔다(펼쳐야 하는 곳을 늘리지 않는다)
     if (has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', onclick: run(async () => {
       // 학생마다 시간대별 배정 프로그램을 한 줄로
       const names = await pickNames(); // 이름을 저장하지 않는 서버: 대조표(엑셀)를 골라 이 컴퓨터에서만 이름을 넣는다
@@ -1470,7 +1470,14 @@
         const steps = [...new Set(list.map((r) => STEPS.find((s) => s[0] === r.status)[1]))];
         return el('details', { class: 'slots-fold' }, el('summary', {}, `시간대 ${n}개 · ${steps.join(' · ')}`), rows);
       })(),
-      buttons.length ? el('div', { class: 'row group-actions' }, buttons) : null,
+      el('div', { class: 'row group-actions' }, buttons, !(fcfs && has('REVIEW', 'PUBLISHED')) ? files : null, el('span', { class: 'grow' }),
+        el('button', { class: 'link qr-open', type: 'button', onclick: () => {
+          const dlg = el('dialog', { class: 'confirm qr-dlg', 'aria-label': '학생 QR' }, el('h2', {}, '학생 QR'),
+            el('img', { class: 'qr', alt: '학생 접속 QR', src: `/api/teacher/groups/${key}/qr.svg` }), el('div', { class: 'url' }, groupUrl),
+            /^http:\/\/(localhost|127\.)/.test(groupUrl) ? el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소') : null,
+            el('div', { class: 'row' }, el('button', { class: 'gray', type: 'button', onclick: () => window.open(`/api/teacher/groups/${key}/qr.svg`, '_blank', 'noopener') }, '크게 보기'), el('span', { class: 'grow' }), el('button', { type: 'button', onclick: () => dlg.close() }, '닫기')));
+          dlg.addEventListener('close', () => dlg.remove()); document.body.append(dlg); dlg.showModal();
+        } }, '학생 QR')),
       linkable ? freesemNote(key, fsOpen, has('PUBLISHED')) : null,
       fcfs && has('PREP') && !list[0].configured ? groupPrograms(list, run) : null,
       fcfs && has('OPEN', 'CLOSED') && !has('REVIEW', 'PUBLISHED') ? el('div', { class: 'row' }, el('button', { class: 'link', onclick: run(async () => {
@@ -1486,12 +1493,6 @@
         await ask('배정을 취소하고 접수 마감으로 돌아갈까요?\n무작위로 채운 자리만 지워집니다. 학생이 잡은 자리는 그대로 남습니다.', '배정 취소');
         await api('POST', `/api/teacher/groups/${key}/unallocate`, {});
       }) }, '← 배정 취소')) : null,
-      files.length ? el('details', { class: 'files-fold' }, el('summary', {}, '내려받기'), el('div', { class: 'row' }, files)) : null,
-      el('details', {}, el('summary', {}, '학생 QR · 주소'),
-        el('div', { class: 'row' }, el('img', { class: 'qr', alt: '학생 접속 QR', src: `/api/teacher/groups/${key}/qr.svg` }),
-          el('div', { class: 'grow' }, el('div', { class: 'url' }, groupUrl),
-            /^http:\/\/(localhost|127\.)/.test(groupUrl) ? el('div', { class: 'banner warn' }, '이 컴퓨터에서만 열리는 주소') : null,
-            el('button', { class: 'gray', onclick: () => window.open(`/api/teacher/groups/${key}/qr.svg`, '_blank', 'noopener') }, '크게 보기')))),
       el('details', { class: 'danger-zone' }, el('summary', {}, '위험한 작업'), el('button', { class: 'link', onclick: run(async () => {
         await askRisky(`“${list[0].groupTitle}” 묶음을 삭제할까요?\n시간대 ${n}개의 명부·프로그램·신청·배정 결과가 모두 지워집니다. 되돌릴 수 없습니다.`, '삭제');
         await each([...list].reverse(), (r) => api('POST', url(r, 'delete'), {}));
@@ -3807,7 +3808,7 @@
   }
 
   /** 배정 결과를 화면에서 본다(공개 전에도): 수업마다 몇 명이 들어갔는지, 학생마다 무엇을 받았는지. 이름은 나오지 않는다(학번만) */
-  async function resultDialog(key) {
+  async function resultDialog(key, files) {
     let data;
     try { data = await api('GET', `/api/teacher/groups/${key}/table`); } catch (e) { return tell(e.message); }
     if (!data.lessons.length) return tell('아직 배정된 시간대가 없습니다');
@@ -3840,7 +3841,7 @@
       body.replaceChildren(head, el('p', { class: 'muted res-sum' }, `${span(cohort)} · 학생 ${n}명 · 배정 ${mine.length}건${data.pending.length ? ` · 아직 배정하지 않은 시간대 ${data.pending.length}개는 빠져 있습니다` : ''}`), el('div', { class: 'table-wrap res-wrap' }, table));
     };
     const close = () => { dlg.close(); dlg.remove(); };
-    const dlg = el('dialog', { class: 'result-dlg', 'aria-label': '배정 결과' }, el('div', { class: 'res-top' }, el('h2', {}, `${data.title} · 배정 결과`), el('button', { type: 'button', class: 'gray', id: 'resClose', onclick: close }, '닫기')), body);
+    const dlg = el('dialog', { class: 'result-dlg', 'aria-label': '배정 결과' }, el('div', { class: 'res-top' }, el('h2', {}, `${data.title} · 배정 결과`), files && files.length ? el('div', { class: 'res-files' }, files) : null, el('button', { type: 'button', class: 'gray', id: 'resClose', onclick: close }, '닫기')), body);
     dlg.addEventListener('cancel', (ev) => { ev.preventDefault(); close(); });
     draw();
     document.body.append(dlg);

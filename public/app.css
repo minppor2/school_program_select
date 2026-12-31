@@ -1762,3 +1762,12 @@ body.teacher button.start-btn, button.start-btn { flex: none; width: auto; min-h
 .notice-who { display: block; margin: 0 0 4px; font-size: 0.8rem; font-weight: 600; color: var(--muted); }
 body.teacher .card.start-row button.start-btn:not(.x):not(.y):not(.z):not(.a):not(.b):not(.c):not(.d):not(.e):not(.f):not(.g):not(.h) { min-height: 40px; padding: 0 28px; font-size: 0.98rem; }
 .notice-each textarea { font: inherit; line-height: 1.5; }
+
+/* ── v139: 펼쳐야 하는 곳 줄이기 — 내려받기는 「배정 결과 보기」 창 위쪽, 학생 QR은 단추 하나 ── */
+.group-actions { align-items: center; }
+body.teacher button.link.qr-open, button.link.qr-open { flex: none; width: auto; min-height: 0; padding: 4px 2px; font-size: 0.88rem; font-weight: 600; color: var(--muted); text-decoration: none; }
+body.teacher button.link.qr-open:hover, button.link.qr-open:hover { color: var(--brand-press); }
+.res-files { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; margin-right: 10px; }
+dialog.qr-dlg { text-align: center; }
+dialog.qr-dlg img.qr { width: 220px; height: 220px; margin: 4px auto 10px; display: block; }
+dialog.qr-dlg .url { margin-bottom: 12px; word-break: break-all; }
