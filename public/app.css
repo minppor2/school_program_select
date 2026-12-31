@@ -369,7 +369,7 @@ a.slot { text-decoration: none; color: inherit; }
 .slot .slot-result { color: var(--brand-press); font-weight: 650; }
 .state { flex: none; padding: 6px 12px; border-radius: 99px; background: var(--bg); color: var(--muted); font-size: 0.85rem; font-weight: 650; white-space: nowrap; }
 .state.ok { background: var(--brand-soft); color: var(--brand-press); }
-.state.todo { background: #fff3d1; color: #7a5600; }
+.state.todo { background: var(--brand-soft, #e6f4ee); color: var(--brand-press, #0b6b50); }
 .group-actions { margin-top: 12px; flex-wrap: wrap; }
 /* 선착순 묶음: 시간대마다 프로그램 하나 고르기 */
 .slot-head { align-items: center; margin-bottom: 4px; }
@@ -483,7 +483,7 @@ button.inbox-btn[hidden] { display: none; }
 .inbox-foot button.link { flex: none; width: auto; padding: 0; min-height: 0; font-size: 0.85rem; white-space: nowrap; }
 .inbox-foot button.link.danger { color: var(--rose); }
 .inbox-item.new { border-left: 3px solid var(--rose); padding-left: 10px; }
-.test-chip { margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: #fff3d1; color: #7a5600; font-size: 0.72rem; font-weight: 650; vertical-align: 1px; }
+.test-chip { margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: #eef4f1; color: #3f6257; font-size: 0.72rem; font-weight: 650; vertical-align: 1px; }
 .inbox-item p { margin: 6px 0 2px; white-space: pre-wrap; word-break: break-word; }
 .inbox-item button.link { padding: 0; min-height: 0; font-size: 0.8rem; }
 button.link.inquiry { display: block; margin: 14px auto 0; }
@@ -2098,3 +2098,16 @@ body.teacher main section.card textarea, body.teacher dialog textarea { font-siz
 .memo ul.checks li.warn { color: var(--ink, #1c2a26); }
 .prog.row > button.clone-btn { margin-left: 2px; }
 body.teacher main section.card table td :is(input[type=text], input[type=number], select):not(.clash-cell select):not(.a):not(.b):not(.c):not(.d):not(.e):not(.f) { height: 38px; min-height: 38px; font-size: 0.95rem; border-radius: 8px; }
+
+/* ── v171 ── 설명 줄 대신 작은 물음표 */
+.q-wrap { display: inline-block; }
+.need-prefs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; }
+.need-prefs .need-title { margin: 0; }
+.card.mode { position: relative; }
+.card.mode .mode-q { position: absolute; right: 22px; top: -9px; }
+.card.mode .mode-q button.q { margin: 0; background: #fff; }
+/* ── v171 ── 접수 중 · 마감 · 배정 검토: 다음 단계 단추도 작게(자유학기 묶음과 같은 크기), 되돌리기는 가벼운 글 단추 */
+body.teacher main section.card.next button.primary.big.big.big.big.big.big.big.big.big.big.big.big.big.big { width: auto; min-height: 40px; height: 40px; padding: 0 22px; font-size: 0.98rem; display: inline-flex; align-items: center; margin-right: 8px; }
+body.teacher main section.card.next button.link.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back.step-back { border: 0; background: none; box-shadow: none; padding: 0 4px; min-height: 32px; font-size: 0.86rem; color: var(--muted, #5d6f69); }
+body.teacher main section.card.next .row:has(> button.step-back) { display: inline-flex; margin: 0; vertical-align: middle; }
+body.teacher main section.card.next .row:has(> button.step-back) { margin-top: 8px; }

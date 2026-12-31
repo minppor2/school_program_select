@@ -680,7 +680,7 @@
       el('div', { class: 'row inbox-head' }, el('b', { class: 'grow' }, '문의'),
         teacher && !teacher.admin && !inbox.note ? el('button', { class: 'mini', type: 'button', onclick: () => { inbox.note = true; inboxDraw(); } }, '담당자에게 쪽지') : null,
         el('button', { class: 'mini gray', onclick: () => inboxToggle() }, '닫기')),
-      inbox.note && teacher && !teacher.admin ? inboxNote() : null,
+      ...(inbox.note && teacher && !teacher.admin ? [inboxNote()] : []),
       el('div', { class: 'seg', role: 'group', 'aria-label': '문의 나누어 보기' }, tab('new', '안 읽음', fresh.length), tab('read', '읽음', seen.length)),
       ...(list.length ? list.map((q) => el('div', { class: 'inbox-item' + (q.read ? '' : ' new') },
         el('div', { class: 'row' }, el('b', { class: 'grow' }, q.who, q.test ? el('span', { class: 'test-chip' }, '테스트') : null), el('span', { class: 'muted small' }, fmtShort(q.at))),
@@ -1364,6 +1364,7 @@
       file];
   }
 
+  const qHelp = (text) => el('button', { type: 'button', class: 'q', 'aria-label': '설명 보기', title: text, onclick: () => tell(text) }, '?');
   let memoSums = [];
   /** 왼쪽 메모 틀: 확인할 것(위) / 잘된 것(아래). 본문에는 넣지 않고, 옆자리가 없으면 작은 「확인」 단추로 줄어든다. 모든 모집 화면이 같이 쓴다 */
   function makeMemo(todoNodes, fineNodes) {
@@ -2002,7 +2003,7 @@
         el('span', { class: 'need-state' + (on ? ' on' : '') }, on ? '필수' : '선택'));
     };
     return el('div', { class: 'need-prefs' }, el('div', { class: 'need-title' }, '꼭 골라야 하는 지망'), el('div', { class: 'need-row' }, sw(1), sw(2), sw(3)),
-      el('div', { class: 'muted small' }, need === 1 ? '1지망만 꼭 고르고, 2·3지망은 골라도 되고 안 골라도 됩니다' : `${need}지망까지 모두 골라야 제출됩니다` + (locked ? ' · 준비 단계에서만 바꿉니다' : '')));
+      el('span', { class: 'q-wrap' }, qHelp(need === 1 ? '1지망만 꼭 고르고, 2·3지망은 골라도 되고 안 골라도 됩니다' : `${need}지망까지 모두 골라야 제출됩니다` + (locked ? ' · 준비 단계에서만 바꿉니다' : ''))));
   }
 
   /**
@@ -2024,7 +2025,7 @@
         el('button', { type: 'button', class: now === 'LOTTERY' ? 'on' : '', onclick: pick('LOTTERY') }, '희망 조사 · 추첨'),
         el('button', { type: 'button', class: now === 'FCFS' ? 'on' : '', onclick: pick('FCFS') }, '선착순'),
         el('button', { type: 'button', class: now === 'RANKED' ? 'on' : '', onclick: pick('RANKED') }, '선착순 · 1~3지망')),
-      el('div', { class: 'muted small' }, now === 'RANKED' ? '1~3지망을 내는 순간, 자리가 있는 지망으로 바로 신청됩니다' : now === 'FCFS' ? '프로그램 하나를 누르면 바로 신청됩니다 · 정원이 차면 마감' : d.round.maxPrefs === 1 ? '배정 기준 · 1지망만 신청 · 정원을 넘으면 무작위 추첨' : '배정 기준 · 1지망이 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 순 배정 · 접수 시각은 영향 없음'),
+      el('span', { class: 'q-wrap mode-q' }, qHelp(now === 'RANKED' ? '1~3지망을 내는 순간, 자리가 있는 지망으로 바로 신청됩니다' : now === 'FCFS' ? '프로그램 하나를 누르면 바로 신청됩니다 · 정원이 차면 마감' : d.round.maxPrefs === 1 ? '배정 기준 · 1지망만 신청 · 정원을 넘으면 무작위 추첨' : '배정 기준 · 1지망이 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 순 배정 · 접수 시각은 영향 없음')),
       now === 'LOTTERY' ? el('label', { class: 'inline one-pref' }, el('input', { type: 'checkbox', checked: d.round.maxPrefs === 1, disabled: d.round.status !== 'PREP', onchange: action(box, async (ev) => {
         await api('PUT', `${base()}/max-prefs`, { count: d.round.maxPrefs === 1 ? 3 : 1 }); await refresh();
       }) }), '1지망만 받기 (단일 추첨)') : null,
@@ -3452,7 +3453,7 @@
       stats.unsubmitted ? el('div', { class: 'banner warn review-warn', role: 'note' }, el('b', {}, '주의'), ' · ', ReviewText.unsubmittedNote(stats)) : null,
       el('p', { class: 'rules-title' }, ReviewText.rulesTitle(v.checks)),
       el('ul', { class: 'checks', 'aria-label': ReviewText.rulesTitle(v.checks) }, [...bad, ...v.checks.filter((c) => c.ok)].map((c) => el('li', { class: c.ok ? 'ok' : 'no', title: c.detail || '' }, ReviewText.ruleLabel(c)))),
-      el('p', { class: 'muted small rule-line' }, d.round.fcfs ? '배정 기준 · 먼저 신청한 순서로 자리 확정 · 신청하지 않은 학생은 남은 자리에 무작위' : (d.round.maxPrefs === 1 ? '배정 기준 · 1지망 하나만 받아, 정원을 넘으면 무작위 추첨 · 떨어지면 남은 자리 · 접수 시각은 영향 없음' : '배정 기준 · 1지망부터 차례로, 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 → 남은 자리 · 접수 시각은 영향 없음')),
+      el('span', { class: 'q-wrap' }, qHelp(d.round.fcfs ? '배정 기준 · 먼저 신청한 순서로 자리 확정 · 신청하지 않은 학생은 남은 자리에 무작위' : (d.round.maxPrefs === 1 ? '배정 기준 · 1지망 하나만 받아, 정원을 넘으면 무작위 추첨 · 떨어지면 남은 자리 · 접수 시각은 영향 없음' : '배정 기준 · 1지망부터 차례로, 정원을 넘으면 무작위 추첨 · 떨어지면 2·3지망 → 남은 자리 · 접수 시각은 영향 없음'))),
       table,
       box,
       published ? noticeCopy() : el('button', { class: 'primary big', onclick: action(box, async () => {
