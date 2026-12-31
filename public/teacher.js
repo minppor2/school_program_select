@@ -944,14 +944,16 @@
     showPreview('group', groupPayload(info, slots), draftPreview);
   }
 
-  let groupPeek = null; // 접수를 시작한 묶음에서 준비 화면을 들여다보는 중이면 그 묶음의 key
+  let groupPeek = null;
+  let groupReuse = false, groupData = null; // 들여다보기를 켜고 끌 때만 방금 받은 묶음 자료를 다시 쓴다 // 접수를 시작한 묶음에서 준비 화면을 들여다보는 중이면 그 묶음의 key
   /** 묶음 흐름 띠: 준비 → 접수 중 → 마감 → 배정 검토 → 공개. 접수를 시작한 뒤에는 「준비」를 눌러 준비 화면을 보기 전용으로 연다 */
   function groupSteps(key, list, box) {
     const idx = Math.min(...list.map((r) => STEPS.findIndex((s) => s[0] === r.status)));
     const started = list.some((r) => r.status !== 'PREP'), peeking = started && groupPeek === key, sel = peeking ? 0 : idx;
     const fill = el('li', { class: 'steps-fill', 'aria-hidden': 'true' }), thumb = el('li', { class: 'steps-thumb' + (peeking ? ' peek' : ''), 'aria-hidden': 'true' });
     fill.style.setProperty('--n', idx + 1); thumb.style.setProperty('--i', sel); // style 속성은 보안 정책(CSP)에 막히므로 이렇게 넣는다
-    const go = (v) => () => { groupPeek = v; renderRounds(); };
+    // 들여다보기 ↔ 지금 단계: 서버를 다시 부르지 않고 방금 받은 자료로 바로 바꾼다(느린 연결에서 눌러도 반응이 없어 보이지 않게)
+    const go = (v) => () => { groupPeek = v; groupReuse = true; thumb.style.setProperty('--i', v ? 0 : idx); row.classList.add('busy'); renderGroup(key, msgBox()).catch((e) => renderRounds(e)); };
     // 바로 앞 단계로 되돌리기(모든 시간대가 같은 단계일 때만). 누르면 확인을 묻는다
     const all = (st) => list.every((r) => r.status === st), each = async (path, body) => { for (const r of list) { try { await api('POST', `/api/teacher/rounds/${r.id}/${path}`, body || {}); } catch (e) { e.message = `${r.slotLabel} — ${e.message}`; throw e; } } };
     const back = all('PUBLISHED') ? ['공개 전(배정 검토)으로 되돌리기', async () => { await askRisky(`공개한 시간대 ${list.length}개를 모두 거둘까요?\n학생 화면에서 결과가 사라집니다. 이미 본 학생은 기억합니다.\n배정 결과는 그대로 남아 다시 공개할 수 있습니다.`, '공개 전으로'); await each('unpublish'); }]
@@ -966,23 +968,34 @@
     // 되돌리기: 늘 띠 오른쪽 끝 같은 자리의 작은 화살표. 한 번 누르면(확인 뒤) 한 단계 뒤로 간다
     const undo = el('button', { type: 'button', class: 'step-undo', id: 'stepUndo', disabled: !back, 'aria-label': back ? back[0] : '되돌릴 단계가 없습니다', title: back ? back[0] : started ? '시간대마다 단계가 달라 한 번에 되돌릴 수 없습니다' : '되돌릴 단계가 없습니다',
       onclick: back ? action(box, async () => { await back[1](); groupPeek = null; await renderRounds(); }) : null }, '↩');
-    return [el('div', { class: 'gsteps-row no-print' }, bar, undo), when || peeking ? el('div', { class: 'row gsteps-line no-print' }, when ? el('span', { class: 'gsteps-when' }, when) : null, el('span', { class: 'grow' }),
+    const row = el('div', { class: 'gsteps-row no-print' }, bar, undo);
+    return [row, when || peeking ? el('div', { class: 'row gsteps-line no-print' }, when ? el('span', { class: 'gsteps-when' }, when) : null, el('span', { class: 'grow' }),
       peeking ? el('button', { class: 'mini', type: 'button', id: 'peekBack', onclick: go(null) }, '← 지금 단계로') : null) : null];
   }
   async function renderGroup(key, box) {
-    G = await api('GET', `/api/teacher/groups/${key}`);
-    try { preview.portal = new URL((await api('GET', '/api/teacher/rounds')).schoolUrl).pathname; } catch (e) { /* 목록 주소를 못 읽어도 미리보기는 뜬다 */ }
+    const reuse = groupReuse && groupData && groupData.key === key;
+    groupReuse = false;
+    if (!reuse) {
+      const g = await api('GET', `/api/teacher/groups/${key}`), all = await api('GET', '/api/teacher/rounds');
+      try { preview.portal = new URL(all.schoolUrl).pathname; } catch (e) { /* 목록 주소를 못 읽어도 미리보기는 뜬다 */ }
+      groupData = { key, G: g, rounds: all.rounds };
+    }
+    G = groupData.G;
     where = 'group';
     location.hash = `group-${key}`;
-    const { rounds } = await api('GET', '/api/teacher/rounds');
+    const { rounds } = groupData;
     const list = rounds.filter((r) => r.groupKey === key);
     // 접수를 시작한 뒤에는 진행 화면(한 번에 마감·배정·공개)
     const peeking = list.some((r) => r.status !== 'PREP') && groupPeek === key;
     if (groupPeek && groupPeek !== key) groupPeek = null;
     if (list.some((r) => r.status !== 'PREP') && !peeking) {
       closePreview();
-      const seats = list.some((r) => r.status === 'OPEN' || r.status === 'CLOSED') && !list.some((r) => r.status === 'REVIEW' || r.status === 'PUBLISHED') ? await seatCard(key) : null;
-      return mount(root, topBar(true), el('h1', {}, G.group.title), groupSteps(key, list, box), box, groupCard(list, true), seats);
+      const wantSeats = list.some((r) => r.status === 'OPEN' || r.status === 'CLOSED') && !list.some((r) => r.status === 'REVIEW' || r.status === 'PUBLISHED');
+      const seatBox = el('div', {});
+      if (wantSeats && !reuse) seatBox.append(await seatCard(key));
+      mount(root, topBar(true), el('h1', {}, G.group.title), groupSteps(key, list, box), box, groupCard(list, true), seatBox);
+      if (wantSeats && reuse) seatCard(key).then((n) => { if (seatBox.isConnected && n) seatBox.append(n); }, () => {}); // 돌아올 때는 화면부터 바꾸고 자리 현황은 뒤따라 채운다
+      return;
     }
     draft = Object.fromEntries(AREAS.map((a) => [a, G.group.programs[a].map((p) => ({ ...p, clash: [...(p.clash || [])] }))]));
     sessionDraws = []; sessionSums = [];

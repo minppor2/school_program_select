@@ -1825,3 +1825,7 @@ dialog.names-ask { width: min(380px, 92vw); }
   table.tt-class small { display: block; font-size: 7.5pt; font-weight: 400; }
   table.tt-class tr { break-inside: avoid; page-break-inside: avoid; }
 }
+
+/* ── v146: 흐름 띠를 누르면 곧바로 반응한다 ── */
+.gsteps-row.busy { cursor: progress; }
+.gsteps-row.busy button { pointer-events: none; }
