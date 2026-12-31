@@ -1609,8 +1609,8 @@
       downloadBlob(`${t.title}_전체_배정표.xlsx`, xlsxBlob(WorkbookForm.buildXlsx(allocSheets(t, names))));
     }) }, '전체 배정표'));
     if (list[0].configured && has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', id: 'ttPrint', onclick: run(() => timetablePrint(key)) }, '학생 시간표 인쇄')); // 학교에서는 휴대전화를 걷는다: 종이로 나눠 준다
-    if (list[0].configured && has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', onclick: run(async () => {
-      // 자유학기 운영 사이트에 그대로 올리는 파일: 한 줄 = 학생 한 명의 수업 하나
+    if (list[0].configured && has('REVIEW', 'PUBLISHED')) files.push(el('button', { class: 'mini gray', id: 'fsXlsx', onclick: run(async () => {
+      // 자유학기 운영 사이트에 그대로 올리는 파일(연결된 학교는 공개할 때 저절로 나가므로 결과 창에서 숨긴다): 한 줄 = 학생 한 명의 수업 하나
       const names = await pickNames();
       if (names === false) return;
       const t = await api('GET', `/api/teacher/groups/${key}/table`);
@@ -4065,9 +4065,10 @@
 
   /** 배정 결과를 화면에서 본다(공개 전에도): 수업마다 몇 명이 들어갔는지, 학생마다 무엇을 받았는지. 이름은 나오지 않는다(학번만) */
   async function resultDialog(key, files) {
-    let data;
-    try { data = await api('GET', `/api/teacher/groups/${key}/table`); } catch (e) { return tell(e.message); }
+    let data, link;
+    try { [data, link] = await Promise.all([api('GET', `/api/teacher/groups/${key}/table`), api('GET', `/api/teacher/groups/${key}/freesem`).catch(() => null)]); } catch (e) { return tell(e.message); }
     if (!data.lessons.length) return tell('아직 배정된 시간대가 없습니다');
+    if (files && link && link.available && link.linked) files = files.filter((b) => b.id !== 'fsXlsx'); // 같은 일을 하는 단추를 둘 두지 않는다
     const dayAt = (t) => '월화수목금토일'.indexOf(t[0]) * 100 + parseInt(t.slice(1), 10);
     const cohorts = [...new Set(data.lessons.map((x) => x.cohort))].sort();
     const span = (c) => { const v = [...new Set(data.lessons.filter((x) => x.cohort === c).map((x) => x.class))].sort((a, b) => a - b); return v.length > 1 && v[v.length - 1] - v[0] === v.length - 1 ? `${v[0]}~${v[v.length - 1]}반` : `${v.join('·')}반`; };
