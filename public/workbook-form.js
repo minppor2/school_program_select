@@ -170,39 +170,43 @@
     return out;
   }
   /**
-   * 자유학기 출석부(수업 하나 = 엑셀 한 장): 결재란 · 기간 · 강사 서명 · 학년/반/번호/이름 · 차시 칸과 날짜 · 비고.
-   * m: { program, info, days:lessonDates(…), students:[{ grade, class, number, name }], blankRows }
+   * 자유학기 출석부(수업 하나 = 엑셀 한 장, A4 세로 한 쪽). 2026년 출석부 양식 그대로:
+   * 「자유학기 ( 프로그램 ) 출석부」 · 결재란(담당 · 부장 · 교감) · 학교 / 기간 / 담당 (인) · 연번/학년/반/번호/이름 · 차시와 날짜 · 비고. 한 줄 건너 옅은 색.
+   * m: { program, school, info, days:lessonDates(…), students:[{ grade, class, number, name }], blankRows }
    */
   function rollSheet(m) {
-    const n = m.days.reduce((a, d) => a + d.hours, 0), all = 6 + n, last = all - 1, sign = all - 11; // 결재란은 오른쪽 11칸(「결재」 두 칸)
-    const { box, boxText, boxHead, title } = STYLE, cell = (v, st) => ({ v, s: st }), line = (st) => Array.from({ length: all }, () => cell('', st));
+    const n = m.days.reduce((a, d) => a + d.hours, 0), all = 7 + n, last = all - 1, sign = all - 7; // 결재란은 오른쪽 7칸(「결재」 한 칸 + 세 사람 두 칸씩)
+    const { box, boxText, boxAlt, boxTextAlt, boxHead, boxHeadWrap, titleC } = STYLE, cell = (v, st) => ({ v, s: st }), line = (st) => Array.from({ length: all }, () => cell('', st));
     const merges = [], rows = [];
-    const top = Array.from({ length: all }, (_, c) => cell('', c >= sign ? boxHead : 0)), under = Array.from({ length: all }, (_, c) => cell('', c >= sign ? box : 0));
-    top[0] = cell(`${m.program} 출석부`, title); top[sign] = cell('결재', boxHead); under[sign] = under[sign + 1] = cell('', boxHead);
-    merges.push([0, 0, 1, sign - 1], [0, sign, 1, sign + 1]);
-    ['담당', '부장', '교감'].forEach((v, i) => { const c = sign + 2 + i * 3; top[c] = cell(v, boxHead); merges.push([0, c, 0, c + 2], [1, c, 1, c + 2]); });
+    const top = Array.from({ length: all }, (_, c) => cell('', c >= sign ? boxHead : 0)), under = Array.from({ length: all }, (_, c) => cell('', c > sign ? box : c === sign ? boxHead : 0));
+    top[0] = cell(`자유학기 ( ${m.program} ) 출석부`, titleC); top[sign] = cell('결\n재', boxHeadWrap);
+    merges.push([0, 0, 1, sign - 1], [0, sign, 1, sign]);
+    ['담당', '부장', '교감'].forEach((v, k) => { const c = sign + 1 + k * 2; top[c] = cell(v, boxHead); merges.push([0, c, 0, c + 1], [1, c, 1, c + 1]); });
     rows.push(top, under);
     const dated = m.days.filter((d) => d.full);
-    const period = dated.length ? `${dated[0].full} ~ ${dated[dated.length - 1].full}` : '';
-    rows.push([cell(`${m.info} · ${m.students.length}명`, 0)], [cell(`기간  ${period}  ·  ${m.days.length}회 ${n}차시          강사                              (서명)`, 0)]);
+    const period = dated.length ? `${dated[0].full} ∼ ${dated[dated.length - 1].full}` : '';
+    rows.push([cell(`학교 : ${m.school || ''}          기간 : ${period}  (${m.days.length}회 ${n}차시)`, 0)], [cell(`담당 :                         (인)          ${m.info} · ${m.students.length}명`, 0)]);
     merges.push([2, 0, 2, last], [3, 0, 3, last]);
-    const h1 = line(boxHead), h2 = line(boxHead), h3 = line(boxHead), foot = line(box);
-    ['연번', '학년', '반', '번호', '이름'].forEach((v, c) => { h1[c] = cell(v, boxHead); merges.push([4, c, 6, c]); });
-    h1[last] = cell('비고', boxHead); merges.push([4, last, 6, last]);
-    const end = 7 + m.students.length + (m.blankRows || 0);
-    let c = 5, k = 1;
-    m.days.forEach((d, i) => {
-      h1[c] = cell(`${i + 1}회`, boxHead); h2[c] = cell(d.date, boxHead);
-      for (let j = 0; j < d.hours; j++) h3[c + j] = cell(k++, boxHead);
-      if (d.hours > 1) merges.push([4, c, 4, c + d.hours - 1], [5, c, 5, c + d.hours - 1], [end, c, end, c + d.hours - 1]);
+    const h1 = line(boxHead), h2 = line(boxHead);
+    ['연번', '학년', '반', '번호', '이름'].forEach((v, c) => { h1[c] = cell(v, boxHead); merges.push([4, c, 5, c]); });
+    h1[5] = cell('차시', boxHead); h2[5] = cell('날짜', boxHead);
+    h1[last] = cell('비고', boxHead); merges.push([4, last, 5, last]);
+    let c = 6, k = 1;
+    for (const d of m.days) {
+      h2[c] = cell(d.date, boxHead);
+      for (let q = 0; q < d.hours; q++) h1[c + q] = cell(k++, boxHead);
+      if (d.hours > 1) merges.push([5, c, 5, c + d.hours - 1]);
       c += d.hours;
-    });
-    rows.push(h1, h2, h3);
-    m.students.forEach((x, i) => { const r = line(box); [i + 1, x.grade, x.class, x.number].forEach((v, j) => { r[j] = cell(v, box); }); r[4] = cell(x.name || '', boxText); rows.push(r); });
-    for (let i = 0; i < (m.blankRows || 0); i++) { const r = line(box); r[0] = cell(m.students.length + i + 1, box); rows.push(r); }
-    foot[0] = cell('강사 서명', boxHead); for (let j = 1; j < 5; j++) foot[j] = cell('', boxHead);
-    merges.push([end, 0, end, 4]); rows.push(foot);
-    return { name: tabName(m.program, new Set()), widths: [5, 5, 4.5, 5, 11, ...Array.from({ length: n }, () => 4.9), 10], rowHeight: 20, heights: { 0: 20, 1: 42, [end]: 30 }, print: true, landscape: true, onePage: true, merges, rows };
+    }
+    rows.push(h1, h2);
+    const count = Math.max(25, m.students.length + (m.blankRows || 0)); // 양식처럼 적어도 25줄(전입생을 손으로 적을 자리)
+    for (let r = 0; r < count; r++) {
+      const x = m.students[r], alt = r % 2 === 1, row = line(alt ? boxAlt : box);
+      if (x) { [r + 1, x.grade, x.class, x.number].forEach((v, q) => { row[q] = cell(v, alt ? boxAlt : box); }); row[4] = cell(x.name || '', alt ? boxTextAlt : boxText); }
+      merges.push([6 + r, 4, 6 + r, 5]); // 이름은 「차시 · 날짜」 칸까지 넓게
+      rows.push(row);
+    }
+    return { name: tabName(m.program, new Set()), widths: [4.5, 4, 3.5, 4.5, 7.5, 4.5, ...Array.from({ length: n }, () => 3.8), 7], rowHeight: 21, heights: { 0: 18, 1: 34, 2: 20, 3: 20, 4: 19, 5: 19 }, print: true, onePage: true, merges, rows };
   }
 
   /**

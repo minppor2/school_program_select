@@ -333,16 +333,21 @@ test('출석부: 엑셀·한글이 같은 쪽 내용을 쓰고, 시수가 많으
   assert.ok(text.includes('김하늘'));
 });
 
-test('자유학기 출석부: 월2,3 은 9회 17차시로 날짜가 채워지고, 결재란·서명·빈 줄이 있는 한 장', () => {
+test('자유학기 출석부: 월2,3 은 9회 17차시로 날짜가 채워지고, 2026년 양식(결재란 · 학교/기간/담당 · 25줄 · 줄무늬) 세로 한 장', () => {
   const days = W.lessonDates('2026-03-04', '수2,3', 17); // 그 주의 아무 날을 넣어도 그 주 수요일부터
   assert.deepEqual([days.length, days[0].full, days[8].full, days[8].hours], [9, '2026.3.4', '2026.4.29', 1]);
   assert.equal(W.lessonDates('2026-03-04', '월5,6', 17)[0].date, '3/2');
   assert.equal(W.lessonDates('', '월2,3', 17)[0].date, '');
-  const sh = W.rollSheet({ program: '탁구 1기', info: '1기 주제선택2', days, blankRows: 2, students: [{ grade: 1, class: 2, number: 3, name: '가상' }] });
-  assert.equal(sh.rows.length, 7 + 1 + 2 + 1);
-  assert.deepEqual(sh.rows[0].map((c) => c.v).filter(Boolean), ['탁구 1기 출석부', '결재', '담당', '부장', '교감']);
-  assert.deepEqual(sh.rows[6].map((c) => c.v).filter(Boolean), Array.from({ length: 17 }, (_, i) => i + 1));
-  assert.deepEqual(sh.rows[7].slice(0, 5).map((c) => c.v), [1, 1, 2, 3, '가상']);
+  const sh = W.rollSheet({ program: '탁구 1기', school: '가상중학교', info: '1기 주제선택2', days, blankRows: 2, students: [{ grade: 1, class: 2, number: 3, name: '가상' }] });
+  assert.equal(sh.rows.length, 6 + 25); // 양식처럼 적어도 25줄
+  assert.deepEqual(sh.rows[0].map((c) => c.v).filter(Boolean), ['자유학기 ( 탁구 1기 ) 출석부', '결\n재', '담당', '부장', '교감']);
+  assert.match(sh.rows[2][0].v, /^학교 : 가상중학교 +기간 : 2026\.3\.4 ∼ 2026\.4\.29 +\(9회 17차시\)$/);
+  assert.match(sh.rows[3][0].v, /^담당 : +\(인\) +1기 주제선택2 · 1명$/);
+  assert.deepEqual(sh.rows[4].map((c) => c.v).filter(Boolean), ['연번', '학년', '반', '번호', '이름', '차시', ...Array.from({ length: 17 }, (_, i) => i + 1), '비고']);
+  assert.deepEqual([sh.rows[5][5].v, sh.rows[5][6].v, sh.rows[5][22].v], ['날짜', '3/4', '4/29']);
+  assert.deepEqual(sh.rows[6].slice(0, 5).map((c) => c.v), [1, 1, 2, 3, '가상']);
+  assert.equal(sh.rows[7][0].s, W.STYLE.boxAlt); assert.equal(sh.rows[8][0].s, W.STYLE.box); // 한 줄 건너 옅은 색
+  assert.ok(sh.print && sh.onePage && !sh.landscape); // A4 세로 한 쪽
   for (const [r1, c1, r2, c2] of sh.merges) assert.ok(r1 <= r2 && c1 <= c2 && c2 < sh.widths.length && r2 < sh.rows.length);
   const cells = new Set(); // 합친 칸끼리 겹치면 엑셀이 파일을 열지 못한다
   for (const [r1, c1, r2, c2] of sh.merges) for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { assert.ok(!cells.has(r + '|' + c), r + '|' + c); cells.add(r + '|' + c); }

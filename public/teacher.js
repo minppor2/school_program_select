@@ -4126,7 +4126,7 @@
       const nameOf = (s) => (teacher.demo ? fakeName(s) : s.name || (names ? names.get(sKey(s)) || '' : ''));
       const total = Math.min(40, Math.max(9, Number(hours.value) || 17)), start = new Map(weeks.map(([t, input]) => [t, input.value]));
       const time = (t) => t.replace(/^([월화수목금토일])\s*(.*)$/, (m, d, p) => `${d}요일 ${p.replace(/,/g, '·')}교시`);
-      const book = (x) => WorkbookForm.buildXlsx([WorkbookForm.rollSheet({ program: x.program, days: WorkbookForm.lessonDates(start.get(x.term), x.time, total), blankRows: 2,
+      const book = (x) => WorkbookForm.buildXlsx([WorkbookForm.rollSheet({ program: x.program, school: teacher.schoolName, days: WorkbookForm.lessonDates(start.get(x.term), x.time, total), blankRows: 2,
         info: [`${year}학년도 자유학기`, `${x.term}기 ${x.kind}`, span(x.cohort), time(x.time), x.place].filter(Boolean).join(' · '), students: x.students.map((s) => ({ grade: s.grade, class: s.class, number: s.number, name: nameOf(s) })) })]);
       if (pick.value) { const x = all[Number(pick.value)]; downloadBlob(x.file, xlsxBlob(book(x))); } else downloadBlob(`${data.title}_출석부.zip`.replace(/[\\/:*?"<>|]/g, ' '), new Blob([WorkbookForm.zipStore(all.map((x) => [`${x.folder}/${x.file}`, book(x)]))], { type: 'application/zip' }));
       close();
