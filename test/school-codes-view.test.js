@@ -1,5 +1,5 @@
 'use strict';
-/* 학번별 코드 열람: 학교 공통 코드는 확인값과 함께 암호문으로 보관하고, 학교 관리자만 다시 본다. 열람은 기록에 남는다. */
+/* 학번별 코드 열람: 학교 공통 코드는 확인값과 함께 암호문으로 보관하고, 같은 학교 선생님만 다시 본다. 열람은 기록에 남는다. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createApp } = require('../src/server');
@@ -58,7 +58,7 @@ test('관리자는 발급한 코드를 학번별로 다시 본다: DB 에는 원
   } finally { close(); }
 });
 
-test('코드 열람은 학교 관리자만: 로그인 없이 · 일반 선생님 · 다른 학교는 볼 수 없다', async () => {
+test('코드 열람은 같은 학교 선생님만: 일반 선생님은 보고(기록 남김), 로그인 없이 · 다른 학교는 볼 수 없다', async () => {
   const { session, close } = await setup();
   try {
     const admin = session(), staff = session(), other = session(), anon = session();
@@ -70,9 +70,11 @@ test('코드 열람은 학교 관리자만: 로그인 없이 · 일반 선생님
     await other('POST', '/api/teacher/signup', { schoolName: '다른중학교', name: '남', loginId: 'viewother', password: PW });
 
     assert.equal((await anon('GET', '/api/teacher/school/codes')).status, 401);
+    const o0 = await other('GET', '/api/teacher/school/codes');
     const s = await staff('GET', '/api/teacher/school/codes');
-    assert.equal(s.status, 403);
-    assert.equal(JSON.stringify(s.data).includes(issued[0].code), false);
+    assert.equal(s.status, 200); // 일반 선생님도 쪽지를 뽑아야 한다
+    assert.deepEqual(s.data.codes.map((x) => x.code).sort(), issued.map((x) => x.code).sort());
+    assert.equal(JSON.stringify(o0.data).includes(issued[0].code), false);
     const o = await other('GET', '/api/teacher/school/codes');
     assert.equal(o.status, 200);
     assert.deepEqual(o.data, { codes: [], unknown: 0 }); // 다른 학교 관리자는 자기 학교 것만(없음)

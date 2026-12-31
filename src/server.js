@@ -2768,9 +2768,9 @@ function createApp(opts = {}) {
     const all = db.all('SELECT * FROM school_students WHERE school_id = ? AND trial = 0 ORDER BY grade, class, number', t.school_id);
     return { codes: issueSchoolCodes(t, mode === 'all' ? all : all.filter((x) => !x.code_hash)) };
   });
-  // 학번별 코드 열람: 학교 관리자만. 누가 언제 열람했는지 기록에 남는다. 보관 전에 발급해 암호문이 없는 학생은 수만 알려 준다
+  // 학번별 코드 열람: 같은 학교 선생님(쪽지를 뽑아 나눠 주는 사람). 누가 언제 열람했는지 기록에 남는다. 보관 전에 발급해 암호문이 없는 학생은 수만 알려 준다
   route('GET', '/api/teacher/school/codes', (ctx) => {
-    const t = needAdmin(ctx);
+    const t = needTeacher(ctx);
     const rows = db.all('SELECT id, grade, class, number, code_hash, code_sealed FROM school_students WHERE school_id = ? AND trial = 0 AND code_hash IS NOT NULL ORDER BY grade, class, number', t.school_id);
     const codes = [];
     let unknown = 0;

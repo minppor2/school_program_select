@@ -1892,3 +1892,10 @@ body.teacher button.prep-step.on, button.prep-step.on { border-color: var(--bran
 .slip-count { color: var(--muted); font-size: 0.92rem; }
 button.slip-print { display: inline-flex; align-items: center; gap: 8px; }
 .icon-print.light { filter: brightness(0) invert(1); }
+
+/* ── v154: 학교 설정의 학생 코드 카드 — 단추 몇 개, 대조표는 한 줄 ── */
+.code-card > .row { align-items: center; }
+.code-card button.primary { display: inline-flex; align-items: center; gap: 8px; }
+.book-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.book-why { flex: 1 1 200px; color: var(--muted); font-size: 0.92rem; }
+.book-why b { color: var(--ink); margin-right: 6px; }
