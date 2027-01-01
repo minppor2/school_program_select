@@ -1541,14 +1541,18 @@
     const pull = async () => {
       const r = await api('GET', `/api/teacher/groups/${G.group.key}/freesem/programs`);
       const have = new Set(allRows().map((p) => nameKey(p.name)).filter(Boolean));
+      const haveIn = new Set(allRows().filter((p) => nameKey(p.name)).map((p) => nameKey(p.name) + '|' + p.cohort)); // 반까지 같은 줄
+      /** 자유학기 사이트에 적은 맡는 반대로 넣을 반: 앞반은 첫째, 뒷반은 둘째, 둘 다면 두 반에 한 줄씩. 모르면 첫째 반 */
+      const into = (h) => cohorts.length < 2 ? null : h === '앞반' ? [cohorts[0].name] : h === '뒷반' ? [cohorts[1].name] : h === '앞반 · 뒷반' ? [cohorts[0].name, cohorts[1].name] : null;
       const added = Object.fromEntries(AREAS.map((a) => [a, 0]));
       for (const s of r.programs) {
         if (!draft[s.area]) continue;
         const pair = multi && s.title2 && nameKey(s.title2) !== nameKey(s.title1);
-        for (const [name, term] of pair ? [[s.title1, 1], [s.title2, 2]] : [[s.title1, multi ? 1 : 0]]) {
-          if (have.has(nameKey(name))) continue;
-          have.add(nameKey(name));
-          const n = { name, time: '', cohort: cohorts[0].name, term, capacity: null, place: '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] };
+        const where = into(s.half);
+        for (const [name, term] of pair ? [[s.title1, 1], [s.title2, 2]] : [[s.title1, multi ? 1 : 0]]) for (const cohort of where || [cohorts[0].name]) {
+          if (where ? haveIn.has(nameKey(name) + '|' + cohort) : have.has(nameKey(name))) continue;
+          have.add(nameKey(name)); haveIn.add(nameKey(name) + '|' + cohort);
+          const n = { name, time: '', cohort, term, capacity: null, place: '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] };
           draft[s.area].push(n);
           autoTime(n, s.area);
           added[s.area]++;
