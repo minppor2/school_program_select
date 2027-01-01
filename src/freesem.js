@@ -157,7 +157,8 @@ function surveyOf(list) {
     const tidy = (v) => line(v, 200).replace(/\s+/g, ' ').slice(0, 40).trim();
     const title1 = tidy(x.title1), title2 = tidy(x.title2);
     const half = ['앞반', '뒷반', '앞반 · 뒷반'].includes(x.half) ? x.half : ''; // 맡는 반(모름·없음은 뺀다)
-    if (title1) out.push(half ? { area: x.area, title1, title2, half } : { area: x.area, title1, title2 });
+    const room = tidy(x.room).slice(0, 30); // 담당자가 배정한 장소(없으면 뺀다)
+    if (title1) out.push({ area: x.area, title1, title2, ...(half ? { half } : {}), ...(room ? { room } : {}) });
   }
   return out;
 }

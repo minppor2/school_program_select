@@ -1545,14 +1545,18 @@
       /** 자유학기 사이트에 적은 맡는 반대로 넣을 반: 앞반은 첫째, 뒷반은 둘째, 둘 다면 두 반에 한 줄씩. 모르면 첫째 반 */
       const into = (h) => cohorts.length < 2 ? null : h === '앞반' ? [cohorts[0].name] : h === '뒷반' ? [cohorts[1].name] : h === '앞반 · 뒷반' ? [cohorts[0].name, cohorts[1].name] : null;
       const added = Object.fromEntries(AREAS.map((a) => [a, 0]));
+      let placed = 0;
       for (const s of r.programs) {
         if (!draft[s.area]) continue;
         const pair = multi && s.title2 && nameKey(s.title2) !== nameKey(s.title1);
         const where = into(s.half);
         for (const [name, term] of pair ? [[s.title1, 1], [s.title2, 2]] : [[s.title1, multi ? 1 : 0]]) for (const cohort of where || [cohorts[0].name]) {
-          if (where ? haveIn.has(nameKey(name) + '|' + cohort) : have.has(nameKey(name))) continue;
+          if (where ? haveIn.has(nameKey(name) + '|' + cohort) : have.has(nameKey(name))) {
+            if (s.room) for (const p of draft[s.area]) if (nameKey(p.name) === nameKey(name) && (!where || p.cohort === cohort) && !p.place) { p.place = s.room; placed++; } // 이미 있는 줄: 비어 있던 장소만 채운다
+            continue;
+          }
           have.add(nameKey(name)); haveIn.add(nameKey(name) + '|' + cohort);
-          const n = { name, time: '', cohort, term, capacity: null, place: '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] };
+          const n = { name, time: '', cohort, term, capacity: null, place: s.room || '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] };
           draft[s.area].push(n);
           autoTime(n, s.area);
           added[s.area]++;
@@ -1562,8 +1566,8 @@
       drawSessions();
       const n = AREAS.reduce((x, a) => x + added[a], 0);
       const year = r.year && !r.sameYear ? ` 자유학기 사이트는 ${r.year}학년도입니다.` : '';
-      box.replaceChildren(el('div', { class: 'banner ' + (n ? 'ok' : 'warn'), role: 'status' }, !r.programs.length ? '자유학기 사이트에 낸 프로그램이 아직 없습니다.' + year
-        : n ? `${AREAS.filter((a) => added[a]).map((a) => `${a} ${added[a]}개`).join(' · ')}를 표에 넣었습니다. ${many ? '반, ' : ''}요일·교시, 정원을 채운 뒤 「저장」을 눌러 주세요.` + year : '새로 넣을 프로그램이 없습니다. 모두 이미 표에 있습니다.' + year));
+      box.replaceChildren(el('div', { class: 'banner ' + (n || placed ? 'ok' : 'warn'), role: 'status' }, !r.programs.length ? '자유학기 사이트에 낸 프로그램이 아직 없습니다.' + year
+        : n ? `${AREAS.filter((a) => added[a]).map((a) => `${a} ${added[a]}개`).join(' · ')}를 표에 넣었습니다. ${many ? '반, ' : ''}요일·교시, 정원을 채운 뒤 「저장」을 눌러 주세요.` + year : placed ? `장소 ${placed}곳을 채웠습니다. 「저장」을 눌러 주세요.` + year : '새로 넣을 프로그램이 없습니다. 모두 이미 표에 있습니다.' + year));
     };
     const blank = () => ({ name: '', time: '', cohort: cohorts[0].name, term: multi ? 1 : 0, capacity: null, place: '', description: '', clash: [] });
     const termOf = (v) => { const n = Number(String(v || '').replace(/\D/g, '')); return Number.isInteger(n) && n >= 1 && n <= G.group.terms ? n : 0; };

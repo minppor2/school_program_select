@@ -304,10 +304,10 @@ test('받는 쪽이 통째로 거절할 내용은 접수 전 점검과 보내기
 
 test('프로그램 조사 불러오기: 자유학기 사이트가 준 영역·1기·2기 이름만 추려 돌려준다(저장하지 않는다)', async () => {
   let reply = [200, { ok: true, year: 2027, programs: [
-    { area: '주제선택', title1: '생태 탐구 1기', title2: '생태 탐구 2기', name: '김교사', content: '내용', half: '모름' },
+    { area: '주제선택', title1: '생태 탐구 1기', title2: '생태 탐구 2기', name: '김교사', content: '내용', half: '모름', room: '  미술실 \u0007 ' },
     { area: '진로탐색', title1: '직업 \u0007세계', title2: '', half: '앞반 · 뒷반' },
     { area: '엉뚱한 영역', title1: 'x', title2: 'y' }, { area: '주제선택', title1: '', title2: '빈 이름' }, null, 'text',
-    { area: '주제선택', title1: '가'.repeat(80), title2: 5, half: '<b>뒷반</b>' },
+    { area: '주제선택', title1: '가'.repeat(80), title2: 5, half: '<b>뒷반</b>', room: 7 },
   ] }];
   const hits = [];
   const site = http.createServer((req, res) => {
@@ -329,7 +329,7 @@ test('프로그램 조사 불러오기: 자유학기 사이트가 준 영역·1�
     assert.equal(r.data.year, 2027);
     assert.equal(r.data.sameYear, true);
     assert.deepEqual(r.data.programs, [
-      { area: '주제선택', title1: '생태 탐구 1기', title2: '생태 탐구 2기' },
+      { area: '주제선택', title1: '생태 탐구 1기', title2: '생태 탐구 2기', room: '미술실' },
       { area: '진로탐색', title1: '직업 세계', title2: '', half: '앞반 · 뒷반' }, // 맡는 반은 정해진 세 값만 받는다
       { area: '주제선택', title1: '가'.repeat(40), title2: '' },
     ]);
