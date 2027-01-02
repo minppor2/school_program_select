@@ -1525,7 +1525,8 @@
         if (!shown(p)) return null;
         const inp = (key, ph, type = 'text') => el('input', { type, inputmode: type === 'number' ? 'numeric' : null, value: p[key] == null ? '' : String(p[key]), placeholder: ph, 'aria-label': ph,
           oninput: (ev) => { if (key === 'name') rename(p, ev.target.value); else p[key] = type === 'number' ? intOrNull(ev.target.value) : ev.target.value; changed(); },
-          onchange: key === 'name' ? () => drawSessions() : null });
+          onfocus: key === 'name' ? (ev) => { ev.target.dataset.was = ev.target.value; } : null,
+          onchange: key === 'name' ? (ev) => { const was = ev.target.dataset.was || ''; if (was && nameKey(was) !== nameKey(ev.target.value) && fsNames().includes(nameKey(was))) notice('자유학기 사이트 조사에서 이름을 고친 뒤 다시 불러와 주세요'); drawSessions(); } : null });
         return el('tr', {}, multi ? el('td', {}, el('select', { 'aria-label': '기', onchange: (ev) => { p.term = Number(ev.target.value); changed(); } }, [[0, '전체'], ...Array.from({ length: G.group.terms }, (_, k) => [k + 1, String(k + 1)])].map(([v, l]) => el('option', { value: String(v), selected: (p.term || 0) === v }, l)))) : null,
           el('td', {}, inp('name', '프로그램')),
           el('td', {}, many ? el('select', { 'aria-label': '반', onchange: (ev) => { p.cohort = ev.target.value; autoTime(p); drawSessions(); } }, cohorts.map((c, k) => el('option', { value: c.name, selected: p.cohort === c.name, title: cohortLabel(c, k) }, c.name))) : el('span', { class: 'muted cohort-all' }, '전체')),
@@ -1538,6 +1539,8 @@
     };
     sessionDraws.push(draw);
     /** 자유학기 사이트에 선생님들이 낸 프로그램 이름을 두 표에 넣는다(이미 있는 이름은 건너뛴다). 1기·2기 이름은 서로 중복 불가로 묶는다. 저장은 선생님이 누른다 */
+    /** 자유학기 사이트에서 불러온 이름들(이 브라우저에 적어 둔다). 이름이 달라지면 그쪽 프로그램과 이어지지 않으므로 고칠 때 알려 준다 */
+    const fsNames = () => { try { const v = JSON.parse(localStorage.getItem('fsNames:' + G.group.key) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
     const pull = async () => {
       const r = await api('GET', `/api/teacher/groups/${G.group.key}/freesem/programs`);
       const have = new Set(allRows().map((p) => nameKey(p.name)).filter(Boolean));
@@ -1545,19 +1548,21 @@
       /** 자유학기 사이트에 적은 맡는 반대로 넣을 반: 앞반은 첫째, 뒷반은 둘째, 둘 다면 두 반에 한 줄씩. 모르면 첫째 반 */
       const into = (h) => cohorts.length < 2 ? null : h === '앞반' ? [cohorts[0].name] : h === '뒷반' ? [cohorts[1].name] : h === '앞반 · 뒷반' ? [cohorts[0].name, cohorts[1].name] : null;
       const added = Object.fromEntries(AREAS.map((a) => [a, 0]));
-      let placed = 0;
+      let placed = 0, unknown = 0; const differ = [];
+      try { localStorage.setItem('fsNames:' + G.group.key, JSON.stringify([...new Set(r.programs.flatMap((s) => [s.title1, s.title2]).map(nameKey).filter(Boolean))].slice(0, 1000))); } catch { /* 적어 두지 못해도 불러오기는 된다 */ }
       for (const s of r.programs) {
         if (!draft[s.area]) continue;
         const pair = multi && s.title2 && nameKey(s.title2) !== nameKey(s.title1);
         const where = into(s.half);
         for (const [name, term] of pair ? [[s.title1, 1], [s.title2, 2]] : [[s.title1, multi ? 1 : 0]]) for (const cohort of where || [cohorts[0].name]) {
           if (where ? haveIn.has(nameKey(name) + '|' + cohort) : have.has(nameKey(name))) {
-            if (s.room) for (const p of draft[s.area]) if (nameKey(p.name) === nameKey(name) && (!where || p.cohort === cohort) && !p.place) { p.place = s.room; placed++; } // 이미 있는 줄: 비어 있던 장소만 채운다
+            if (s.room) for (const p of draft[s.area]) if (nameKey(p.name) === nameKey(name) && (!where || p.cohort === cohort) ) { if (!p.place) { p.place = s.room; placed++; } else if (p.place !== s.room) differ.push([p, s.room]); } // 이미 있는 줄: 비어 있던 장소만 채우고, 다른 곳은 알려 준다
             continue;
           }
           have.add(nameKey(name)); haveIn.add(nameKey(name) + '|' + cohort);
           const n = { name, time: '', cohort, term, capacity: null, place: s.room || '', description: '', clash: pair ? [term === 1 ? s.title2 : s.title1] : [] };
           draft[s.area].push(n);
+          if (!where && cohorts.length > 1) unknown++;
           autoTime(n, s.area);
           added[s.area]++;
         }
@@ -1566,8 +1571,9 @@
       drawSessions();
       const n = AREAS.reduce((x, a) => x + added[a], 0);
       const year = r.year && !r.sameYear ? ` 자유학기 사이트는 ${r.year}학년도입니다.` : '';
-      box.replaceChildren(el('div', { class: 'banner ' + (n || placed ? 'ok' : 'warn'), role: 'status' }, !r.programs.length ? '자유학기 사이트에 낸 프로그램이 아직 없습니다.' + year
-        : n ? `${AREAS.filter((a) => added[a]).map((a) => `${a} ${added[a]}개`).join(' · ')}를 표에 넣었습니다. ${many ? '반, ' : ''}요일·교시, 정원을 채운 뒤 「저장」을 눌러 주세요.` + year : placed ? `장소 ${placed}곳을 채웠습니다. 「저장」을 눌러 주세요.` + year : '새로 넣을 프로그램이 없습니다. 모두 이미 표에 있습니다.' + year));
+      box.replaceChildren(el('div', { class: 'banner ' + (n || placed || differ.length ? 'ok' : 'warn'), role: 'status' }, !r.programs.length ? '자유학기 사이트에 낸 프로그램이 아직 없습니다.' + year
+        : n ? `${AREAS.filter((a) => added[a]).map((a) => `${a} ${added[a]}개`).join(' · ')}를 표에 넣었습니다. ${many ? '반, ' : ''}요일·교시, 정원을 채운 뒤 「저장」을 눌러 주세요.${unknown ? ` 반을 모르는 ${unknown}개는 ${cohorts[0].name}에 넣었습니다.` : ''}` + year : placed ? `장소 ${placed}곳을 채웠습니다. 「저장」을 눌러 주세요.` + year : '새로 넣을 프로그램이 없습니다. 모두 이미 표에 있습니다.' + year,
+        differ.length ? el('span', { class: 'differ' }, ` 장소가 다른 수업 ${differ.length}개 `, el('button', { type: 'button', class: 'link', id: 'fsPlaces', title: differ.slice(0, 8).map(([p, room]) => `${p.name}: ${p.place} → ${room}`).join('\n'), onclick: (ev) => { for (const [p, room] of differ) p.place = room; drawSessions(); changed(); ev.currentTarget.parentNode.replaceChildren(` 장소 ${differ.length}곳을 자유학기 사이트 값으로 바꿨습니다. 「저장」을 눌러 주세요.`); } }, '자유학기 장소로 바꾸기')) : null));
     };
     const blank = () => ({ name: '', time: '', cohort: cohorts[0].name, term: multi ? 1 : 0, capacity: null, place: '', description: '', clash: [] });
     const termOf = (v) => { const n = Number(String(v || '').replace(/\D/g, '')); return Number.isInteger(n) && n >= 1 && n <= G.group.terms ? n : 0; };
